@@ -1,4 +1,4 @@
-// 用小芽貼圖（public/sprout-sticker.svg）產生 App 圖示：npm run icons
+// 用小芽貼圖（public/sprout-sticker.svg）的頭部產生 App 圖示：npm run icons
 //
 // 手機會自己把圖示裁成圓角（iOS）或圓形（Android），所以底色要鋪滿整張圖，
 // 角色則依用途縮放：Android 的 maskable 圖示外圈約 10% 可能被裁掉，角色必須留在中央安全區內。
@@ -9,11 +9,17 @@ const BG = '#d4f54a' // 首頁小芽卡片的萊姆綠
 const OUTLINE = '#243329' // 貼圖的描邊色
 
 const sticker = fs.readFileSync('public/sprout-sticker.svg', 'utf8')
-const [, , , vbW, vbH] = sticker.match(/viewBox="(\S+) (\S+) (\S+) (\S+)"/).map(Number)
+// 圖示只用頭部：拿掉身體、手、腳這五段路徑（以路徑起點辨識），再把畫面裁到頭的範圍
+const BODY_PATHS = ['M102 242', 'M107 260', 'M215 251', 'M125 309', 'M111 330']
+let removed = 0
 const inner = sticker
   .replace(/<svg[^>]*>/, '')
   .replace('</svg>', '')
   .replace(/<title[^>]*>[^<]*<\/title>/, '')
+  .replace(/<path d="([^"]*)"[^>]*\/>/g, (m, d) => (BODY_PATHS.some((p) => d.startsWith(p)) ? (removed++, '') : m))
+if (removed !== BODY_PATHS.length) throw new Error('貼圖內容變了，找不到要移除的身體路徑')
+// 頭部（含葉子與兩顆星星）在貼圖座標中的方形範圍
+const [vbX, vbY, vbW, vbH] = [30, 6, 260, 260]
 
 /**
  * @param height 角色高度占整張圖的比例
@@ -33,7 +39,7 @@ function icon({ height, radius = 0, border = false, dy = 0 }) {
       `<rect x="${pad}" y="${pad}" width="${S - pad * 2}" height="${S - pad * 2}" rx="${r}" fill="${BG}"` +
       (border ? ` stroke="${OUTLINE}" stroke-width="16"` : '') +
       `/>` +
-      `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 ${vbW} ${vbH}">${inner}</svg>` +
+      `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}">${inner}</svg>` +
       `</svg>`,
   )
 }
@@ -44,13 +50,13 @@ async function png(svg, size, file) {
 }
 
 // 瀏覽器分頁與電腦安裝：自帶圓角與外框
-const rounded = icon({ height: 0.8, radius: 0.22, border: true, dy: 0.01 })
+const rounded = icon({ height: 0.8, radius: 0.22, border: true })
 fs.writeFileSync('public/icon.svg', rounded)
 await png(rounded, 192, 'icon-192.png')
 await png(rounded, 512, 'icon-512.png')
 // Android 主畫面：滿版底色，角色縮進安全區
-const maskable = icon({ height: 0.66, dy: 0.01 })
+const maskable = icon({ height: 0.64 })
 await png(maskable, 192, 'icon-maskable-192.png')
 await png(maskable, 512, 'icon-maskable-512.png')
 // iPhone 主畫面：滿版底色（系統會裁圓角），角色放大
-await png(icon({ height: 0.86, dy: 0.01 }), 180, 'apple-touch-icon.png')
+await png(icon({ height: 0.86 }), 180, 'apple-touch-icon.png')
