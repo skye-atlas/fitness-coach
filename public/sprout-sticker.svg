@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 350" role="img" aria-labelledby="title">
+  <title id="title">舉手打招呼的小芽教練</title>
+  <g stroke="#243329" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M161 96c-5-36 2-58 19-76" fill="none" stroke-width="8"/>
+    <path d="M173 44C145 7 101 18 92 55c28 9 58 6 81-11Z" fill="#9dcd54" stroke-width="6"/>
+    <path d="M176 42c20-34 57-44 82-20-5 37-35 55-82 20Z" fill="#c9ec77" stroke-width="6"/>
+    <path d="M160 101c-57-29-102-1-113 42-14 57 24 106 105 113 83 7 132-47 121-105-10-53-60-73-113-50Z" fill="#39734c" stroke-width="7"/>
+    <path d="M78 128c15-31 47-44 81-37 32-9 61 0 79 19-3 26-20 42-43 48-44 14-91 2-117-30Z" fill="#79ad59" stroke-width="5"/>
+    <path d="M92 148c-8 33 9 79 42 95 47 22 100-1 113-43 8-25-1-50-20-66-28 14-50 15-70 5-22 15-41 18-65 9Z" fill="#ffe8c6" stroke-width="6"/>
+    <path d="M102 242c-8 20-8 45 4 64l38 6 16-35 20 33 39-6c11-21 10-47-3-64-37 22-80 24-114 2Z" fill="#4d9757" stroke-width="6"/>
+    <path d="M107 260c-21 0-31 17-36 35l-24 7c-17 4-15 28 5 29l44-7 17-30" fill="#ffe8c6" stroke-width="6"/>
+    <path d="M215 251c24-9 33-28 41-50l-8-24c-3-10 1-16 9-16 8 0 11 10 14 15 3-16 8-22 15-20 9 3 5 17 4 26 10-8 17-8 22-2 8 12-14 31-27 40-11 29-27 52-56 65" fill="#ffe8c6" stroke-width="6"/>
+    <path d="M125 309l-10 27 42 2 12-25M186 311l13 27 42-2-10-29" fill="#ffe8c6" stroke-width="6"/>
+    <path d="M111 330c-15 0-23 7-22 16h72l-3-10M199 336l-2 10h70c0-9-10-16-29-16" fill="#2f6644" stroke-width="6"/>
+  </g>
+  <ellipse cx="132" cy="181" rx="9" ry="13" fill="#243329"/><ellipse cx="200" cy="181" rx="9" ry="13" fill="#243329"/>
+  <circle cx="135" cy="177" r="3" fill="#fff"/><circle cx="203" cy="177" r="3" fill="#fff"/>
+  <ellipse cx="107" cy="201" rx="14" ry="8" fill="#f3a7a6"/><ellipse cx="225" cy="201" rx="14" ry="8" fill="#f3a7a6"/>
+  <path d="M151 207q15 19 31 0Z" fill="#a34943" stroke="#243329" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M58 90l4 10 10 4-10 4-4 10-4-10-10-4 10-4ZM275 73l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#ffcf32" stroke="#243329" stroke-width="2"/>
+</svg>

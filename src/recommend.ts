@@ -1,0 +1,259 @@
+import { activityOf, LEG_CARDIO_THRESHOLD, legCardioLoad } from './cardio'
+import type { CardioLog, Exercise, PlanItem, WorkoutSession } from './db'
+import { addDays, weekStart } from './nutrition'
+
+/**
+ * 規則式課表推薦。原則：
+ * 1. 先決定今天的方向（全身／上半身／下半身），依據是近兩天與本週的肌群組數。
+ * 2. 課表由「動作模式」組成，每個模式從「我的動作」裡挑，不推薦你沒加入過的動作。
+ * 3. 同一模式優先選最近做過的動作，讓核心動作保持穩定、方便比較進步。
+ * 4. 不指定重量；重量由上次紀錄與雙重漸進法提示。
+ */
+
+export type Pattern = 'knee' | 'hip' | 'hpush' | 'hpull' | 'vpush' | 'vpull' | 'core' | 'accessory'
+
+export const PATTERN_ZH: Record<Pattern, string> = {
+  knee: '膝主導（蹲、推腿）',
+  hip: '髖主導（臀推、硬舉）',
+  hpush: '水平推（胸）',
+  hpull: '水平拉（划船）',
+  vpush: '垂直推（肩推）',
+  vpull: '垂直拉（下拉）',
+  core: '核心',
+  accessory: '輔助動作',
+}
+
+// 以圖庫動作編號標記動作模式；沒列到的複合動作依肌群推斷，其餘視為輔助動作。
+// 每一列的順序也是「沒有任何紀錄時」的預設優先順序：器材穩定、容易上手的排前面。
+const BY_MEDIA: Record<string, Pattern> = Object.fromEntries(
+  (
+    [
+      ['knee', 'Leg_Press Goblet_Squat Barbell_Squat Hack_Squat Smith_Machine_Squat Front_Barbell_Squat Bodyweight_Squat Dumbbell_Squat Plie_Dumbbell_Squat Dumbbell_Lunges Dumbbell_Rear_Lunge Dumbbell_Step_Ups Split_Squat_with_Dumbbells'],
+      ['hip', 'Barbell_Hip_Thrust Barbell_Glute_Bridge Butt_Lift_Bridge Single_Leg_Glute_Bridge Pull_Through Romanian_Deadlift Stiff-Legged_Dumbbell_Deadlift Barbell_Deadlift Hyperextensions_Back_Extensions'],
+      ['hpush', 'Machine_Bench_Press Leverage_Incline_Chest_Press Barbell_Bench_Press_-_Medium_Grip Smith_Machine_Bench_Press Dumbbell_Bench_Press Incline_Dumbbell_Press Pushups Incline_Push-Up'],
+      ['hpull', 'Seated_Cable_Rows One-Arm_Dumbbell_Row Bent_Over_Barbell_Row Bent_Over_Two-Dumbbell_Row Inverted_Row'],
+      ['vpush', 'Machine_Shoulder_Military_Press Dumbbell_Shoulder_Press Seated_Dumbbell_Press Arnold_Dumbbell_Press'],
+      ['vpull', 'Wide-Grip_Lat_Pulldown Close-Grip_Front_Lat_Pulldown V-Bar_Pulldown Underhand_Cable_Pulldowns Band_Assisted_Pull-Up Pullups'],
+      ['accessory', 'Leg_Extensions Lying_Leg_Curls Seated_Leg_Curl Ball_Leg_Curl Glute_Kickback One-Legged_Cable_Kickback Thigh_Abductor Thigh_Adductor Monster_Walk Straight-Arm_Pulldown Butterfly Dumbbell_Flyes Cable_Crossover Side_Lateral_Raise Front_Dumbbell_Raise Reverse_Flyes Reverse_Machine_Flyes Face_Pull'],
+    ] as [Pattern, string][]
+  ).flatMap(([p, ids]) => ids.split(' ').map((id) => [id, p])),
+)
+
+const DEFAULT_ORDER = new Map(Object.keys(BY_MEDIA).map((id, i) => [id, i]))
+
+export function patternOf(e: Exercise): Pattern {
+  if (e.muscle === '核心') return 'core'
+  if (e.media && BY_MEDIA[e.media]) return BY_MEDIA[e.media]
+  // 自訂或未標記的動作：手臂、小腿視為輔助，其餘依肌群給一個合理的預設
+  switch (e.muscle) {
+    case '股四頭肌': return 'knee'
+    case '臀部': return 'hip'
+    case '胸部': return 'hpush'
+    case '背部': return 'hpull'
+    default: return 'accessory'
+  }
+}
+
+const LOWER = ['臀部', '股四頭肌', '腿後側', '小腿']
+const UPPER = ['背部', '胸部', '肩部', '手臂']
+
+export type Focus = 'full' | 'upper' | 'lower'
+export const FOCUS_ZH: Record<Focus, string> = { full: '全身', upper: '上半身', lower: '下半身' }
+
+type SlotSpec =
+  | { kind: 'pattern'; pattern: Pattern }
+  | { kind: 'pull' }
+  | { kind: 'accessory'; muscles: string[] }
+
+const P = (pattern: Pattern): SlotSpec => ({ kind: 'pattern', pattern })
+const A = (...muscles: string[]): SlotSpec => ({ kind: 'accessory', muscles })
+
+// 依重要性排序；可用時間越短，取越前面的幾格
+const TEMPLATES: Record<Focus, SlotSpec[]> = {
+  full: [P('knee'), P('hip'), P('hpush'), { kind: 'pull' }, P('core'), P('vpush'), A('腿後側', '肩部', '手臂')],
+  upper: [P('hpush'), P('vpull'), P('hpull'), P('vpush'), A('肩部', '手臂'), P('core'), A('手臂', '肩部', '胸部')],
+  lower: [P('knee'), P('hip'), A('腿後側', '臀部'), P('knee'), P('core'), P('hip'), A('小腿', '臀部', '股四頭肌')],
+}
+
+/** 每組含休息約 2.5 分鐘，另加 5 分鐘暖身 */
+export const estimateMinutes = (plan: { sets: number }[]) => Math.round(5 + plan.reduce((s, p) => s + p.sets, 0) * 2.5)
+
+const slotCount = (minutes: number) => (minutes <= 30 ? 4 : minutes <= 45 ? 5 : minutes <= 60 ? 6 : 7)
+
+export interface Slot {
+  label: string
+  sets: number
+  reps: string
+  /** 依優先順序排列的候選動作，第一個是預設推薦 */
+  candidates: Exercise[]
+  why: string
+}
+
+export interface Recommendation {
+  focus: Focus
+  reason: string
+  slots: Slot[]
+  /** 因為「我的動作」裡沒有對應動作而略過的項目 */
+  skipped: string[]
+}
+
+function muscleSets(sessions: WorkoutSession[], muscle: Map<number, string>, from: string, to: string) {
+  const out = new Map<string, number>()
+  for (const s of sessions) {
+    if (s.date < from || s.date > to) continue
+    for (const set of s.sets) {
+      const m = muscle.get(set.exerciseId)
+      if (m) out.set(m, (out.get(m) ?? 0) + 1)
+    }
+  }
+  return out
+}
+
+const total = (m: Map<string, number>, keys: string[]) => keys.reduce((s, k) => s + (m.get(k) ?? 0), 0)
+
+export function recommend(
+  exercises: Exercise[],
+  sessions: WorkoutSession[],
+  today: string,
+  wanted: Focus | 'auto',
+  minutes: number,
+  cardio: CardioLog[] = [],
+): Recommendation {
+  const muscle = new Map(exercises.map((e) => [e.id, e.muscle]))
+  const monday = weekStart(today)
+  const week = muscleSets(sessions, muscle, monday, addDays(monday, 6))
+  const recent = muscleSets(sessions, muscle, addDays(today, -1), today)
+  const lowerWeek = total(week, LOWER), upperWeek = total(week, UPPER)
+  const lowerRecent = total(recent, LOWER), upperRecent = total(recent, UPPER)
+
+  // 有氧也算進腿部負荷：近兩天跑步、登階等達到門檻，就和做了大量下肢重訓一樣視為腿需要恢復
+  const legCardio = legCardioLoad(cardio, addDays(today, -1), today)
+  const cardioTired = legCardio.load >= LEG_CARDIO_THRESHOLD
+  const cardioText = legCardio.top
+    ? `${legCardio.top.date === today ? '今天' : '昨天'}${activityOf(legCardio.top.activity).label} ${legCardio.top.minutes} 分鐘`
+    : ''
+  const liftTired = lowerRecent >= 6
+  const legsTired = liftTired || cardioTired
+  const legsWhy =
+    liftTired && cardioTired
+      ? `這兩天已做了 ${lowerRecent} 組下肢，加上${cardioText}`
+      : liftTired
+        ? `這兩天已做了 ${lowerRecent} 組下肢`
+        : cardioText
+
+  // ── 1. 決定方向 ──
+  let focus: Focus
+  let reason: string
+  if (wanted !== 'auto') {
+    focus = wanted
+    reason = `依你的選擇安排${FOCUS_ZH[focus]}訓練。`
+    if (focus !== 'upper' && legsTired) reason += `提醒：${legsWhy}，腿還沒恢復的話建議改上半身。`
+    if (focus !== 'lower' && upperRecent >= 6) reason += `提醒：這兩天已做了 ${upperRecent} 組上半身，還沒恢復的話建議改下半身。`
+  } else if (legsTired && upperRecent >= 6) {
+    focus = 'full'
+    reason = `${legsWhy}，上半身也做了 ${upperRecent} 組。今天比較適合休息或散步；仍要訓練的話，安排全身並把重量和組數減一些。`
+  } else if (legsTired) {
+    focus = 'upper'
+    reason = `${legsWhy}，今天安排上半身，讓腿部恢復。`
+  } else if (upperRecent >= 6) {
+    focus = 'lower'
+    reason = `這兩天已做了 ${upperRecent} 組上半身，今天安排下半身。`
+  } else if (lowerWeek - upperWeek >= 6) {
+    focus = 'upper'
+    reason = `本週下肢 ${lowerWeek} 組、上半身 ${upperWeek} 組，今天補上半身。`
+  } else if (upperWeek - lowerWeek >= 6) {
+    focus = 'lower'
+    reason = `本週上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，今天補下半身。`
+  } else {
+    focus = 'full'
+    reason =
+      lowerWeek + upperWeek === 0
+        ? '本週還沒有重訓紀錄，安排全身訓練。'
+        : `本週上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，分布接近，安排全身訓練。`
+  }
+
+  // ── 2. 依動作模式挑動作 ──
+  const lastUsed = new Map<number, string>()
+  for (const s of sessions) {
+    for (const set of s.sets) {
+      if (s.date > (lastUsed.get(set.exerciseId) ?? '')) lastUsed.set(set.exerciseId, s.date)
+    }
+  }
+  // 最近做過的排前面；都沒做過則依預設優先順序（容易上手的在前）
+  const rank = (e: Exercise) => DEFAULT_ORDER.get(e.media ?? '') ?? 999
+  const byRecency = (list: Exercise[]) =>
+    [...list].sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || rank(a) - rank(b))
+  const ofPattern = (p: Pattern) => byRecency(exercises.filter((e) => patternOf(e) === p))
+  const patternSets = (p: Pattern) => {
+    let n = 0
+    for (const s of sessions) {
+      if (s.date < monday || s.date > addDays(monday, 6)) continue
+      for (const set of s.sets) {
+        const e = exercises.find((x) => x.id === set.exerciseId)
+        if (e && patternOf(e) === p) n += 1
+      }
+    }
+    return n
+  }
+
+  const used = new Set<number>()
+  const slots: Slot[] = []
+  const skipped: string[] = []
+
+  for (const spec of TEMPLATES[focus].slice(0, slotCount(minutes))) {
+    let label: string
+    let candidates: Exercise[]
+    let why: string
+    let sets = 3
+    let reps = '10–12'
+
+    if (spec.kind === 'pull') {
+      const h = patternSets('hpull'), v = patternSets('vpull')
+      const first: Pattern = h < v ? 'hpull' : 'vpull'
+      const second: Pattern = first === 'hpull' ? 'vpull' : 'hpull'
+      label = '拉（背部）'
+      candidates = [...ofPattern(first), ...ofPattern(second)]
+      why = `本週划船 ${h} 組、下拉 ${v} 組，先排${first === 'hpull' ? '划船' : '下拉'}。`
+    } else if (spec.kind === 'accessory') {
+      const order = [...spec.muscles].sort((a, b) => (week.get(a) ?? 0) - (week.get(b) ?? 0))
+      const pool = ofPattern('accessory')
+      candidates = order.flatMap((m) => pool.filter((e) => e.muscle === m))
+      label = `輔助動作（${spec.muscles.join('、')}）`
+      const target = candidates.find((e) => !used.has(e.id))?.muscle ?? order[0]
+      why = `本週${target}只有 ${week.get(target) ?? 0} 組，用輔助動作補一點。`
+      sets = 2
+      reps = '12–15'
+    } else {
+      label = PATTERN_ZH[spec.pattern]
+      candidates = ofPattern(spec.pattern)
+      why = ''
+      if (spec.pattern === 'core') sets = 2
+    }
+
+    candidates = candidates.filter((e) => !used.has(e.id))
+    if (!candidates.length) {
+      if (!skipped.includes(label)) skipped.push(label)
+      continue
+    }
+    const pick = candidates[0]
+    used.add(pick.id)
+    if (!why) {
+      const d = lastUsed.get(pick.id)
+      why = d ? `上次在 ${d.slice(5)} 做過，延續同一個動作方便比較進步。` : '這個動作還沒有紀錄，先從你清單裡的動作開始。'
+    }
+    slots.push({ label, sets, reps, candidates, why })
+  }
+
+  return { focus, reason, slots, skipped }
+}
+
+/** 核心動作的目標依動作而定：撐體類計時，其餘計次 */
+export function repsFor(e: Exercise, slot: Slot): string {
+  if (e.muscle !== '核心') return slot.reps
+  return /棒式|plank|bridge/i.test(`${e.name} ${e.nameEn ?? ''}`) ? '30 秒' : '12–15'
+}
+
+/** 把推薦結果（含使用者換過的動作）轉成可以直接進訓練模式的課表 */
+export function toPlan(slots: Slot[], chosen: Exercise[]): PlanItem[] {
+  return slots.map((s, i) => ({ exerciseId: chosen[i].id, sets: s.sets, reps: repsFor(chosen[i], s) }))
+}

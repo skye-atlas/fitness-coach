@@ -1,0 +1,95 @@
+import curated from './curated.json'
+
+/** Free Exercise DB 的原始動作資料格式（不修改，補充資料另放在本檔與 curated.json） */
+export interface LibExercise {
+  id: string
+  name: string
+  force: string | null
+  level: string
+  mechanic: string | null
+  equipment: string | null
+  primaryMuscles: string[]
+  secondaryMuscles: string[]
+  instructions: string[]
+  category: string
+  images: string[]
+}
+
+export const SOURCE = {
+  name: 'Free Exercise DB',
+  url: 'https://github.com/yuhonas/free-exercise-db',
+  commit: 'c1909770434fa72c855a81faf0b5a65d6372da56',
+  license: 'Unlicense',
+}
+
+/** 精選動作：有人工對照的中文名稱，圖片已下載到 public/exercises/ */
+export const CURATED: Record<string, string> = curated
+
+/** 原始資料的 17 種肌群 → App 的肌群分類 */
+export const MUSCLE_ZH: Record<string, string> = {
+  glutes: '臀部',
+  abductors: '臀部',
+  adductors: '臀部',
+  quadriceps: '股四頭肌',
+  hamstrings: '腿後側',
+  calves: '小腿',
+  lats: '背部',
+  'middle back': '背部',
+  'lower back': '背部',
+  traps: '背部',
+  chest: '胸部',
+  shoulders: '肩部',
+  neck: '肩部',
+  abdominals: '核心',
+  biceps: '手臂',
+  triceps: '手臂',
+  forearms: '手臂',
+}
+
+export const EQUIPMENT_ZH: Record<string, string> = {
+  machine: '機械式器材',
+  cable: '滑輪',
+  dumbbell: '啞鈴',
+  barbell: '槓鈴',
+  'body only': '徒手',
+  kettlebells: '壺鈴',
+  bands: '彈力帶',
+  'exercise ball': '抗力球',
+  'medicine ball': '藥球',
+  'e-z curl bar': 'EZ 槓',
+  'foam roll': '滾筒',
+  other: '其他',
+}
+
+export const LEVEL_ZH: Record<string, string> = { beginner: '初階', intermediate: '中階', expert: '進階' }
+
+export const CATEGORY_ZH: Record<string, string> = {
+  strength: '肌力',
+  stretching: '伸展',
+  plyometrics: '增強式',
+  powerlifting: '健力',
+  'olympic weightlifting': '舉重',
+  strongman: '大力士',
+  cardio: '有氧',
+}
+
+export const muscleOf = (e: LibExercise) => MUSCLE_ZH[e.primaryMuscles[0]] ?? '核心'
+export const equipmentOf = (e: LibExercise) => (e.equipment ? (EQUIPMENT_ZH[e.equipment] ?? e.equipment) : '未標示')
+
+// 路徑一律接在 BASE_URL 後面，App 放在網址根目錄或子路徑（例如 GitHub Pages）都能運作
+/** 示範圖片：先找本機檔案，沒有時改用來源 repository 固定版本的圖片 */
+export const localImage = (id: string, i: number) => `${import.meta.env.BASE_URL}exercises/${id}/${i}.jpg`
+export const remoteImage = (id: string, i: number) =>
+  `https://raw.githubusercontent.com/yuhonas/free-exercise-db/${SOURCE.commit}/exercises/${id}/${i}.jpg`
+
+let cache: Promise<LibExercise[]> | null = null
+
+/** 完整動作資料約 1 MB，第一次打開動作庫時才載入 */
+export function loadLibrary(): Promise<LibExercise[]> {
+  cache ??= fetch(`${import.meta.env.BASE_URL}exercises/exercises.json`).then((r) => {
+    if (!r.ok) throw new Error(`載入動作資料失敗（${r.status}）`)
+    return r.json() as Promise<LibExercise[]>
+  })
+  cache.catch(() => { cache = null })
+  return cache
+}

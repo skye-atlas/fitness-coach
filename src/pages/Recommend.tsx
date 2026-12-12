@@ -1,0 +1,143 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useMemo, useState } from 'react'
+import { db, type Exercise, type WorkoutSession } from '../db'
+import { addDays } from '../nutrition'
+import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Focus } from '../recommend'
+import { previousRecord, progressionHint } from '../workout'
+
+export default function Recommend(props: {
+  exercises: Exercise[]
+  sessions: WorkoutSession[]
+  today: string
+  onStart: (sessionId: number) => void
+}) {
+  const { exercises, sessions, today, onStart } = props
+  const [open, setOpen] = useState(false)
+  const [focus, setFocus] = useState<Focus | 'auto'>('auto')
+  const [minutes, setMinutes] = useState(45)
+  // 每一格目前選到第幾個候選動作（按「換一個」會往後輪）
+  const [offsets, setOffsets] = useState<Record<number, number>>({})
+
+  // 只需要昨天與今天的有氧紀錄
+  const cardio = useLiveQuery(() => db.cardioLogs.where('date').between(addDays(today, -1), today, true, true).toArray(), [today])
+  const rec = useMemo(
+    () => recommend(exercises, sessions, today, focus, minutes, cardio ?? []),
+    [exercises, sessions, today, focus, minutes, cardio],
+  )
+
+  // 依序決定每一格的動作，跳過其他格已經用掉的，避免重複
+  const chosen: Exercise[] = []
+  rec.slots.forEach((slot, i) => {
+    const free = slot.candidates.filter((c) => !chosen.some((x) => x.id === c.id))
+    const list = free.length ? free : slot.candidates
+    chosen.push(list[(offsets[i] ?? 0) % list.length])
+  })
+
+  const plan = toPlan(rec.slots, chosen)
+  const trainedToday = sessions.some((s) => s.date === today && s.sets.length > 0)
+  const virtual = { id: -1, date: today } as WorkoutSession
+
+  function change<T>(setter: (v: T) => void, v: T) {
+    setter(v)
+    setOffsets({})
+  }
+
+  async function start() {
+    if (!plan.length) return
+    const id = await db.sessions.add({ date: today, kind: 'self', sets: [], plan, title: `推薦課表・${FOCUS_ZH[rec.focus]}` })
+    onStart(id)
+  }
+
+  if (!open) {
+    return (
+      <section className="card">
+        <h2>今日課表推薦</h2>
+        <p className="muted">沒有教練課的日子，依本週訓練量從你的動作清單排一份自主訓練。</p>
+        <button className="btn block" onClick={() => setOpen(true)}>幫我排今天的課表</button>
+      </section>
+    )
+  }
+
+  return (
+    <section className="card" style={{ borderColor: 'var(--accent)' }}>
+      <div className="row between">
+        <h2>今日課表推薦</h2>
+        <button className="btn small" onClick={() => setOpen(false)}>收合</button>
+      </div>
+      <div className="row">
+        <label className="field grow">
+          方向
+          <select value={focus} onChange={(e) => change(setFocus, e.target.value as Focus | 'auto')}>
+            <option value="auto">由系統判斷</option>
+            <option value="full">全身</option>
+            <option value="upper">上半身</option>
+            <option value="lower">下半身</option>
+          </select>
+        </label>
+        <label className="field grow">
+          可訓練時間
+          <select value={minutes} onChange={(e) => change(setMinutes, Number(e.target.value))}>
+            {[30, 45, 60, 75].map((m) => <option key={m} value={m}>{m} 分鐘</option>)}
+          </select>
+        </label>
+      </div>
+
+      <p className="rec-reason" role="status">
+        <strong>{FOCUS_ZH[rec.focus]}訓練</strong> · 約 {estimateMinutes(plan)} 分鐘 · {plan.reduce((s, p) => s + p.sets, 0)} 組
+        <br />
+        {rec.reason}
+      </p>
+      {trainedToday && <p className="note">今天已經有重訓紀錄了，再練一次前先確認身體狀況。</p>}
+
+      <ol className="rec-list">
+        {rec.slots.map((slot, i) => {
+          const ex = chosen[i]
+          const prev = previousRecord(sessions, virtual, ex.id)
+          const reps = repsFor(ex, slot)
+          const hint = prev ? progressionHint(prev.sets, reps) : ''
+          const others = slot.candidates.filter((c) => c.id === ex.id || !chosen.some((x) => x.id === c.id)).length
+          return (
+            <li key={i}>
+              <div className="row between">
+                <div className="grow">
+                  <strong>{ex.name}</strong>
+                  <span className="rec-target">{slot.sets} 組 × {reps}</span>
+                  <div className="sub">{slot.label} · {ex.muscle}</div>
+                </div>
+                {others > 1 && (
+                  <button
+                    className="btn small"
+                    aria-label={`把${ex.name}換成另一個動作`}
+                    onClick={() => setOffsets({ ...offsets, [i]: (offsets[i] ?? 0) + 1 })}
+                  >
+                    換一個
+                  </button>
+                )}
+              </div>
+              <div className="sub">{slot.why}</div>
+              <div className="sub rec-weight">
+                {prev
+                  ? `上次（${prev.date.slice(5)}）${prev.sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')}。${hint}`
+                  : ex.muscle === '核心'
+                    ? '沒有紀錄：先以姿勢穩定為主，做不完就縮短時間或次數。'
+                    : '沒有紀錄，不預設重量：先用輕重量暖身，找到能做完目標次數的重量。'}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+
+      {rec.skipped.length > 0 && (
+        <p className="note">
+          你的動作清單裡沒有「{rec.skipped.join('、')}」的動作，已略過；可到動作庫加入。
+        </p>
+      )}
+      <button className="btn primary block" style={{ marginTop: 12 }} disabled={!plan.length} onClick={start}>
+        用這份課表開始訓練
+      </button>
+      <p className="note">
+        推薦只會從你加入過的動作裡挑，依據是重訓與有氧紀錄，不知道你今天的疲勞、痠痛或傷病；身體不對勁就換動作或休息。
+      </p>
+    </section>
+  )
+}
