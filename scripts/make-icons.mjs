@@ -1,37 +1,56 @@
-// 從 public/icon.svg 產生手機主畫面用的 PNG 圖示：npm run icons
+// 用小芽貼圖（public/sprout-sticker.svg）產生 App 圖示：npm run icons
 //
-// icon.svg 本身是「圓角方塊＋角色」，直接拿來當手機圖示會有兩個問題：
-//  - iOS 與 Android 都會自己把圖示裁成圓角或圓形，圖上若已有圓角，四個角會露出不同顏色的底。
-//  - Android 的 maskable 圖示外圈約 10% 可能被裁掉，角色必須縮在中央的安全區內。
-// 所以這裡把底色鋪滿整張圖，再依用途調整角色大小。
+// 手機會自己把圖示裁成圓角（iOS）或圓形（Android），所以底色要鋪滿整張圖，
+// 角色則依用途縮放：Android 的 maskable 圖示外圈約 10% 可能被裁掉，角色必須留在中央安全區內。
 import fs from 'node:fs'
 import sharp from 'sharp'
 
-const src = fs.readFileSync('public/icon.svg', 'utf8')
-const rect = src.match(/<rect[^>]*\/>/)
-if (!rect) throw new Error('icon.svg 找不到底色方塊')
-const bg = rect[0].match(/fill="([^"]+)"/)?.[1] ?? '#202923'
-const art = src.replace(/<svg[^>]*>/, '').replace('</svg>', '').replace(rect[0], '')
+const BG = '#d4f54a' // 首頁小芽卡片的萊姆綠
+const OUTLINE = '#243329' // 貼圖的描邊色
 
-/** 底色滿版；scale 是角色相對於原圖的大小，以中心縮放 */
-function fullBleed(scale) {
-  const t = (64 * (1 - scale)) / 2
+const sticker = fs.readFileSync('public/sprout-sticker.svg', 'utf8')
+const [, , , vbW, vbH] = sticker.match(/viewBox="(\S+) (\S+) (\S+) (\S+)"/).map(Number)
+const inner = sticker
+  .replace(/<svg[^>]*>/, '')
+  .replace('</svg>', '')
+  .replace(/<title[^>]*>[^<]*<\/title>/, '')
+
+/**
+ * @param height 角色高度占整張圖的比例
+ * @param radius 底色方塊的圓角比例；0 表示滿版直角（交給手機去裁）
+ * @param border 是否畫深色外框（只用在自帶圓角的版本）
+ */
+function icon({ height, radius = 0, border = false, dy = 0 }) {
+  const S = 512
+  const h = S * height
+  const w = (h * vbW) / vbH
+  const x = (S - w) / 2
+  const y = (S - h) / 2 + S * dy
+  const r = S * radius
+  const pad = border ? 8 : 0
   return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${bg}"/>` +
-      `<g transform="translate(${t} ${t}) scale(${scale})">${art}</g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}">` +
+      `<rect x="${pad}" y="${pad}" width="${S - pad * 2}" height="${S - pad * 2}" rx="${r}" fill="${BG}"` +
+      (border ? ` stroke="${OUTLINE}" stroke-width="16"` : '') +
+      `/>` +
+      `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 ${vbW} ${vbH}">${inner}</svg>` +
+      `</svg>`,
   )
 }
 
-async function make(svg, size, file) {
-  await sharp(svg, { density: 600 }).resize(size, size).png().toFile(`public/${file}`)
+async function png(svg, size, file) {
+  await sharp(svg, { density: 300 }).resize(size, size).png().toFile(`public/${file}`)
   console.log(file, size)
 }
 
-// 一般圖示（電腦安裝、瀏覽器分頁）：保留原本的圓角方塊
-await make(Buffer.from(src), 192, 'icon-192.png')
-await make(Buffer.from(src), 512, 'icon-512.png')
+// 瀏覽器分頁與電腦安裝：自帶圓角與外框
+const rounded = icon({ height: 0.8, radius: 0.22, border: true, dy: 0.01 })
+fs.writeFileSync('public/icon.svg', rounded)
+await png(rounded, 192, 'icon-192.png')
+await png(rounded, 512, 'icon-512.png')
 // Android 主畫面：滿版底色，角色縮進安全區
-await make(fullBleed(0.86), 512, 'icon-maskable-512.png')
-await make(fullBleed(0.86), 192, 'icon-maskable-192.png')
-// iPhone 主畫面：滿版底色（系統會自己裁圓角），角色放大一點比較醒目
-await make(fullBleed(1.12), 180, 'apple-touch-icon.png')
+const maskable = icon({ height: 0.66, dy: 0.01 })
+await png(maskable, 192, 'icon-maskable-192.png')
+await png(maskable, 512, 'icon-maskable-512.png')
+// iPhone 主畫面：滿版底色（系統會裁圓角），角色放大
+await png(icon({ height: 0.86, dy: 0.01 }), 180, 'apple-touch-icon.png')

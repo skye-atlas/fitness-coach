@@ -4,6 +4,7 @@ import { Icon, LineChart, NumInput, PageTitle, Stat } from '../components'
 import { db, type BodyLog } from '../db'
 import { useSettings } from '../hooks'
 import { calibrateTdee, daysBetween, KCAL_PER_KG, movingAverage, r0, r1, ymd } from '../nutrition'
+import { milestones } from '../plan'
 
 export default function Body() {
   const today = ymd(new Date())
@@ -16,10 +17,47 @@ export default function Body() {
   const first = weights[0]?.date ?? today
   const cal = calibrateTdee(logs, mealLogs, today)
 
+  // 里程碑：以 7 日平均體重對照計畫的起始與目標體重
+  const avg = ma.length ? ma[ma.length - 1].value : undefined
+  const steps = settings.planStartWeight && settings.targetWeight ? milestones(settings.planStartWeight, settings.targetWeight, avg) : []
+  const nextIdx = steps.findIndex((m) => !m.reached)
+  const waists = logs.filter((l) => l.waist != null && (!settings.planStartDate || l.date >= settings.planStartDate))
+  const tdeeGap = cal.ok ? Math.round(cal.tdee!) - settings.tdee : 0
+
   return (
     <>
       <PageTitle icon="body" title="體態與目標" />
       <section className="card"><h2>最近一次測量</h2>{logs.length ? <><p>{logs[logs.length - 1].date}</p><div className="grid3">{([['體重','weight','kg'],['體脂率','bodyFat','%'],['腰圍','waist','cm']] as const).map(([label,key,unit]) => <Stat key={key} label={label} value={String(logs[logs.length - 1][key] ?? '—')} unit={unit} />)}</div></> : <p>記下第一筆測量值，開始觀察變化。</p>}</section>
+      <section className="card">
+        <h2>目標進度</h2>
+        {steps.length ? (
+          <>
+            <p className="muted">
+              {settings.planStartDate} 起：{r1(settings.planStartWeight!)} → {r1(settings.targetWeight!)} kg
+              {avg != null && ` · 目前 7 日平均 ${r1(avg)} kg`}
+            </p>
+            <ol className="milestones">
+              {steps.map((m, i) => (
+                <li key={m.label} className={m.reached ? 'reached' : i === nextIdx ? 'next' : ''}>
+                  <span className="mark" aria-hidden="true">{m.reached ? '✓' : i + 1}</span>
+                  <span className="grow">{m.label}</span>
+                  <span className="muted">
+                    {m.reached ? '已達成' : i === nextIdx && avg != null ? `還差 ${r1(avg - m.weight)} kg` : ''}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {waists.length >= 2 && (
+              <p className="muted" style={{ marginTop: 8 }}>
+                腰圍：{r1(waists[0].waist!)} → {r1(waists[waists.length - 1].waist!)} cm（{(waists[waists.length - 1].waist! - waists[0].waist!) > 0 ? '+' : ''}{r1(waists[waists.length - 1].waist! - waists[0].waist!)} cm）
+              </p>
+            )}
+            <p className="note">里程碑以 7 日平均體重判斷，不看單日數字。體重沒動但腰圍變小，同樣是進步。</p>
+          </>
+        ) : (
+          <p className="muted">到「設定」頁規劃目標後，這裡會顯示每 1 公斤一階的里程碑。</p>
+        )}
+      </section>
       <details className="card"><summary>記錄或更新身體數據</summary><EntryForm today={today} logs={logs} /></details>
 
       <section className="card">
@@ -54,10 +92,15 @@ export default function Body() {
             </div>
             <div className="row between" style={{ marginTop: 10 }}>
               <span className="muted">目前設定：{settings.tdee} kcal</span>
-              <button className="btn small" onClick={() => { if (window.confirm(`將每日消耗設定從 ${settings.tdee} 更新為 ${Math.round(cal.tdee!)} kcal？`)) void db.settings.update('main', { tdee: Math.round(cal.tdee!) }) }}>
+              <button className="btn small" onClick={() => { if (window.confirm(`將每日消耗設定從 ${settings.tdee} 更新為 ${Math.round(cal.tdee!)} kcal？`)) void db.settings.update('main', { tdee: Math.round(cal.tdee!), tdeeSource: 'calibrated' }) }}>
                 套用到設定
               </button>
             </div>
+            {Math.abs(tdeeGap) > 100 && (
+              <p className="tdee-alert" role="status">
+                依紀錄反推的每日消耗比計畫用的{tdeeGap > 0 ? '高' : '低'} {Math.abs(tdeeGap)} kcal。{tdeeGap < 0 ? '照目前的熱量目標，實際赤字比預期小，進度會比估算慢。' : '照目前的熱量目標，實際赤字比預期大。'}建議先套用到設定，再到「設定」頁重新規劃目標；系統不會自動更改你的熱量目標。
+              </p>
+            )}
             <p className="note">
               只計入有記錄的日子；若有漏記的餐點，反推出的 TDEE 會偏低。飲食紀錄越完整，這個數字越可信。
             </p>

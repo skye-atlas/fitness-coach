@@ -645,3 +645,20 @@ body { -webkit-tap-highlight-color: transparent; }
 .muscle-gender { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
 .muscle-gender button { min-height: 36px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); font-size: 13px; }
 .muscle-gender button.selected { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+
+/* goal planner */
+.planner { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.planner h3 { margin: 14px 0 6px; }
+.planner-result { margin-top: 14px; padding: 12px; border-radius: 14px; background: var(--accent-soft); }
+.planner-result h3 { margin-top: 0; color: var(--text); }
+.planner-notes { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.planner-notes li { margin-bottom: 4px; }
+.planner-error { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--peach); color: var(--text); font-size: 14px; }
+.milestones { list-style: none; margin: 8px 0 0; padding: 0; }
+.milestones li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.milestones li:first-child { border-top: 0; }
+.milestones .mark { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+.milestones li.reached .mark { background: var(--lime); border-color: var(--lime); color: #202923; }
+.milestones li.next { font-weight: 700; }
+.milestones li.next .mark { border-color: var(--accent); }
+.tdee-alert { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--sun); color: var(--text); font-size: 14px; }

@@ -97,6 +97,36 @@ export interface Settings {
   tdee: number
   targetBodyFat: number
   weeklyWorkoutGoal: number
+  // ── 個人資料（規劃目標用；體重、體脂、腰圍一律讀體態紀錄，不在這裡重複存）──
+  sex?: 'female' | 'male'
+  birthYear?: number
+  heightCm?: number
+  activity?: 'sedentary' | 'light' | 'moderate' | 'active'
+  // ── 目前計畫 ──
+  goalType?: 'weight' | 'bodyFat'
+  /** 目標體重；以體脂率為目標時是推算值 */
+  targetWeight?: number
+  pace?: 'gentle' | 'standard'
+  weeklyCardioMinutes?: number
+  /** TDEE 的來源：公式估算、體態頁校正、或手動輸入 */
+  tdeeSource?: 'estimate' | 'calibrated' | 'manual'
+  /** 計畫生效日與當時的體重，里程碑由此起算 */
+  planStartDate?: string
+  planStartWeight?: number
+}
+
+/** 目標歷史：每次套用計畫留一筆，改目標不會覆蓋掉過去用過的數值 */
+export interface GoalRecord {
+  id: number
+  date: string // 生效日 YYYY-MM-DD
+  kcalGoal: number
+  proteinGoal: number
+  carbGoal: number
+  fatGoal: number
+  tdee: number
+  startWeight: number
+  targetWeight: number
+  targetBodyFat?: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -125,6 +155,7 @@ export const db = new Dexie('fitness-coach') as Dexie & {
   settings: EntityTable<Settings, 'id'>
   breakfastOptions: EntityTable<BreakfastOption, 'id'>
   cardioLogs: EntityTable<CardioLog, 'id'>
+  goalHistory: EntityTable<GoalRecord, 'id'>
 }
 
 /** 有氧紀錄：與重訓分開儲存，不使用重量／組數／次數的結構 */
@@ -157,8 +188,11 @@ db.version(2).stores({ breakfastOptions: '++id' }).upgrade((tx) => seedBreakfast
 // v4：有氧紀錄
 db.version(4).stores({ cardioLogs: '++id, date' })
 
+// v6：目標歷史
+db.version(6).stores({ goalHistory: '++id, date' })
+
 export const TABLES = [
-  'foods', 'recipes', 'mealPlans', 'mealLogs', 'bodyLogs', 'exercises', 'sessions', 'settings', 'breakfastOptions', 'cardioLogs',
+  'foods', 'recipes', 'mealPlans', 'mealLogs', 'bodyLogs', 'exercises', 'sessions', 'settings', 'breakfastOptions', 'cardioLogs', 'goalHistory',
 ] as const
 
 /** 固定早餐除了飲品之外的搭配項目，每一類當天擇一 */

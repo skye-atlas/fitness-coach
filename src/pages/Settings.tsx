@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react'
 import { NumInput, PageTitle } from '../components'
-import { db, TABLES, type Settings } from '../db'
+import { db, TABLES } from '../db'
+import GoalPlanner from './GoalPlanner'
 import { useSettings } from '../hooks'
 import { ymd } from '../nutrition'
 
-const FIELDS: { key: Exclude<keyof Settings, 'id'>; label: string; step?: number }[] = [
+type NumericKey = 'kcalGoal' | 'proteinGoal' | 'carbGoal' | 'fatGoal' | 'tdee' | 'targetBodyFat' | 'weeklyWorkoutGoal'
+
+// 進階設定：直接改數值。一般情況請用「規劃目標」，由個人資料與目標推算
+const FIELDS: { key: NumericKey; label: string; step?: number }[] = [
   { key: 'kcalGoal', label: '每日熱量目標 kcal', step: 10 },
   { key: 'proteinGoal', label: '蛋白質目標 g' },
   { key: 'carbGoal', label: '碳水目標 g' },
@@ -69,8 +73,11 @@ export default function SettingsPage() {
   return (
     <>
       <PageTitle icon="settings" title="設定" />
-      <section className="card">
-        <h2>正式目標</h2>{[['飲食與營養', FIELDS.slice(0,4)], ['體態與消耗', FIELDS.slice(4,6)], ['每週肌力訓練（含教練課）', FIELDS.slice(6)]] .map(([title,fields]) => <div key={String(title)}><h3>{String(title)}</h3>
+      <GoalPlanner settings={settings} />
+
+      <details className="card">
+        <summary>進階設定：手動調整數值</summary>
+        <p className="note">手動修改不會留下目標歷史，也不套用安全下限。</p>{[['飲食與營養', FIELDS.slice(0,4)], ['體態與消耗', FIELDS.slice(4,6)], ['每週肌力訓練（含教練課）', FIELDS.slice(6)]] .map(([title,fields]) => <div key={String(title)}><h3>{String(title)}</h3>
         <div className="grid2">
           {(fields as typeof FIELDS).map((f) => (
             <label className="field" key={f.key}>
@@ -78,7 +85,7 @@ export default function SettingsPage() {
               <NumInput
                 value={settings[f.key]}
                 step={f.step}
-                onChange={(n) => db.settings.put({ ...settings, [f.key]: n })}
+                onChange={(n) => db.settings.put({ ...settings, [f.key]: n, ...(f.key === 'tdee' ? { tdeeSource: 'manual' as const } : {}) })}
               />
             </label>
           ))}
@@ -88,7 +95,7 @@ export default function SettingsPage() {
           三大營養素目標合計約 {macroKcal} kcal
           {Math.abs(macroKcal - settings.kcalGoal) > 50 && '，與熱量目標差距超過 50 kcal，建議調整其中一項'}。
         </p>
-      </section>
+      </details>
 
       <section className="card">
         <h2>安裝到手機</h2>

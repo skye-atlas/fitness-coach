@@ -1,0 +1,267 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useState } from 'react'
+import { Seg, Stat } from '../components'
+import { db, type Settings } from '../db'
+import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
+import {
+  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, MIN_BODY_FAT, PACE,
+  type Activity, type GoalType, type Pace, type Sex,
+} from '../plan'
+
+const TDEE_SOURCE = { estimate: '公式估算', calibrated: '由紀錄校正', manual: '手動輸入' } as const
+
+/** 設定頁的「個人資料」與「目前計畫」：使用者給目標，熱量與營養素由 plan.ts 推算 */
+export default function GoalPlanner({ settings }: { settings: Settings }) {
+  const today = ymd(new Date())
+  const bodyLogs = useLiveQuery(() => db.bodyLogs.orderBy('date').reverse().toArray(), []) ?? []
+  const history = useLiveQuery(() => db.goalHistory.orderBy('date').reverse().toArray(), []) ?? []
+  const weight = bodyLogs.find((l) => l.weight != null)?.weight
+  const bodyFat = bodyLogs.find((l) => l.bodyFat != null)?.bodyFat
+
+  const [planning, setPlanning] = useState(false)
+  const [goalType, setGoalType] = useState<GoalType>(settings.goalType ?? 'weight')
+  const [target, setTarget] = useState('')
+  const [pace, setPace] = useState<Pace>(settings.pace ?? 'gentle')
+  const [tdeeMode, setTdeeMode] = useState<'estimate' | 'current'>(settings.tdeeSource === 'calibrated' ? 'current' : 'estimate')
+  const [strength, setStrength] = useState(settings.weeklyWorkoutGoal)
+  const [cardio, setCardio] = useState(settings.weeklyCardioMinutes ?? 60)
+  const [msg, setMsg] = useState('')
+
+  const save = (patch: Partial<Settings>) => db.settings.put({ ...settings, ...patch })
+
+  const { sex, birthYear, heightCm, activity } = settings
+  const age = birthYear ? new Date().getFullYear() - birthYear : undefined
+  const profileDone = !!(sex && age && age >= 15 && age <= 100 && heightCm && heightCm >= 120 && activity)
+  const estimate = profileDone && weight != null ? estimateTdee(sex!, age!, heightCm!, weight, activity!) : null
+  const tdee = tdeeMode === 'estimate' && estimate ? estimate.value : settings.tdee
+
+  const targetNum = Number(target)
+  const plan =
+    profileDone && weight != null && target.trim() !== '' && targetNum > 0
+      ? buildPlan({
+          sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType, pace,
+          targetWeight: goalType === 'weight' ? targetNum : undefined,
+          targetBodyFat: goalType === 'bodyFat' ? targetNum : undefined,
+        })
+      : null
+
+  function openPlanner() {
+    setGoalType(settings.goalType ?? 'weight')
+    setTarget(
+      settings.goalType === 'bodyFat' ? String(settings.targetBodyFat) : settings.targetWeight ? String(settings.targetWeight) : '',
+    )
+    setMsg('')
+    setPlanning(true)
+  }
+
+  async function apply() {
+    if (!plan?.ok || weight == null) return
+    const targetWeight = Math.round(plan.targetWeight * 10) / 10
+    await db.transaction('rw', db.settings, db.goalHistory, async () => {
+      await save({
+        kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
+        tdee, tdeeSource: tdeeMode === 'estimate' ? 'estimate' : (settings.tdeeSource ?? 'manual'),
+        goalType, pace, targetWeight, targetBodyFat: plan.targetBodyFat ?? settings.targetBodyFat,
+        weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio,
+        planStartDate: today, planStartWeight: weight,
+      })
+      await db.goalHistory.add({
+        date: today, kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
+        tdee, startWeight: weight, targetWeight, targetBodyFat: plan.targetBodyFat,
+      })
+    })
+    setPlanning(false)
+    setMsg('計畫已套用，從今天開始生效。')
+  }
+
+  // 目前計畫的理論達成時間：用最新體重重算
+  const curDeficit = settings.tdee - settings.kcalGoal
+  const curWeeks =
+    weight != null && settings.targetWeight && weight - settings.targetWeight > 0.2 && curDeficit > 0
+      ? Math.ceil(((weight - settings.targetWeight) * KCAL_PER_KG) / (curDeficit * 7))
+      : null
+
+  return (
+    <>
+      <section className="card">
+        <h2>個人資料</h2>
+        <div className="grid2">
+          <label className="field">
+            性別
+            <select value={sex ?? ''} onChange={(e) => save({ sex: (e.target.value || undefined) as Sex | undefined })}>
+              <option value="">請選擇</option>
+              <option value="female">女性</option>
+              <option value="male">男性</option>
+            </select>
+          </label>
+          <label className="field">
+            出生年（西元）
+            <input
+              type="number" inputMode="numeric" placeholder="例：1996" min={1920} max={new Date().getFullYear()}
+              value={birthYear ?? ''}
+              onChange={(e) => save({ birthYear: e.target.value ? Number(e.target.value) : undefined })}
+            />
+          </label>
+          <label className="field">
+            身高 cm
+            <input
+              type="number" inputMode="decimal" placeholder="例：162" min={120} max={220}
+              value={heightCm ?? ''}
+              onChange={(e) => save({ heightCm: e.target.value ? Number(e.target.value) : undefined })}
+            />
+          </label>
+          <label className="field">
+            日常活動量
+            <select value={activity ?? ''} onChange={(e) => save({ activity: (e.target.value || undefined) as Activity | undefined })}>
+              <option value="">請選擇</option>
+              {(Object.keys(ACTIVITY) as Activity[]).map((k) => <option key={k} value={k}>{ACTIVITY[k].label}</option>)}
+            </select>
+          </label>
+        </div>
+        {activity && <p className="note">{ACTIVITY[activity].label}：{ACTIVITY[activity].hint}。不確定就選低一級，高估活動量會讓計畫沒有效果。</p>}
+        <div className="grid3" style={{ marginTop: 10 }}>
+          <Stat label="目前體重" value={weight != null ? r1(weight) : '—'} unit={weight != null ? 'kg' : undefined} />
+          <Stat label="體脂率" value={bodyFat != null ? r1(bodyFat) : '—'} unit={bodyFat != null ? '%' : undefined} />
+          <Stat label="BMI" value={weight != null && heightCm ? r1(bmi(heightCm, weight)) : '—'} />
+        </div>
+        <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。</p>
+      </section>
+
+      <section className="card" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
+        <h2>目前計畫</h2>
+        {settings.planStartDate ? (
+          <p>
+            <strong>
+              目標 {r1(settings.targetWeight ?? 0)} kg
+              {settings.goalType === 'bodyFat' && `（體脂率 ${settings.targetBodyFat}%）`}
+            </strong>
+            <span className="muted"> · {settings.planStartDate} 起，起始 {r1(settings.planStartWeight ?? 0)} kg</span>
+          </p>
+        ) : (
+          <p className="muted">目前用的是預設數值，還沒有依你的個人資料規劃。</p>
+        )}
+        <div className="grid4">
+          <Stat label="每日熱量" value={r0(settings.kcalGoal)} unit="kcal" />
+          <Stat label="蛋白質" value={r0(settings.proteinGoal)} unit="g" />
+          <Stat label="碳水" value={r0(settings.carbGoal)} unit="g" />
+          <Stat label="脂肪" value={r0(settings.fatGoal)} unit="g" />
+        </div>
+        <div className="grid2" style={{ marginTop: 8 }}>
+          <Stat label={`每日消耗（${TDEE_SOURCE[settings.tdeeSource ?? 'manual']}）`} value={r0(settings.tdee)} unit="kcal" />
+          <Stat label="理論達成時間" value={curWeeks != null ? `約 ${curWeeks}` : '—'} unit={curWeeks != null ? '週' : undefined} />
+          <Stat label="每週肌力訓練" value={String(settings.weeklyWorkoutGoal)} unit="次" />
+          <Stat label="每週有氧" value={settings.weeklyCardioMinutes != null ? String(settings.weeklyCardioMinutes) : '—'} unit={settings.weeklyCardioMinutes != null ? '分鐘' : undefined} />
+        </div>
+        {msg && <p className="note" role="status">{msg}</p>}
+
+        {!planning ? (
+          <button className="btn primary block" style={{ marginTop: 12 }} onClick={openPlanner}>
+            {settings.planStartDate ? '重新規劃目標' : '開始規劃目標'}
+          </button>
+        ) : (
+          <div className="planner">
+            <h3>規劃目標</h3>
+            {!profileDone && <p className="note" role="status">請先在上方填完性別、出生年、身高與活動量。</p>}
+            {weight == null && <p className="note" role="status">請先到「體態」頁記錄一筆體重。</p>}
+
+            <Seg
+              value={goalType}
+              onChange={(v) => { setGoalType(v); setTarget('') }}
+              options={[{ value: 'weight', label: '以體重為目標' }, { value: 'bodyFat', label: '以體脂率為目標' }]}
+            />
+            <label className="field">
+              {goalType === 'weight' ? '目標體重 kg' : `目標體脂率 %（不低於 ${MIN_BODY_FAT[sex ?? 'female']}%）`}
+              <input type="number" inputMode="decimal" step="0.1" value={target} onChange={(e) => setTarget(e.target.value)} />
+            </label>
+            {goalType === 'bodyFat' && <p className="note">家用體脂計誤差可達數個百分點。進度會以推算出的目標體重和 7 日平均體重追蹤，體脂率只當參考。</p>}
+
+            <h3>減脂速度</h3>
+            <Seg value={pace} onChange={setPace} options={(Object.keys(PACE) as Pace[]).map((k) => ({ value: k, label: PACE[k].label }))} />
+            <p className="note">{PACE[pace].hint}。熱量不會低於基礎代謝，赤字也不超過每日消耗的兩成。</p>
+
+            <h3>每日消耗（TDEE）</h3>
+            <Seg
+              value={tdeeMode}
+              onChange={setTdeeMode}
+              options={[
+                { value: 'estimate', label: estimate ? `公式估算 ${estimate.value}` : '公式估算' },
+                { value: 'current', label: `沿用目前 ${settings.tdee}` },
+              ]}
+            />
+            {tdeeMode === 'estimate' && estimate && (
+              <p className="note">
+                公式估算約 {estimate.value} kcal，合理範圍 {estimate.low}–{estimate.high}。這只是起始值；累積兩到四週的體重與飲食紀錄後，請用體態頁的校正值重新規劃。
+              </p>
+            )}
+
+            <h3>運動安排</h3>
+            <div className="grid2">
+              <label className="field">
+                每週肌力訓練（含教練課）
+                <select value={strength} onChange={(e) => setStrength(Number(e.target.value))}>
+                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 次</option>)}
+                </select>
+              </label>
+              <label className="field">
+                每週有氧
+                <select value={cardio} onChange={(e) => setCardio(Number(e.target.value))}>
+                  {[0, 30, 60, 90, 120, 150].map((n) => <option key={n} value={n}>{n} 分鐘</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="note">運動次數是執行目標，不會改變熱量計算：運動消耗已經包含在每日消耗裡，另外加會重複計算。</p>
+
+            {plan && !plan.ok && <p className="planner-error" role="alert">{plan.error}</p>}
+            {plan?.ok && (
+              <div className="planner-result" role="status">
+                <h3>試算結果</h3>
+                <div className="grid4">
+                  <Stat label="每日熱量" value={r0(plan.kcal)} unit="kcal" />
+                  <Stat label="蛋白質" value={r0(plan.protein)} unit="g" />
+                  <Stat label="碳水" value={r0(plan.carbs)} unit="g" />
+                  <Stat label="脂肪" value={r0(plan.fat)} unit="g" />
+                </div>
+                <div className="grid3" style={{ marginTop: 8 }}>
+                  <Stat label="目標體重" value={r1(plan.targetWeight)} unit="kg" />
+                  <Stat label="每日赤字" value={r0(plan.deficit)} unit="kcal" />
+                  <Stat label="理論時間" value={plan.weeks != null ? `約 ${plan.weeks}` : '—'} unit={plan.weeks != null ? '週' : undefined} />
+                </div>
+                {sex && age && heightCm && weight != null && (
+                  <p className="note">基礎代謝約 {r0(bmr(sex, age, heightCm, weight))} kcal · 每週約減 {plan.kgPerWeek.toFixed(2)} kg</p>
+                )}
+                <ul className="planner-notes">{plan.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+              </div>
+            )}
+
+            <div className="row" style={{ marginTop: 12 }}>
+              <button className="btn grow" onClick={() => setPlanning(false)}>取消</button>
+              <button className="btn primary grow" disabled={!plan?.ok} onClick={apply}>套用這份計畫</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {history.length > 0 && (
+        <details className="card">
+          <summary>目標歷史（{history.length} 筆）</summary>
+          <ul className="list">
+            {history.map((h) => (
+              <li key={h.id}>
+                <div className="grow">
+                  <strong>{h.date} 起</strong>
+                  <div className="sub">
+                    {r1(h.startWeight)} → {r1(h.targetWeight)} kg{h.targetBodyFat != null && `（體脂 ${h.targetBodyFat}%）`} · 每日消耗 {h.tdee}
+                  </div>
+                </div>
+                <span className="num" style={{ textAlign: 'right' }}>
+                  {h.kcalGoal} kcal
+                  <div className="sub">蛋白 {h.proteinGoal} · 碳水 {h.carbGoal} · 脂肪 {h.fatGoal}</div>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
