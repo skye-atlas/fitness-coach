@@ -27,4 +27,7 @@ npm run preview    # 預覽建置結果（含離線支援）
 動作資料與示範照片來自 [Free Exercise DB](https://github.com/yuhonas/free-exercise-db)（The Unlicense）。
 該專案未說明照片本身的原始來源，詳見 `public/exercises/SOURCE.md`。
 
+肌群圖的人體輪廓與肌群路徑來自 [react-native-body-highlighter](https://github.com/HichamELBSI/react-native-body-highlighter)（MIT 授權，Copyright (c) 2022 ELABBASSI Hicham），
+授權條文見 `src/data/bodyMap.LICENSE.txt`。
+
 食材營養值為估算參考值，請以實際產品標示為準。本 App 不提供醫療或營養專業建議。

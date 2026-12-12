@@ -1,22 +1,42 @@
 import { useState } from 'react'
+import bodyMap from './data/bodyMap.json'
 import { MUSCLES } from './db'
 
-type Region = { muscle: string; paths: string[] }
+/**
+ * 正背面肌群圖。人體輪廓與各肌群的 SVG 路徑來自 react-native-body-highlighter（MIT 授權），
+ * 授權條文見 src/data/bodyMap.LICENSE.txt；這裡只把它的肌群分類對應到 App 的九個肌群。
+ */
 
-const front: Region[] = [
-  { muscle: '肩部', paths: ['M36 42q7-4 12 3l-3 15-10-4Z', 'M72 45q5-7 12-3l1 14-10 4Z'] },
-  { muscle: '胸部', paths: ['M48 47q12-4 24 0l-2 18q-10 5-20 0Z'] },
-  { muscle: '手臂', paths: ['M31 59q5-3 11 0l-3 39-9-2Z', 'M78 59q6-3 11 0l1 37-9 2Z'] },
-  { muscle: '核心', paths: ['M49 68q11 4 22 0l2 34H47Z'] },
-  { muscle: '股四頭肌', paths: ['M46 117h13l-2 48-10-2Z', 'M61 117h13l-1 46-10 2Z'] },
-]
-const back: Region[] = [
-  { muscle: '肩部', paths: ['M36 42q7-4 12 3l-3 15-10-4Z', 'M72 45q5-7 12-3l1 14-10 4Z'] },
-  { muscle: '背部', paths: ['M47 47q13-5 26 0l-2 42-11 10-11-10Z'] },
-  { muscle: '手臂', paths: ['M31 59q5-3 11 0l-3 39-9-2Z', 'M78 59q6-3 11 0l1 37-9 2Z'] },
-  { muscle: '臀部', paths: ['M47 101q13-4 26 0l2 17q-15 9-30 0Z'] },
-  { muscle: '腿後側', paths: ['M46 121h13l-2 44-10-2Z', 'M61 121h13l-1 42-10 2Z'] },
-]
+type Gender = 'female' | 'male'
+type Side = 'front' | 'back'
+interface Figure {
+  viewBox: string
+  outline: string
+  // 每個部位由多段獨立路徑組成（左右側、多塊肌肉）；來源的路徑以相對座標起筆，不能串接成一條
+  parts: { slug: string; d: string[] }[]
+}
+const BODY = bodyMap as Record<Gender, Record<Side, Figure>>
+
+// 圖上的肌群 → App 的肌群。沒列到的部位（頭、手、腳、膝、內收肌等）只畫出來，不能點選
+const SLUG_TO_MUSCLE: Record<string, string> = {
+  chest: '胸部',
+  abs: '核心',
+  obliques: '核心',
+  deltoids: '肩部',
+  biceps: '手臂',
+  triceps: '手臂',
+  forearm: '手臂',
+  trapezius: '背部',
+  'upper-back': '背部',
+  'lower-back': '背部',
+  gluteal: '臀部',
+  quadriceps: '股四頭肌',
+  hamstring: '腿後側',
+  calves: '小腿',
+  tibialis: '小腿',
+}
+
+const GENDER_KEY = 'muscle-map-gender'
 
 function shade(count: number) {
   if (count >= 8) return '#46765a'
@@ -27,33 +47,79 @@ function shade(count: number) {
 
 export default function MuscleMap({ weekly }: { weekly: Map<string, number> }) {
   const [selected, setSelected] = useState<string | null>(null)
-  function figure(label: string, regions: Region[]) {
+  const [gender, setGender] = useState<Gender>(() => (localStorage.getItem(GENDER_KEY) === 'male' ? 'male' : 'female'))
+
+  function chooseGender(g: Gender) {
+    setGender(g)
+    localStorage.setItem(GENDER_KEY, g)
+  }
+
+  function figure(label: string, side: Side) {
+    const fig = BODY[gender][side]
     return (
-      <div className="muscle-figure" key={label}>
+      <div className="muscle-figure" key={side}>
         <span>{label}</span>
-        <svg viewBox="0 0 120 190" role="group" aria-label={`${label}肌群圖`}>
-          <circle cx="60" cy="20" r="11" className="body-outline" />
-          <path d="M51 34q9 5 18 0l15 7q8 2 11 13l5 43-9 2-10-37-6 43 1 12-2 51-11 2-3-47-3 47-11-2-2-51 1-12-6-43-10 37-9-2 5-43q3-11 11-13Z" className="body-outline" />
-          {regions.map(({ muscle, paths }) => (
-            <g key={muscle} role="button" tabIndex={0} aria-label={`${muscle}，本週 ${weekly.get(muscle) ?? 0} 組`} aria-pressed={selected === muscle}
-              className={`muscle-region ${selected === muscle ? 'selected' : ''}`}
-              onClick={() => setSelected(muscle)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(muscle) } }}>
-              <title>{muscle}：{weekly.get(muscle) ?? 0} 組</title>
-              {paths.map((d, i) => <path key={i} d={d} fill={shade(weekly.get(muscle) ?? 0)} />)}
-            </g>
-          ))}
+        <svg viewBox={fig.viewBox} role="group" aria-label={`${label}肌群圖`}>
+          {fig.parts.map(({ slug, d }) => {
+            const muscle = SLUG_TO_MUSCLE[slug]
+            if (!muscle) {
+              return (
+                <g key={slug} className={slug === 'hair' ? 'body-hair' : 'body-part'}>
+                  {d.map((p, i) => <path key={i} d={p} />)}
+                </g>
+              )
+            }
+            const count = weekly.get(muscle) ?? 0
+            return (
+              <g
+                key={slug}
+                role="button"
+                tabIndex={0}
+                aria-label={`${muscle}，本週 ${count} 組`}
+                aria-pressed={selected === muscle}
+                className={`muscle-region ${selected === muscle ? 'selected' : ''}`}
+                onClick={() => setSelected(muscle)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelected(muscle)
+                  }
+                }}
+              >
+                <title>{muscle}：{count} 組</title>
+                {d.map((p, i) => <path key={i} d={p} fill={shade(count)} />)}
+              </g>
+            )
+          })}
+          <path d={fig.outline} className="body-outline" />
         </svg>
       </div>
     )
   }
+
   return (
     <div className="muscle-map">
-      <div className="muscle-figures">{figure('正面', front)}{figure('背面', back)}</div>
-      <p className="muscle-selection" role="status">{selected ? `${selected}：本週 ${weekly.get(selected) ?? 0} 組` : '點選肌群，查看本週記錄組數。'}</p>
+      <div className="muscle-figures">{figure('正面', 'front')}{figure('背面', 'back')}</div>
+      <p className="muscle-selection" role="status">
+        {selected ? `${selected}：本週 ${weekly.get(selected) ?? 0} 組` : '點選肌群，查看本週記錄組數。'}
+      </p>
       <div className="muscle-key"><span>0 組</span><i /><i /><i /><span>8 組以上</span></div>
       <p className="note">顏色只代表本週記錄組數，不代表疲勞或恢復程度。</p>
-      <div className="muscle-counts">{MUSCLES.map((m) => <button key={m} type="button" className={selected === m ? 'selected' : ''} onClick={() => setSelected(m)}>{m}<strong>{weekly.get(m) ?? 0} 組</strong></button>)}</div>
+      <div className="muscle-counts">
+        {MUSCLES.map((m) => (
+          <button key={m} type="button" className={selected === m ? 'selected' : ''} onClick={() => setSelected(m)}>
+            {m}<strong>{weekly.get(m) ?? 0} 組</strong>
+          </button>
+        ))}
+      </div>
+      <div className="muscle-gender" role="group" aria-label="人體圖樣式">
+        <span>人體圖</span>
+        {(['female', 'male'] as const).map((g) => (
+          <button key={g} type="button" aria-pressed={gender === g} className={gender === g ? 'selected' : ''} onClick={() => chooseGender(g)}>
+            {g === 'female' ? '女性' : '男性'}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
