@@ -7,12 +7,18 @@ const APP_CACHE = `app-${VERSION}`
 const MEDIA_CACHE = 'media-v1' // 動作示範圖：用到才快取，跨版本保留
 // 伺服器若回應 Vary: Origin，帶 crossorigin 的程式與樣式請求會比對不到預先快取的版本，所以一律忽略 Vary
 const MATCH = { ignoreVary: true }
+// 安裝設定的網址帶有版本參數，離線時比對要忽略它
+const MATCH_ANY = { ignoreVary: true, ignoreSearch: true }
 // App 所在的路徑（根目錄是 /，GitHub Pages 則是 /專案名/）；快取清單用相對路徑，會以這支檔案的位置為基準
 const BASE = new URL('./', self.location).pathname
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(APP_CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    // cache: reload 讓預先快取一律向伺服器拿最新的檔案，不使用瀏覽器 HTTP 快取裡可能過期的版本
+    caches
+      .open(APP_CACHE)
+      .then((cache) => cache.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
   )
 })
 
@@ -34,6 +40,12 @@ self.addEventListener('fetch', (event) => {
   // 開啟頁面：有網路時拿最新版，離線時用快取的 App
   if (req.mode === 'navigate') {
     event.respondWith(fetch(req).catch(() => caches.match('./index.html', MATCH)))
+    return
+  }
+
+  // 安裝設定：有網路時一律拿最新的，離線才用快取（否則換了圖示或名稱，手機還是看到舊設定）
+  if (url.pathname.endsWith('.webmanifest')) {
+    event.respondWith(fetch(req, { cache: 'no-cache' }).catch(() => caches.match(req, MATCH_ANY)))
     return
   }
 

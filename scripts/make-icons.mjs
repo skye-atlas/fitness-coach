@@ -2,6 +2,7 @@
 //
 // 手機會自己把圖示裁成圓角（iOS）或圓形（Android），所以底色要鋪滿整張圖，
 // 角色則依用途縮放：Android 的 maskable 圖示外圈約 10% 可能被裁掉，角色必須留在中央安全區內。
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import sharp from 'sharp'
 
@@ -44,19 +45,49 @@ function icon({ height, radius = 0, border = false, dy = 0 }) {
   )
 }
 
-async function png(svg, size, file) {
-  await sharp(svg, { density: 300 }).resize(size, size).png().toFile(`public/${file}`)
-  console.log(file, size)
-}
-
 // 瀏覽器分頁與電腦安裝：自帶圓角與外框
 const rounded = icon({ height: 0.8, radius: 0.22, border: true })
-fs.writeFileSync('public/icon.svg', rounded)
-await png(rounded, 192, 'icon-192.png')
-await png(rounded, 512, 'icon-512.png')
 // Android 主畫面：滿版底色，角色縮進安全區
 const maskable = icon({ height: 0.64 })
-await png(maskable, 192, 'icon-maskable-192.png')
-await png(maskable, 512, 'icon-maskable-512.png')
 // iPhone 主畫面：滿版底色（系統會裁圓角），角色放大
-await png(icon({ height: 0.86 }), 180, 'apple-touch-icon.png')
+const apple = icon({ height: 0.86 })
+
+// 檔名帶上內容雜湊。手機與離線快取都是依網址記住圖示的，檔名不變就算內容換了也會繼續顯示舊圖；
+// 圖示一改檔名就跟著變，重新加入主畫面時才一定拿到新的。
+const tag = createHash('sha256').update(rounded).update(maskable).update(apple).digest('hex').slice(0, 8)
+for (const f of fs.readdirSync('public')) {
+  if (/^(icon-(maskable-)?\d+|apple-touch-icon)[\w.-]*\.png$/.test(f)) fs.unlinkSync('public/' + f)
+}
+
+async function png(svg, size, name) {
+  const file = `${name}-${tag}.png`
+  await sharp(svg, { density: 300 }).resize(size, size).png().toFile('public/' + file)
+  console.log(file)
+  return file
+}
+
+fs.writeFileSync('public/icon.svg', rounded)
+const any192 = await png(rounded, 192, 'icon-192')
+const any512 = await png(rounded, 512, 'icon-512')
+const mask192 = await png(maskable, 192, 'icon-maskable-192')
+const mask512 = await png(maskable, 512, 'icon-maskable-512')
+const appleFile = await png(apple, 180, 'apple-touch-icon')
+
+// 把新檔名寫回安裝設定與首頁
+const manifestPath = 'public/manifest.webmanifest'
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+manifest.icons = [
+  { src: any192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+  { src: any512, sizes: '512x512', type: 'image/png', purpose: 'any' },
+  { src: mask192, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+  { src: mask512, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+]
+fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+
+const html = fs.readFileSync('index.html', 'utf8')
+const next = html
+  .replace(/(<link rel="apple-touch-icon" href=")[^"]*(")/, `$1/${appleFile}$2`)
+  .replace(/(<link rel="manifest" href=")[^"]*(")/, `$1/manifest.webmanifest?v=${tag}$2`)
+  .replace(/(<link rel="icon" href=")[^"]*(")/, `$1/icon.svg?v=${tag}$2`)
+if (next === html && !html.includes(appleFile)) throw new Error('index.html 找不到圖示連結')
+fs.writeFileSync('index.html', next)
