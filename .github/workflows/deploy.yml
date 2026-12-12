@@ -26,9 +26,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Pages 需先在 repository 的 Settings → Pages 把 Source 設成 GitHub Actions（工作流程本身沒有權限代為啟用）
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
