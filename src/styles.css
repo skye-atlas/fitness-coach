@@ -662,3 +662,19 @@ body { -webkit-tap-highlight-color: transparent; }
 .milestones li.next { font-weight: 700; }
 .milestones li.next .mark { border-color: var(--accent); }
 .tdee-alert { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--sun); color: var(--text); font-size: 14px; }
+
+/* AI import (prompt + paste) */
+.ai-steps { margin: 4px 0 8px; padding-left: 20px; }
+.ai-steps li { padding: 6px 0; }
+.ai-steps li span { display: block; margin-bottom: 6px; font-size: 14px; }
+.ai-prompt { margin: 6px 0 10px; }
+.ai-prompt summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 700; }
+textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); resize: vertical; font-size: 16px; }
+.ai-prompt textarea { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.ai-items li { align-items: flex-start; }
+.ai-items .grow input { margin-bottom: 4px; }
+.ai-items .narrow { margin-top: 2px; }
+.ai-warn { color: var(--danger) !important; }
+.ai-tag { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 99px; background: var(--lavender); color: var(--text); font-size: 11px; font-weight: 700; }
+.ai-label { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ai-label > summary { cursor: pointer; color: var(--accent); font-weight: 700; }

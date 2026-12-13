@@ -43,6 +43,8 @@ export interface MealLog {
   carbs: number
   fat: number
   recipeId?: number
+  /** 資料來源；'ai' 表示由 AI 回覆匯入的估算值，沒標的是手動、食譜或食材計算 */
+  source?: 'ai'
   /** 由固定早餐一鍵記錄寫入時標記是哪一項（drink / egg / yogurt / fruit） */
   slot?: string
 }

@@ -7,6 +7,7 @@ import {
   addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros,
 } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
+import { LabelImport, MealImport, type ImportedEntry } from './AiImport'
 
 type Tab = 'log' | 'recipes' | 'foods' | 'plan'
 
@@ -76,7 +77,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
       setCopying(false)
     }
   }
-  const [mode, setMode] = useState<'manual' | 'recipe' | 'food'>('manual')
+  const [mode, setMode] = useState<'manual' | 'recipe' | 'food' | 'ai'>('manual')
   const [recipeId, setRecipeId] = useState(0)
   const [foodId, setFoodId] = useState(0)
   const [grams, setGrams] = useState(100)
@@ -112,6 +113,17 @@ function LogTab({ foods, fmap, recipes }: Shared) {
     }
   }
 
+  // 從 AI 回覆匯入：每一項各存一筆，標記來源為估算值
+  async function addImported(entries: ImportedEntry[]) {
+    try {
+      await db.mealLogs.bulkAdd(entries.map((e) => ({ date, meal, source: 'ai' as const, name: e.name, detail: e.detail, ...e.m })))
+      setAdding(false)
+      setFeedback(`已從 AI 回覆加入 ${entries.length} 項到${MEAL_LABEL[meal]}。`)
+    } catch {
+      setFeedback('記錄失敗，請再試一次。')
+    }
+  }
+
   const total = sumMacros(logs)
 
   return (
@@ -135,6 +147,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
                     <div className="grow">
                       {l.name}
                       <div className="sub">
+                        {l.source === 'ai' && <span className="ai-tag">AI 估算</span>}
                         {l.detail ? `${l.detail} · ` : ''}蛋白質 {r1(l.protein)}g · 碳水 {r1(l.carbs)}g · 脂肪 {r1(l.fat)}g
                       </div>
                     </div>
@@ -164,6 +177,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
             { value: 'manual', label: '手動輸入' },
             { value: 'recipe', label: '從食譜' },
             { value: 'food', label: '從食材' },
+            { value: 'ai', label: 'AI 匯入' },
           ]}
         />
         {mode === 'manual' && (
@@ -206,14 +220,17 @@ function LogTab({ foods, fmap, recipes }: Shared) {
             </label>
           </div>
         )}
+        {mode === 'ai' && <MealImport foods={foods} mealLabel={MEAL_LABEL[meal]} onAdd={addImported} />}
         {preview && mode !== 'manual' && (
           <div style={{ marginTop: 10 }}>
             <MacroStats m={preview.m} />
           </div>
         )}
-        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!preview} onClick={add}>
-          加入{MEAL_LABEL[meal]}
-        </button>
+        {mode !== 'ai' && (
+          <button className="btn primary block" style={{ marginTop: 12 }} disabled={!preview} onClick={add}>
+            加入{MEAL_LABEL[meal]}
+          </button>
+        )}
       </section>}
       {feedback && <p className="feedback" role="status">{feedback}</p>}
     </>
@@ -361,6 +378,7 @@ function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Recipe[] }) {
       >
         ＋ 新增食材
       </button>
+      <LabelImport foods={foods} />
       <p className="note">
         修改食材後，所有使用它的食譜會自動重新計算；已經寫入的飲食紀錄保留當時的數值，不會被回溯修改。
         預設值為估算參考值，乳清請改成你實際產品的營養標示。
