@@ -5,7 +5,8 @@ import Cardio from './Cardio'
 import Library from './Library'
 import Recommend from './Recommend'
 import MuscleMap from '../MuscleMap'
-import { db, MUSCLES, type Exercise, type WorkoutSession } from '../db'
+import { db, type Exercise, type WorkoutSession } from '../db'
+import ExercisePicker from '../ExercisePicker'
 import { addDays, formatDate, weekStart, ymd } from '../nutrition'
 import { planFromSession, templatePlan, TEMPLATES } from '../workout'
 import WorkoutPlayer from '../WorkoutPlayer'
@@ -149,17 +150,16 @@ function SessionEditor(props: {
   onPlay: () => void
 }) {
   const { session, sessions, exercises, emap, onClose, onPlay } = props
-  const [exerciseId, setExerciseId] = useState(0)
+  // 預設接著上一組的動作；還沒有任何一組時先選動作
+  const [exerciseId, setExerciseId] = useState(() => session.sets[session.sets.length - 1]?.exerciseId ?? 0)
+  const [picking, setPicking] = useState(false)
   const [weight, setWeight] = useState(0)
   const [reps, setReps] = useState(10)
   const [count, setCount] = useState(3)
   const [rir, setRir] = useState('')
-  const [newName, setNewName] = useState('')
-  const [newMuscle, setNewMuscle] = useState(MUSCLES[0])
   const [setFeedback, setSetFeedback] = useState('')
 
-  const availableExercises = exercises.filter((item) => !item.archived)
-  const exercise = availableExercises.find((item) => item.id === exerciseId) ?? availableExercises[0]
+  const exercise = exercises.find((item) => item.id === exerciseId)
   const setSets = (sets: WorkoutSession['sets']) => db.sessions.update(session.id, { sets })
 
   // 同一動作的上一次紀錄（不含本次）
@@ -183,13 +183,6 @@ function SessionEditor(props: {
     await setSets([...session.sets, ...added])
     const totalNow = session.sets.filter((s) => s.exerciseId === exercise.id).length + n
     setSetFeedback(`${exercise.name}已加入 ${n} 組，這次共 ${totalNow} 組。`)
-  }
-
-  async function addExercise() {
-    if (!newName.trim()) return
-    const id = await db.exercises.add({ name: newName.trim(), muscle: newMuscle })
-    setExerciseId(id)
-    setNewName('')
   }
 
   async function remove() {
@@ -221,16 +214,24 @@ function SessionEditor(props: {
       </ul>
 
       <h3>加入動作</h3>
-      <label className="field" style={{ marginBottom: 8 }}>
-        動作
-        <select value={exercise?.id ?? 0} onChange={(e) => setExerciseId(Number(e.target.value))}>
-          {MUSCLES.map((m) => (
-            <optgroup key={m} label={m}>
-              {availableExercises.filter((e) => e.muscle === m).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+      {picking || !exercise ? (
+        <ExercisePicker
+          exercises={exercises}
+          sessions={sessions}
+          usedIds={[...new Set(session.sets.map((x) => x.exerciseId))]}
+          onPick={(id) => { setExerciseId(id); setPicking(false); setSetFeedback('') }}
+          onCancel={exercise ? () => setPicking(false) : undefined}
+        />
+      ) : (
+      <>
+      <div className="row between picked-exercise">
+        <span className="grow">
+          <strong>{exercise.name}</strong>
+          <span className="sub"> · {exercise.muscle}</span>
+        </span>
+        <button className="btn small" onClick={() => setPicking(true)}>換動作</button>
+      </div>
+      {exercise.cue && <p className="muted" style={{ marginTop: 6 }}>備註：{exercise.cue}</p>}
       {prevSets.length > 0 && (
         <p className="muted">
           上次（{prev!.date.slice(5)}）：{prevSets.map((x) => `${x.weight}kg×${x.reps}`).join('、')}。{hint}
@@ -254,41 +255,24 @@ function SessionEditor(props: {
           <input type="number" inputMode="numeric" min={0} max={10} value={rir} onChange={(e) => setRir(e.target.value)} />
         </label>
       </div>
-      <button className="btn primary block" style={{ marginTop: 12 }} disabled={!exercise} onClick={addSets}>
+      <button className="btn primary block" style={{ marginTop: 12 }} onClick={addSets}>
         加入 {Math.max(1, Math.min(10, Math.round(count)))} 組
       </button>
       {setFeedback && <p key={setFeedback} className="set-feedback" role="status">✓ {setFeedback}</p>}
 
-      {exercise && (
-        <label className="field" style={{ marginTop: 12 }}>
-          「{exercise.name}」的動作備註（選填）
-          <input
-            key={exercise.id}
-            defaultValue={exercise.cue ?? ''}
-            placeholder="例：座椅第 3 格、下放慢一點"
-            onBlur={(e) => db.exercises.update(exercise.id, { cue: e.target.value.trim() || undefined })}
-          />
-        </label>
+      </>
       )}
-      <p className="note">動作備註記在動作上，之後每次在訓練模式做到這個動作都會顯示。</p>
 
-      <label className="field" style={{ marginTop: 12 }}>
-        這次訓練的備註（選填）
+      <details className="session-note-box" open={!!session.note}>
+        <summary>這次訓練的備註{session.note ? '' : '（選填）'}</summary>
         <input
           defaultValue={session.note ?? ''}
+          aria-label="這次訓練的備註"
           placeholder="例：睡不好、右肩有點卡"
           onBlur={(e) => db.sessions.update(session.id, { note: e.target.value.trim() || undefined })}
         />
-      </label>
-
-      <h3>找不到動作？新增一個</h3>
-      <div className="row">
-        <input className="grow" placeholder="動作名稱" value={newName} onChange={(e) => setNewName(e.target.value)} />
-        <select style={{ width: 110 }} aria-label="主要肌群" value={newMuscle} onChange={(e) => setNewMuscle(e.target.value)}>
-          {MUSCLES.map((m) => <option key={m}>{m}</option>)}
-        </select>
-        <button className="btn" disabled={!newName.trim()} onClick={addExercise}>新增</button>
-      </div>
+        <p className="note">記這一次的狀況，日後回頭看表現時可以對照。座椅位置這類每次都用得到的提醒，請寫在動作庫「我的動作」的備註裡。</p>
+      </details>
 
       <div style={{ marginTop: 14, textAlign: 'right' }}>
         <button className="btn small danger" onClick={remove}>刪除這次訓練</button>

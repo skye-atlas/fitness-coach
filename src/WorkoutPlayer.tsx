@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './components'
-import { db, MUSCLES, type Exercise, type PlanItem, type WorkoutSession } from './db'
+import { db, type Exercise, type PlanItem, type WorkoutSession } from './db'
+import ExercisePicker from './ExercisePicker'
 import { localImage, remoteImage } from './data/exerciseLib'
 import { previousRecord, progressionHint } from './workout'
 
@@ -161,7 +162,7 @@ export default function WorkoutPlayer(props: {
 
   // 替換動作：同肌群、且不在這次課表裡的動作；只在這個動作還沒開始記錄時提供
   const availableExercises = exercises.filter((e) => !e.archived)
-  const selectedExercise = availableExercises.find((e) => e.id === addId) ?? availableExercises[0]
+  const selectedExercise = exercises.find((e) => e.id === addId)
   const alternatives = exercise
     ? availableExercises.filter((e) => e.muscle === exercise.muscle && !plan.some((p) => p.exerciseId === e.id))
     : []
@@ -177,6 +178,7 @@ export default function WorkoutPlayer(props: {
     const next = [...plan, { exerciseId: id, sets: addSets, reps: '10–12' }]
     await db.sessions.update(session.id, { plan: next })
     setAdding(false)
+    setAddId(0)
     go(next.length - 1)
   }
 
@@ -196,22 +198,22 @@ export default function WorkoutPlayer(props: {
 
         {adding && (
           <section className="wp-panel">
-            <label className="wp-field">
-              加入動作
-              <select value={selectedExercise?.id ?? 0} onChange={(e) => setAddId(Number(e.target.value))}>
-                {MUSCLES.map((m) => (
-                  <optgroup key={m} label={m}>
-                    {availableExercises.filter((e) => e.muscle === m).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            {!selectedExercise ? (
+              <ExercisePicker exercises={exercises} sessions={sessions} usedIds={plan.map((p) => p.exerciseId)} onPick={setAddId} />
+            ) : (
+            <>
+            <div className="row between picked-exercise">
+              <span className="grow"><strong>{selectedExercise.name}</strong> · {selectedExercise.muscle}</span>
+              <button className="wp-ghost" onClick={() => setAddId(0)}>換動作</button>
+            </div>
             <div className="wp-stepper wp-stepper--small" aria-label="目標組數">
               <button onClick={() => setAddSets(Math.max(1, addSets - 1))} aria-label="減少組數">−</button>
               <span><strong>{addSets}</strong> 組</span>
               <button onClick={() => setAddSets(addSets + 1)} aria-label="增加組數">＋</button>
             </div>
-            <button className="wp-primary" disabled={!selectedExercise} onClick={addToPlan}>加入課表</button>
+            <button className="wp-primary" onClick={addToPlan}>加入課表</button>
+            </>
+            )}
           </section>
         )}
 
