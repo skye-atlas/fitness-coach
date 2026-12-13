@@ -142,6 +142,35 @@ export function buildPlan(i: PlanInput): Plan {
   return { ok: true, targetWeight, targetBodyFat, kcal, protein, carbs, fat, deficit, kgPerWeek, weeks, notes }
 }
 
+/** 各活動量等級大約對應每週幾次運動；用來檢查和運動安排是否矛盾 */
+const ACTIVITY_SESSIONS: Record<Activity, [min: number, max: number]> = {
+  sedentary: [0, 1], light: [1, 3], moderate: [3, 5], active: [5, 7],
+}
+
+/**
+ * 運動安排的提醒。運動次數不進熱量公式（每日消耗已由活動量涵蓋），所以這裡只提醒、不改數字：
+ * - 活動量和安排的運動量差太多時，每日消耗的估算可能偏高或偏低。
+ * - 減脂期間肌力訓練太少，流失的體重裡肌肉的比例會比較高。
+ * @param cardioMinutes 每週有氧分鐘數，以 45 分鐘折算一次運動
+ */
+export function exerciseNotes(activity: Activity | undefined, strength: number, cardioMinutes: number, losing: boolean): string[] {
+  const out: string[] = []
+  if (activity) {
+    const sessions = strength + cardioMinutes / 45
+    const [min, max] = ACTIVITY_SESSIONS[activity]
+    const text = `每週肌力 ${strength} 次、有氧 ${cardioMinutes} 分鐘`
+    if (sessions > max + 1) {
+      out.push(`你安排的運動（${text}）比活動量「${ACTIVITY[activity].label}」描述的多，每日消耗可能被低估。如果這是你已經維持一陣子的運動量，活動量可以選高一級；如果是接下來才要開始，先不用調，照計畫執行兩到四週後，用體態頁「依紀錄推算」的數值校正會比較準。`)
+    } else if (sessions < min - 1) {
+      out.push(`活動量選了「${ACTIVITY[activity].label}」，但安排的運動（${text}）比較少。除非工作本身需要大量勞動，否則每日消耗可能被高估，建議把活動量選低一級。`)
+    }
+  }
+  if (losing && strength <= 1) {
+    out.push('每週只安排 1 次肌力訓練：體重一樣會降，但減掉的重量裡肌肉的比例可能比較高。時間允許的話，建議至少 2 次。')
+  }
+  return out
+}
+
 export const macroKcal = (protein: number, carbs: number, fat: number) => protein * 4 + carbs * 4 + fat * 9
 
 /**

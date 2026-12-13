@@ -4,7 +4,7 @@ import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
 import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
 import {
-  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, PROTEIN_PER_KG,
+  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, PROTEIN_PER_KG,
   type Activity, type GoalType, type Pace, type Sex,
 } from '../plan'
 
@@ -45,6 +45,19 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           targetBodyFat: goalType === 'bodyFat' ? targetNum : undefined,
         })
       : null
+
+  // 另一個減脂速度的結果，放在試算結果裡對照
+  const otherPace: Pace = pace === 'gentle' ? 'standard' : 'gentle'
+  const otherPlan =
+    plan?.ok && plan.deficit > 0 && profileDone && weight != null
+      ? buildPlan({
+          sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType, pace: otherPace,
+          targetWeight: goalType === 'weight' ? targetNum : undefined,
+          targetBodyFat: goalType === 'bodyFat' ? targetNum : undefined,
+        })
+      : null
+  const losing = plan?.ok ? plan.deficit > 0 : weight != null && targetNum > 0 && goalType === 'weight' && targetNum < weight
+  const exNotes = exerciseNotes(activity, strength, cardio, losing)
 
   function openPlanner() {
     setGoalType(settings.goalType ?? 'weight')
@@ -215,7 +228,10 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                 </select>
               </label>
             </div>
-            <p className="note">運動次數是執行目標，不會改變熱量計算：運動消耗已經包含在每日消耗裡，另外加會重複計算。</p>
+            <p className="note">運動次數是執行目標，不會改變熱量計算：每日消耗是用上方的「日常活動量」估的，已經包含運動，另外加會重複計算。實際多動的效果，會在之後體態頁的推算值反映出來。</p>
+            {exNotes.length > 0 && (
+              <ul className="manual-warn" role="status">{exNotes.map((n) => <li key={n}>{n}</li>)}</ul>
+            )}
 
             {plan && !plan.ok && <p className="planner-error" role="alert">{plan.error}</p>}
             {plan?.ok && (
@@ -234,6 +250,13 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                 </div>
                 {sex && age && heightCm && weight != null && (
                   <p className="note">基礎代謝約 {r0(bmr(sex, age, heightCm, weight))} kcal · 每週約減 {plan.kgPerWeek.toFixed(2)} kg</p>
+                )}
+                {otherPlan?.ok && (
+                  <p className="planner-compare">
+                    {otherPlan.kcal === plan.kcal
+                      ? `改選「${PACE[otherPace].label}」結果相同：熱量已經在基礎代謝的下限，不能再低。`
+                      : `改選「${PACE[otherPace].label}」：每日 ${otherPlan.kcal} kcal（每天${otherPlan.kcal < plan.kcal ? '少' : '多'}吃 ${Math.abs(otherPlan.kcal - plan.kcal)} kcal），${otherPlan.weeks != null ? `約 ${otherPlan.weeks} 週` : '時間無法估算'}${plan.weeks != null && otherPlan.weeks != null ? `，${otherPlan.weeks < plan.weeks ? '快' : '慢'} ${Math.abs(otherPlan.weeks - plan.weeks)} 週` : ''}。`}
+                  </p>
                 )}
                 <ul className="planner-notes">{plan.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
                 {sex && age && heightCm && weight != null && (
