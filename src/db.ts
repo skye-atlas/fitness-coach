@@ -135,8 +135,21 @@ export interface GoalRecord {
   startWeight: number
   targetWeight: number
   targetBodyFat?: number
-  /** 這筆是怎麼來的：規劃目標算出來的（舊紀錄沒有這欄，同樣視為 plan），或在進階設定手動改的 */
-  source?: 'plan' | 'manual'
+  /**
+   * 這筆是怎麼來的：規劃目標算出來的（舊紀錄沒有這欄，同樣視為 plan）、在進階設定手動改的、
+   * 依體態頁的推算值校正的，或第一次留歷史時補存的「在那之前的數值」。
+   */
+  source?: 'plan' | 'manual' | 'calibrated' | 'baseline'
+  /** new：開始新階段，起始日與起始體重從這天重新起算；adjust：微調，進度延續（舊紀錄沒有這欄，視為 new） */
+  kind?: 'new' | 'adjust'
+  /** 調整的依據，例如校正時用的平均攝取與體重趨勢 */
+  note?: string
+}
+
+/** 每天的標記；目前只有「這天的飲食已經記完」，推算每日消耗時用來排除沒記完的日子 */
+export interface DayMark {
+  date: string // YYYY-MM-DD
+  dietDone?: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -166,6 +179,7 @@ export const db = new Dexie('fitness-coach') as Dexie & {
   breakfastOptions: EntityTable<BreakfastOption, 'id'>
   cardioLogs: EntityTable<CardioLog, 'id'>
   goalHistory: EntityTable<GoalRecord, 'id'>
+  dayMarks: EntityTable<DayMark, 'date'>
 }
 
 /** 有氧紀錄：與重訓分開儲存，不使用重量／組數／次數的結構 */
@@ -206,8 +220,11 @@ db.version(4).stores({ cardioLogs: '++id, date' })
 // v6：目標歷史
 db.version(6).stores({ goalHistory: '++id, date' })
 
+// v7：每天的標記（飲食是否記完）
+db.version(7).stores({ dayMarks: 'date' })
+
 export const TABLES = [
-  'foods', 'recipes', 'mealPlans', 'mealLogs', 'bodyLogs', 'exercises', 'sessions', 'settings', 'breakfastOptions', 'cardioLogs', 'goalHistory',
+  'foods', 'recipes', 'mealPlans', 'mealLogs', 'bodyLogs', 'exercises', 'sessions', 'settings', 'breakfastOptions', 'cardioLogs', 'goalHistory', 'dayMarks',
 ] as const
 
 /** 固定早餐除了飲品之外的搭配項目，每一類當天擇一 */

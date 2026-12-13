@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat } from '../components'
 import { db, type BodyLog, type MealLog, type Settings } from '../db'
 import { useSettings } from '../hooks'
-import { addDays, CAL_MIN, calibrateTdee, daysBetween, KCAL_PER_KG, movingAverage, r0, r1, ymd } from '../nutrition'
-import { milestones } from '../plan'
+import { addGoalRecord, goalsOn } from '../goals'
+import { addDays, CAL_MIN, calibrateTdee, daysBetween, isCompleteDay, KCAL_PER_KG, movingAverage, r0, r1, ymd } from '../nutrition'
+import { buildPlan, milestones } from '../plan'
 
 const TDEE_SOURCE = { estimate: '公式估算', calibrated: '依紀錄校正', manual: '手動輸入' } as const
 
@@ -203,16 +204,68 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
 // ── 能量分析 ─────────────────────────────────────────────
 
 function Energy({ today, logs, mealLogs, settings }: { today: string; logs: BodyLog[]; mealLogs: MealLog[]; settings: Settings }) {
-  const cal = calibrateTdee(logs, mealLogs, today)
-  const tdeeGap = cal.ok ? Math.round(cal.tdee!) - settings.tdee : 0
+  const marks = useLiveQuery(() => db.dayMarks.toArray(), []) ?? []
+  const history = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
+  const [previewing, setPreviewing] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const doneMap = new Map(marks.map((m) => [m.date, m.dietDone]))
+  const cal = calibrateTdee(logs, mealLogs, today, (date, kcal) => isCompleteDay(kcal, doneMap.get(date), goalsOn(date, history, settings).kcalGoal))
+  const newTdee = cal.ok ? Math.round(cal.tdee! / 10) * 10 : settings.tdee
+  const tdeeGap = newTdee - settings.tdee
   const ready: [label: string, have: number, need: number, unit: string][] = [
     ['體重紀錄', cal.weighDays, CAL_MIN.weighDays, '筆'],
     ['體重紀錄的時間跨度', cal.spanDays, CAL_MIN.spanDays, '天'],
-    ['有飲食紀錄的天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
+    ['飲食記完整的天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
   ]
+
+  // 採用推算值後的熱量與營養素：目標和速度不變，只換每日消耗重算
+  const weight = [...logs].reverse().find((l) => l.weight != null)?.weight
+  const bodyFat = [...logs].reverse().find((l) => l.bodyFat != null)?.bodyFat
+  const age = settings.birthYear ? new Date().getFullYear() - settings.birthYear : undefined
+  const plan =
+    cal.ok && settings.sex && age && settings.heightCm && weight != null && settings.targetWeight
+      ? buildPlan({
+          sex: settings.sex, age, heightCm: settings.heightCm, weight, bodyFat, tdee: newTdee,
+          goalType: 'weight', targetWeight: settings.targetWeight, pace: settings.pace ?? 'gentle',
+        })
+      : null
+  // 還沒用「規劃目標」建立過計畫：維持同樣的赤字，差額由碳水吸收
+  const fallbackKcal = Math.round((newTdee - (settings.tdee - settings.kcalGoal)) / 10) * 10
+  const next = plan?.ok
+    ? { kcal: plan.kcal, protein: plan.protein, carbs: plan.carbs, fat: plan.fat, notes: plan.notes }
+    : {
+        kcal: fallbackKcal, protein: settings.proteinGoal, fat: settings.fatGoal,
+        carbs: Math.max(0, Math.round((fallbackKcal - settings.proteinGoal * 4 - settings.fatGoal * 9) / 4)),
+        notes: ['還沒有用「規劃目標」建立計畫，這裡維持原本的每日赤字，蛋白質與脂肪不變，差額由碳水調整。'],
+      }
+  const rows: [label: string, from: number, to: number, unit: string][] = [
+    ['每日消耗', settings.tdee, newTdee, 'kcal'],
+    ['每日熱量目標', settings.kcalGoal, next.kcal, 'kcal'],
+    ['蛋白質', settings.proteinGoal, next.protein, 'g'],
+    ['碳水', settings.carbGoal, next.carbs, 'g'],
+    ['脂肪', settings.fatGoal, next.fat, 'g'],
+  ]
+
+  async function applyAdjust() {
+    const note = `近 ${cal.windowDays} 天：${cal.loggedDays} 天完整飲食紀錄，平均攝取 ${r0(cal.avgIntake!)} kcal，體重每週 ${signed(cal.kgPerWeek!, 2)} kg`
+    await db.transaction('rw', db.settings, db.goalHistory, async () => {
+      await addGoalRecord({
+        date: today, kcalGoal: next.kcal, proteinGoal: next.protein, carbGoal: next.carbs, fatGoal: next.fat, tdee: newTdee,
+        startWeight: settings.planStartWeight ?? weight ?? 0, targetWeight: settings.targetWeight ?? 0,
+        source: 'calibrated', kind: 'adjust', note,
+      }, settings)
+      // 微調：起始日與起始體重不動，里程碑的進度延續
+      await db.settings.update('main', { tdee: newTdee, tdeeSource: 'calibrated', kcalGoal: next.kcal, proteinGoal: next.protein, carbGoal: next.carbs, fatGoal: next.fat })
+    })
+    setPreviewing(false)
+    setMsg(`已調整：每日消耗 ${newTdee} kcal、每日熱量目標 ${next.kcal} kcal，並記入目標歷史。`)
+  }
+
   return (
     <section className="card">
       <h2>每日能量消耗</h2>
+      {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
       <div className="grid3">
         <Stat label="目前採用" value={r0(settings.tdee)} unit="kcal" />
         <Stat label="依紀錄推算" value={cal.ok ? r0(cal.tdee!) : '—'} unit={cal.ok ? 'kcal' : undefined} />
@@ -234,6 +287,12 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
           <Bar value={have} max={need} />
         </div>
       ))}
+      {cal.partialDays > 0 && (
+        <p className="note">
+          另有 {cal.partialDays} 天有紀錄但看起來沒記完（不到當天目標的六成，也沒有標記已記完），沒有計入。
+          如果那幾天真的就吃這麼少，到飲食日誌把那天標記為「已記完」即可。
+        </p>
+      )}
 
       {cal.ok ? (
         <>
@@ -244,22 +303,44 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
           </div>
           <p className="note">
             算法：平均每日攝取 {r0(cal.avgIntake!)} − 每日體重變化 {signed(cal.kgPerWeek! / 7, 3)} kg × {KCAL_PER_KG} kcal = {r0(cal.tdee!)} kcal。
-            只計入有記錄的日子；若有漏記的餐點，推算值會偏低。
+            這是粗估：每公斤 {KCAL_PER_KG} kcal 是簡化的換算，體重也會受水分影響。
           </p>
           {Math.abs(tdeeGap) > 100 ? (
             <p className="tdee-alert" role="status">
-              依紀錄推算的每日消耗比目前採用的{tdeeGap > 0 ? '高' : '低'} {Math.abs(tdeeGap)} kcal。{tdeeGap < 0 ? '照目前的熱量目標，實際赤字比預期小，進度會比估算慢。' : '照目前的熱量目標，實際赤字比預期大。'}建議先採用推算值，再到「設定」頁重新規劃目標；系統不會自動更改你的熱量目標。
+              依紀錄推算的每日消耗比目前採用的{tdeeGap > 0 ? '高' : '低'} {Math.abs(tdeeGap)} kcal。{tdeeGap < 0 ? '照目前的熱量目標，實際赤字比預期小，進度會比估算慢。' : '照目前的熱量目標，實際赤字比預期大。'}可以先預覽調整後的計畫再決定；不按確認就不會改動任何數字。
             </p>
           ) : (
-            <p className="muted" style={{ marginTop: 8 }}>推算值和目前採用的相差 {Math.abs(tdeeGap)} kcal，在誤差範圍內，不需要調整。</p>
+            <p className="muted" style={{ marginTop: 8 }}>推算值和目前採用的只差 {Math.abs(tdeeGap)} kcal，不建議為這點差距調整計畫，維持現狀即可。</p>
           )}
-          <button
-            className="btn block" style={{ marginTop: 10 }}
-            disabled={Math.round(cal.tdee!) === settings.tdee}
-            onClick={() => { if (window.confirm(`將每日消耗從 ${settings.tdee} 更新為 ${Math.round(cal.tdee!)} kcal？熱量目標不會自動改變。`)) void db.settings.update('main', { tdee: Math.round(cal.tdee!), tdeeSource: 'calibrated' }) }}
-          >
-            採用推算值 {r0(cal.tdee!)} kcal
-          </button>
+
+          {previewing ? (
+            <div className="adjust-preview">
+              <h3>調整後的計畫</h3>
+              <ul className="list">
+                {rows.map(([label, from, to, unit]) => (
+                  <li key={label}>
+                    <span className="grow">{label}</span>
+                    <span className="num">
+                      {from} → <strong>{to}</strong> {unit}
+                      {to !== from && <span className="muted">（{signed(to - from, 0)}）</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {next.notes.length > 0 && <ul className="planner-notes">{next.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+              <p className="note">目標體重、起始日與里程碑都不變，只是把熱量算得更貼近你實際的消耗。調整會記入目標歷史，過去的飲食日誌仍然對照當時的目標。</p>
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="btn grow" onClick={() => setPreviewing(false)}>維持目前計畫</button>
+                <button className="btn primary grow" onClick={applyAdjust}>確認調整</button>
+              </div>
+            </div>
+          ) : (
+            tdeeGap !== 0 && (
+              <button className="btn block" style={{ marginTop: 10 }} onClick={() => { setPreviewing(true); setMsg('') }}>
+                預覽調整後的計畫
+              </button>
+            )
+          )}
         </>
       ) : (
         <p className="muted" style={{ marginTop: 10 }}>資料還不夠，暫時維持目前採用的數值。{cal.reason}沒記錄飲食的日子不會被當成 0 kcal，只是不計入。</p>

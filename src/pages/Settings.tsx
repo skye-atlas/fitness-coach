@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NumInput, PageTitle } from '../components'
 import { db, TABLES, type Settings } from '../db'
 import GoalPlanner from './GoalPlanner'
+import { addGoalRecord } from '../goals'
 import { useSettings } from '../hooks'
 import { ymd } from '../nutrition'
 import { bmr, macroKcal, manualWarnings } from '../plan'
@@ -55,14 +56,14 @@ function ManualGoals({ settings }: { settings: Settings }) {
     if (warnings.length && !window.confirm(`這組數值超出規劃目標時會套用的限制：\n\n${warnings.map((w) => '・' + w).join('\n')}\n\n確定要照這組數值儲存嗎？`)) return
     const nutritionChanged = NUTRITION.some((k) => draft[k] !== settings[k])
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
-      await db.settings.put({ ...settings, ...draft, ...(draft.tdee !== settings.tdee ? { tdeeSource: 'manual' as const } : {}) })
       if (nutritionChanged) {
-        await db.goalHistory.add({
+        await addGoalRecord({
           date: today, kcalGoal: draft.kcalGoal, proteinGoal: draft.proteinGoal, carbGoal: draft.carbGoal, fatGoal: draft.fatGoal,
           tdee: draft.tdee, startWeight: weight ?? settings.planStartWeight ?? 0, targetWeight: settings.targetWeight ?? 0,
-          targetBodyFat: draft.targetBodyFat, source: 'manual',
-        })
+          targetBodyFat: draft.targetBodyFat, source: 'manual', kind: 'adjust',
+        }, settings)
       }
+      await db.settings.put({ ...settings, ...draft, ...(draft.tdee !== settings.tdee ? { tdeeSource: 'manual' as const } : {}) })
     })
     setMsg(nutritionChanged ? '已儲存，並記入目標歷史。' : '已儲存。')
   }

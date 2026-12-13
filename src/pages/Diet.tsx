@@ -2,10 +2,10 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Icon, MacroStats, NumInput, PageTitle, Seg } from '../components'
 import { BREAKFAST_GROUPS, db, type Food, type MealType, type Recipe } from '../db'
+import { goalsOn } from '../goals'
 import { useFoods, useSettings } from '../hooks'
 import {
-  addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros,
-} from '../nutrition'
+  addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros, isCompleteDay } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { LabelImport, MealImport, type ImportedEntry } from './AiImport'
 
@@ -50,11 +50,17 @@ interface Shared {
 // ── 飲食紀錄 ──────────────────────────────────────────────
 
 function LogTab({ foods, fmap, recipes }: Shared) {
-  const goals = useSettings()
+  const settings = useSettings()
+  const goalHistory = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
   const [adding, setAdding] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [date, setDate] = useState(ymd(new Date()))
   const logs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date]) ?? []
+  // 過去的日子和當時生效的目標比，不是和今天的目標比
+  const goals = goalsOn(date, goalHistory, settings)
+  const pastGoal = goals.kcalGoal !== settings.kcalGoal
+  const done = useLiveQuery(() => db.dayMarks.get(date), [date])?.dietDone
+  const isToday = date === ymd(new Date())
   const [meal, setMeal] = useState<MealType>('lunch')
   const yesterday = addDays(date, -1)
   const previousMeal = useLiveQuery(
@@ -135,6 +141,24 @@ function LogTab({ foods, fmap, recipes }: Shared) {
           <button className="btn small date-nav" onClick={() => setDate(addDays(date, 1))} aria-label="後一天"><Icon name="next" size={22} /></button>
         </div>
         <div className="goal-summary"><strong>{r0(total.kcal)} <small>/ {goals.kcalGoal} kcal</small></strong><p>蛋白質 {r0(total.protein)} / {goals.proteinGoal} g　碳水 {r0(total.carbs)} / {goals.carbGoal} g　脂肪 {r0(total.fat)} / {goals.fatGoal} g</p></div>
+        {pastGoal && <p className="note" style={{ marginTop: 0 }}>這是當時生效的目標，和現在的 {settings.kcalGoal} kcal 不同。</p>}
+        {logs.length > 0 && (
+          <div className="day-done">
+            <button
+              type="button" className={`btn small${done ? ' on' : ''}`} aria-pressed={!!done}
+              onClick={() => db.dayMarks.put({ date, dietDone: !done })}
+            >
+              {done ? `✓ ${isToday ? '今天' : '這天'}已記完` : `標記${isToday ? '今天' : '這天'}已記完`}
+            </button>
+            <span className="sub">
+              {done
+                ? '這天會計入每日消耗的推算。'
+                : isCompleteDay(total.kcal, undefined, goals.kcalGoal)
+                  ? '三餐都記了就按一下，推算每日消耗時會更準。'
+                  : '目前不到目標的六成，沒標記的話這天不會計入推算。'}
+            </span>
+          </div>
+        )}
         {MEAL_ORDER.map((mt) => {
           const items = logs.filter((l) => l.meal === mt)
 

@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
+import { addGoalRecord, goalRecordLabel } from '../goals'
 import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
 import {
   ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, PROTEIN_PER_KG,
@@ -68,7 +69,10 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
     setPlanning(true)
   }
 
-  async function apply() {
+  /**
+   * @param kind new：開始新階段，起始日與起始體重從今天重新起算；adjust：調整目前計畫，里程碑的進度延續
+   */
+  async function apply(kind: 'new' | 'adjust') {
     if (!plan?.ok || weight == null) return
     const targetWeight = Math.round(plan.targetWeight * 10) / 10
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
@@ -77,15 +81,18 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         tdee, tdeeSource: tdeeMode === 'estimate' ? 'estimate' : (settings.tdeeSource ?? 'manual'),
         goalType, pace, targetWeight, targetBodyFat: plan.targetBodyFat ?? settings.targetBodyFat,
         weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio,
-        planStartDate: today, planStartWeight: weight,
+        ...(kind === 'new' ? { planStartDate: today, planStartWeight: weight } : {}),
       })
-      await db.goalHistory.add({
+      await addGoalRecord({
         date: today, kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
-        tdee, startWeight: weight, targetWeight, targetBodyFat: plan.targetBodyFat, source: 'plan',
-      })
+        tdee, startWeight: kind === 'new' ? weight : (settings.planStartWeight ?? weight), targetWeight,
+        targetBodyFat: plan.targetBodyFat, source: 'plan', kind,
+      }, settings)
     })
     setPlanning(false)
-    setMsg(`計畫已套用，從今天開始生效：每日 ${plan.kcal} kcal。`)
+    setMsg(kind === 'new'
+      ? `新階段從今天開始：每日 ${plan.kcal} kcal，里程碑從 ${r1(weight)} kg 重新起算。`
+      : `計畫已調整：每日 ${plan.kcal} kcal，原本的起始日與進度保留。`)
     // 規劃表單收起後頁面會變短，原本的位置會停在不相干的地方；捲回這張卡片，才看得到套用的結果
     requestAnimationFrame(() => planCard.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
@@ -158,7 +165,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           <p className="muted">目前用的是預設數值，還沒有依你的個人資料規劃。</p>
         )}
         <p className="note" style={{ marginTop: 0 }}>
-          數值來源：{!history.length ? 'App 預設值' : history[0].source === 'manual' ? `手動調整（${history[0].date}）` : `依個人資料規劃（${history[0].date}）`}
+          數值來源：{!history.length || history[0].source === 'baseline' ? 'App 預設值' : `${history[0].source === 'plan' || !history[0].source ? '依個人資料規劃' : goalRecordLabel(history[0])}（${history[0].date}）`}
         </p>
         <div className="grid4">
           <Stat label="每日熱量" value={r0(settings.kcalGoal)} unit="kcal" />
@@ -306,10 +313,23 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                   : '還不能套用：請依上方的說明調整目標。'}
               </p>
             )}
-            <div className="row" style={{ marginTop: 12 }}>
-              <button className="btn grow" onClick={() => setPlanning(false)}>取消</button>
-              <button className="btn primary grow" disabled={!plan?.ok} onClick={apply}>套用這份計畫</button>
-            </div>
+            {settings.planStartDate ? (
+              <>
+                <p className="note">
+                  「調整目前計畫」只換掉熱量、營養素和目標，{settings.planStartDate} 起的進度照舊；「開始新階段」會把起始日和起始體重改成今天，里程碑重新起算。只是想微調的話選前者。
+                </p>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="btn grow" disabled={!plan?.ok} onClick={() => apply('new')}>開始新階段</button>
+                  <button className="btn primary grow" disabled={!plan?.ok} onClick={() => apply('adjust')}>調整目前計畫</button>
+                </div>
+                <button className="btn block" style={{ marginTop: 8 }} onClick={() => setPlanning(false)}>取消</button>
+              </>
+            ) : (
+              <div className="row" style={{ marginTop: 12 }}>
+                <button className="btn grow" onClick={() => setPlanning(false)}>取消</button>
+                <button className="btn primary grow" disabled={!plan?.ok} onClick={() => apply('new')}>套用這份計畫</button>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -321,9 +341,10 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             {history.map((h) => (
               <li key={h.id}>
                 <div className="grow">
-                  <strong>{h.date} 起{h.source === 'manual' && '（手動調整）'}</strong>
+                  <strong>{h.source === 'baseline' ? '最初的設定' : `${h.date} 起 · ${goalRecordLabel(h)}`}</strong>
                   <div className="sub">
-                    {h.source === 'manual' ? '' : `${r1(h.startWeight)} → ${r1(h.targetWeight)} kg${h.targetBodyFat != null ? `（體脂 ${h.targetBodyFat}%）` : ''} · `}每日消耗 {h.tdee}
+                    {h.targetWeight > 0 && h.startWeight > 0 ? `${r1(h.startWeight)} → ${r1(h.targetWeight)} kg${h.targetBodyFat != null ? `（體脂 ${h.targetBodyFat}%）` : ''} · ` : ''}每日消耗 {h.tdee}
+                    {h.note && <><br />{h.note}</>}
                   </div>
                 </div>
                 <span className="num" style={{ textAlign: 'right' }}>

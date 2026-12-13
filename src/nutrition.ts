@@ -89,7 +89,10 @@ export interface Calibration {
   weighDays: number
   /** 視窗內第一筆與最後一筆體重相隔幾天 */
   spanDays: number
+  /** 記錄完整、計入推算的天數 */
   loggedDays: number
+  /** 有紀錄但看起來沒記完、沒計入的天數 */
+  partialDays: number
   windowDays: number
   avgIntake?: number
   kgPerWeek?: number
@@ -99,11 +102,27 @@ export interface Calibration {
 /** 校正需要的最少資料量 */
 export const CAL_MIN = { weighDays: 6, spanDays: 14, loggedDays: 14 }
 
+/** 沒有標記「已記完」的日子，攝取低於當天目標的這個比例就視為沒記完 */
+export const PARTIAL_RATIO = 0.6
+
+/**
+ * 這一天的飲食紀錄算不算完整。
+ * 只記了早餐的日子如果也算進去，平均攝取會被拉低，反推出的每日消耗跟著偏低，接著就會建議吃更少。
+ * 使用者標記過「已記完」就以標記為準；沒標記的，用攝取是否達到目標的六成粗略判斷。
+ */
+export function isCompleteDay(kcal: number, done: boolean | undefined, goalKcal: number): boolean {
+  return done ?? kcal >= goalKcal * PARTIAL_RATIO
+}
+
 /**
  * 用最近 28 天的體重趨勢（線性迴歸斜率）與平均攝取熱量反推 TDEE。
  * 資料不足時不給數字，避免被水分波動誤導。
  */
-export function calibrateTdee(bodyLogs: BodyLog[], mealLogs: MealLog[], today: string): Calibration {
+export function calibrateTdee(
+  bodyLogs: BodyLog[], mealLogs: MealLog[], today: string,
+  /** 判斷某一天的紀錄是否完整；沒給時所有有紀錄的日子都算 */
+  complete: (date: string, kcal: number) => boolean = () => true,
+): Calibration {
   const windowDays = 28
   const from = addDays(today, -(windowDays - 1))
   const ws = bodyLogs.filter((l) => l.weight != null && l.date >= from && l.date <= today)
@@ -111,13 +130,20 @@ export function calibrateTdee(bodyLogs: BodyLog[], mealLogs: MealLog[], today: s
   for (const m of mealLogs) {
     if (m.date >= from && m.date <= today) byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.kcal)
   }
+  let partialDays = 0
+  for (const [date, kcal] of byDay) {
+    if (!complete(date, kcal)) {
+      byDay.delete(date)
+      partialDays += 1
+    }
+  }
   const spanDays = ws.length ? daysBetween(ws[0].date, ws[ws.length - 1].date) : 0
-  const base = { weighDays: ws.length, spanDays, loggedDays: byDay.size, windowDays }
+  const base = { weighDays: ws.length, spanDays, loggedDays: byDay.size, partialDays, windowDays }
   if (ws.length < CAL_MIN.weighDays || spanDays < CAL_MIN.spanDays) {
     return { ok: false, reason: `需要至少 ${CAL_MIN.weighDays} 次體重紀錄，且橫跨 ${CAL_MIN.spanDays} 天以上。`, ...base }
   }
   if (byDay.size < CAL_MIN.loggedDays) {
-    return { ok: false, reason: `需要至少 ${CAL_MIN.loggedDays} 天有飲食紀錄。`, ...base }
+    return { ok: false, reason: `需要至少 ${CAL_MIN.loggedDays} 天有完整的飲食紀錄。`, ...base }
   }
   const xs = ws.map((l) => daysBetween(from, l.date))
   const ys = ws.map((l) => l.weight!)
