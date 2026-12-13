@@ -26,12 +26,14 @@ export const PACE: Record<Pace, { label: string; hint: string; deficit: number }
   standard: { label: '標準', hint: '赤字約 15%', deficit: 0.15 },
 }
 
-const MAX_DEFICIT = 0.2
+export const MAX_DEFICIT = 0.2
 /** 目標體脂率的下限：低於此值不提供規劃 */
 export const MIN_BODY_FAT: Record<Sex, number> = { female: 21, male: 12 }
 const MIN_BMI = 18.5
-const PROTEIN_PER_KG = 1.8 // 介於 1.6–2.2 g/kg
-const FAT_PER_KG = 0.8
+export const PROTEIN_PER_KG = 1.8 // 介於 1.6–2.2 g/kg
+export const FAT_PER_KG = 0.8
+/** 脂肪至少占熱量的比例（熱量夠時） */
+export const FAT_KCAL_SHARE = 0.27
 
 /** Mifflin-St Jeor 基礎代謝率 */
 export function bmr(sex: Sex, age: number, heightCm: number, weightKg: number): number {
@@ -123,7 +125,7 @@ export function buildPlan(i: PlanInput): Plan {
 
   // ── 三大營養素：蛋白質與脂肪依體重，剩下的給碳水 ──
   const protein = round5(i.weight * PROTEIN_PER_KG)
-  let fat = round5(Math.max(i.weight * FAT_PER_KG, (kcal * 0.27) / 9))
+  let fat = round5(Math.max(i.weight * FAT_PER_KG, (kcal * FAT_KCAL_SHARE) / 9))
   let carbs = Math.round((kcal - protein * 4 - fat * 9) / 4)
   if (carbs < 80) {
     // 熱量很低時先把脂肪降回下限，讓碳水不至於太少
@@ -138,6 +140,26 @@ export function buildPlan(i: PlanInput): Plan {
   if (weeks != null) notes.push('達成時間是線性估算，實際通常比較慢，也會受水分與生理週期影響。')
 
   return { ok: true, targetWeight, targetBodyFat, kcal, protein, carbs, fat, deficit, kgPerWeek, weeks, notes }
+}
+
+export const macroKcal = (protein: number, carbs: number, fat: number) => protein * 4 + carbs * 4 + fat * 9
+
+/**
+ * 手動輸入的目標數值是否超出「規劃目標」會套用的限制。
+ * 回傳需要讓使用者確認的警告；不擋下儲存，因為有時是照營養師給的數字填。
+ * @param base 基礎代謝；個人資料或體重不齊時為 undefined，該項檢查就略過
+ */
+export function manualWarnings(v: { kcal: number; protein: number; carbs: number; fat: number; tdee: number }, base: number | undefined, weight: number | undefined): string[] {
+  const out: string[] = []
+  if (base != null && v.kcal < Math.round(base)) out.push(`每日熱量 ${v.kcal} kcal 低於你的基礎代謝（約 ${Math.round(base)} kcal）。`)
+  if (v.tdee > 0 && v.kcal < v.tdee * (1 - MAX_DEFICIT)) {
+    out.push(`每日熱量比每日消耗少了 ${Math.round((1 - v.kcal / v.tdee) * 100)}%，超過兩成的上限。`)
+  }
+  if (weight != null && v.fat < weight * FAT_PER_KG - 2.5) out.push(`脂肪 ${v.fat} g 低於每公斤體重 ${FAT_PER_KG} g（約 ${Math.round(weight * FAT_PER_KG)} g）。`)
+  if (Math.abs(macroKcal(v.protein, v.carbs, v.fat) - v.kcal) > 50) {
+    out.push(`三大營養素合計 ${macroKcal(v.protein, v.carbs, v.fat)} kcal，和每日熱量 ${v.kcal} kcal 差超過 50 kcal。`)
+  }
+  return out
 }
 
 export interface Milestone {

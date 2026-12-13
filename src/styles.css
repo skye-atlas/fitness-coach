@@ -746,3 +746,17 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 @keyframes sheet-fade { from { opacity: 0; } }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sheet, .sheet-backdrop { animation: none; } }
+
+.lib-star { color: #b98a00; }
+.planner-how { margin-top: 10px; font-size: 13px; }
+.planner-how summary { min-height: 36px; font-weight: 700; cursor: pointer; }
+.planner-how ol { margin: 6px 0; padding-left: 20px; }
+.planner-how li { margin-bottom: 6px; }
+.planner-how p { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.manual-warn { margin: 10px 0 0; padding: 10px 12px 10px 28px; border-radius: 12px; background: var(--peach); color: var(--text); font-size: 14px; }
+
+/* ── 體態頁 ── */
+.body-hero { background: var(--lavender); border-color: #243329; }
+.body-hero .stat { background: var(--card); }
+.body-entry { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.body-empty h2 { font-size: 22px; }

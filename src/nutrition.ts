@@ -87,12 +87,17 @@ export interface Calibration {
   ok: boolean
   reason?: string
   weighDays: number
+  /** 視窗內第一筆與最後一筆體重相隔幾天 */
+  spanDays: number
   loggedDays: number
   windowDays: number
   avgIntake?: number
   kgPerWeek?: number
   tdee?: number
 }
+
+/** 校正需要的最少資料量 */
+export const CAL_MIN = { weighDays: 6, spanDays: 14, loggedDays: 14 }
 
 /**
  * 用最近 28 天的體重趨勢（線性迴歸斜率）與平均攝取熱量反推 TDEE。
@@ -106,12 +111,13 @@ export function calibrateTdee(bodyLogs: BodyLog[], mealLogs: MealLog[], today: s
   for (const m of mealLogs) {
     if (m.date >= from && m.date <= today) byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.kcal)
   }
-  const base = { weighDays: ws.length, loggedDays: byDay.size, windowDays }
-  if (ws.length < 6 || daysBetween(ws[0].date, ws[ws.length - 1].date) < 14) {
-    return { ok: false, reason: '需要至少 6 次體重紀錄，且橫跨 14 天以上。', ...base }
+  const spanDays = ws.length ? daysBetween(ws[0].date, ws[ws.length - 1].date) : 0
+  const base = { weighDays: ws.length, spanDays, loggedDays: byDay.size, windowDays }
+  if (ws.length < CAL_MIN.weighDays || spanDays < CAL_MIN.spanDays) {
+    return { ok: false, reason: `需要至少 ${CAL_MIN.weighDays} 次體重紀錄，且橫跨 ${CAL_MIN.spanDays} 天以上。`, ...base }
   }
-  if (byDay.size < 14) {
-    return { ok: false, reason: '需要至少 14 天有飲食紀錄。', ...base }
+  if (byDay.size < CAL_MIN.loggedDays) {
+    return { ok: false, reason: `需要至少 ${CAL_MIN.loggedDays} 天有飲食紀錄。`, ...base }
   }
   const xs = ws.map((l) => daysBetween(from, l.date))
   const ys = ws.map((l) => l.weight!)

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Seg } from '../components'
 import { db, MUSCLES, type Exercise, type WorkoutSession, type WorkoutSet } from '../db'
 import {
   CATEGORY_ZH, CURATED, EQUIPMENT_ZH, equipmentOf, LEVEL_ZH, loadLibrary, MUSCLE_ZH, muscleOf, NON_STRENGTH, SOURCE, thumbImage, zhName,
@@ -29,9 +28,10 @@ function MuscleTag({ muscle }: { muscle: string }) {
 }
 
 /** 一列可橫向滑動的肌群按鈕，取代下拉選單 */
-function MuscleChips({ value, onChange }: { value: string; onChange: (m: string) => void }) {
+function MuscleChips({ value, onChange, lead }: { value: string; onChange: (m: string) => void; lead?: ReactNode }) {
   return (
-    <div className="chips" role="group" aria-label="依肌群篩選">
+    <div className="chips" role="group" aria-label="篩選">
+      {lead}
       {['', ...MUSCLES].map((m) => (
         <button
           key={m}
@@ -294,7 +294,8 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
   const [muscle, setMuscle] = useState('')
   const [equipment, setEquipment] = useState('')
   const [category, setCategory] = useState('')
-  const [scope, setScope] = useState<'curated' | 'all'>('curated')
+  // 精選是完整動作庫裡的一部分，當成篩選條件而不是另一個動作庫
+  const [curatedOnly, setCuratedOnly] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   const [openId, setOpenId] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -308,7 +309,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return lib
       .filter((e) => {
-        if (scope === 'curated' && !CURATED[e.id]) return false
+        if (curatedOnly && !CURATED[e.id]) return false
         if (category && e.category !== category) return false
         if (muscle && muscleOf(e) !== muscle) return false
         if (equipment && (e.equipment ?? '') !== equipment) return false
@@ -318,9 +319,9 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
       })
       // 精選動作排前面，其餘依英文名稱
       .sort((a, b) => Number(!!CURATED[b.id]) - Number(!!CURATED[a.id]) || a.name.localeCompare(b.name))
-  }, [lib, q, muscle, equipment, category, scope])
+  }, [lib, q, muscle, equipment, category, curatedOnly])
 
-  useEffect(() => setLimit(PAGE), [q, muscle, equipment, category, scope])
+  useEffect(() => setLimit(PAGE), [q, muscle, equipment, category, curatedOnly])
 
   async function add(e: LibExercise) {
     const name = nameOf(e)
@@ -355,14 +356,6 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
   return (
     <>
       <div role="status" className="lib-status">{feedback}</div>
-      <Seg
-        value={scope}
-        onChange={setScope}
-        options={[
-          { value: 'curated', label: `精選 ${curatedCount}` },
-          { value: 'all', label: `完整動作庫 ${lib?.length ?? '…'}` },
-        ]}
-      />
       <input
         type="search"
         placeholder="搜尋中文或英文名稱，例如：臀推、row"
@@ -370,11 +363,19 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
-      <MuscleChips value={muscle} onChange={setMuscle} />
+      <MuscleChips
+        value={muscle}
+        onChange={setMuscle}
+        lead={
+          <button type="button" className="chip" aria-pressed={curatedOnly} onClick={() => setCuratedOnly((v) => !v)}>
+            ★ 精選 {curatedCount}
+          </button>
+        }
+      />
       <details className="lib-more">
         <summary>
           更多篩選{moreCount > 0 && `（已套用 ${moreCount} 項）`}
-          <span className="muted" role="status">{error ? error : lib ? `${results.length} 個動作` : '載入中…'}</span>
+          <span className="muted" role="status">{error ? error : lib ? (results.length === lib.length ? `共 ${lib.length} 個動作` : `${results.length} / ${lib.length} 個動作`) : '載入中…'}</span>
         </summary>
         <div className="grid2" style={{ marginTop: 8 }}>
           <label className="field">
@@ -399,7 +400,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
           <article key={e.id} className="lib-tile">
             <button type="button" className="lib-tile-head" aria-haspopup="dialog" onClick={() => setOpenId(e.id)}>
               <Thumb className="lib-tile-img" media={e.images.length ? e.id : undefined} name={nameOf(e)} muscle={muscleOf(e)} />
-              <strong>{nameOf(e)}</strong>
+              <strong>{CURATED[e.id] && <span className="lib-star" title="精選動作" aria-label="精選動作">★ </span>}{nameOf(e)}</strong>
               <span className="lib-meta">
                 <MuscleTag muscle={muscleOf(e)} />
                 <span className="sub">{equipmentOf(e)}</span>

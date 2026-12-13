@@ -123,7 +123,7 @@ export interface Settings {
   planStartWeight?: number
 }
 
-/** 目標歷史：每次套用計畫留一筆，改目標不會覆蓋掉過去用過的數值 */
+/** 目標歷史：每次套用計畫或手動修改都留一筆，改目標不會覆蓋掉過去用過的數值 */
 export interface GoalRecord {
   id: number
   date: string // 生效日 YYYY-MM-DD
@@ -135,6 +135,8 @@ export interface GoalRecord {
   startWeight: number
   targetWeight: number
   targetBodyFat?: number
+  /** 這筆是怎麼來的：規劃目標算出來的（舊紀錄沒有這欄，同樣視為 plan），或在進階設定手動改的 */
+  source?: 'plan' | 'manual'
 }
 
 export const DEFAULT_SETTINGS: Settings = {

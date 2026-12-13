@@ -4,7 +4,7 @@ import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
 import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
 import {
-  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, MIN_BODY_FAT, PACE,
+  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, PROTEIN_PER_KG,
   type Activity, type GoalType, type Pace, type Sex,
 } from '../plan'
 
@@ -67,7 +67,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       })
       await db.goalHistory.add({
         date: today, kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
-        tdee, startWeight: weight, targetWeight, targetBodyFat: plan.targetBodyFat,
+        tdee, startWeight: weight, targetWeight, targetBodyFat: plan.targetBodyFat, source: 'plan',
       })
     })
     setPlanning(false)
@@ -140,6 +140,9 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         ) : (
           <p className="muted">目前用的是預設數值，還沒有依你的個人資料規劃。</p>
         )}
+        <p className="note" style={{ marginTop: 0 }}>
+          數值來源：{!history.length ? 'App 預設值' : history[0].source === 'manual' ? `手動調整（${history[0].date}）` : `依個人資料規劃（${history[0].date}）`}
+        </p>
         <div className="grid4">
           <Stat label="每日熱量" value={r0(settings.kcalGoal)} unit="kcal" />
           <Stat label="蛋白質" value={r0(settings.proteinGoal)} unit="g" />
@@ -230,6 +233,42 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                   <p className="note">基礎代謝約 {r0(bmr(sex, age, heightCm, weight))} kcal · 每週約減 {plan.kgPerWeek.toFixed(2)} kg</p>
                 )}
                 <ul className="planner-notes">{plan.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+                {sex && age && heightCm && weight != null && (
+                  <details className="planner-how">
+                    <summary>這些數字是怎麼算的</summary>
+                    <ol>
+                      <li>
+                        <strong>基礎代謝</strong>（Mifflin-St Jeor 公式）：10 × {r1(weight)} kg + 6.25 × {heightCm} cm − 5 × {age} 歲 {sex === 'male' ? '+ 5' : '− 161'} = {r0(bmr(sex, age, heightCm, weight))} kcal
+                      </li>
+                      <li>
+                        <strong>每日消耗</strong>：
+                        {tdeeMode === 'estimate' && activity
+                          ? `基礎代謝 × 活動係數 ${ACTIVITY[activity].factor}（${ACTIVITY[activity].label}）≈ ${tdee} kcal。公式對個人的誤差約 ±10%。`
+                          : `沿用目前設定的 ${tdee} kcal（${TDEE_SOURCE[settings.tdeeSource ?? 'manual']}）。`}
+                      </li>
+                      <li>
+                        <strong>每日熱量</strong>：
+                        {plan.deficit > 0
+                          ? `每日消耗 × (1 − ${Math.round(PACE[pace].deficit * 100)}%) = ${r0(tdee * (1 - PACE[pace].deficit))} kcal${plan.kcal > Math.round(tdee * (1 - PACE[pace].deficit) / 10) * 10 ? `，低於基礎代謝，所以調高到 ${plan.kcal} kcal` : `，取整數為 ${plan.kcal} kcal`}。`
+                          : `不需要赤字，等於每日消耗 ${plan.kcal} kcal。`}
+                      </li>
+                      <li><strong>蛋白質</strong>：體重 × {PROTEIN_PER_KG} g = {r0(weight * PROTEIN_PER_KG)} g，取 5 的倍數為 {plan.protein} g</li>
+                      <li>
+                        <strong>脂肪</strong>：取「體重 × {FAT_PER_KG} g」（{r0(weight * FAT_PER_KG)} g）和「熱量的 {Math.round(FAT_KCAL_SHARE * 100)}%」（{r0((plan.kcal * FAT_KCAL_SHARE) / 9)} g）中較高的，為 {plan.fat} g
+                      </li>
+                      <li><strong>碳水</strong>：剩下的熱量 ÷ 4 = ({plan.kcal} − {plan.protein} × 4 − {plan.fat} × 9) ÷ 4 = {plan.carbs} g</li>
+                      {plan.weeks != null && (
+                        <li>
+                          <strong>理論時間</strong>：要減 {r1(weight - plan.targetWeight)} kg × {KCAL_PER_KG} kcal ÷ (每日赤字 {r0(plan.deficit)} × 7) ≈ {plan.weeks} 週
+                        </li>
+                      )}
+                    </ol>
+                    <p>
+                      限制：熱量不低於基礎代謝、赤字不超過每日消耗的 {Math.round(MAX_DEFICIT * 100)}%、目標體脂率不低於 {MIN_BODY_FAT[sex]}%、目標體重的 BMI 不低於 18.5。
+                      這些是 App 採用的保守規則，不是醫療建議；懷孕、哺乳、未成年或有慢性病時，請以醫師或營養師的建議為準。
+                    </p>
+                  </details>
+                )}
               </div>
             )}
 
@@ -248,9 +287,9 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             {history.map((h) => (
               <li key={h.id}>
                 <div className="grow">
-                  <strong>{h.date} 起</strong>
+                  <strong>{h.date} 起{h.source === 'manual' && '（手動調整）'}</strong>
                   <div className="sub">
-                    {r1(h.startWeight)} → {r1(h.targetWeight)} kg{h.targetBodyFat != null && `（體脂 ${h.targetBodyFat}%）`} · 每日消耗 {h.tdee}
+                    {h.source === 'manual' ? '' : `${r1(h.startWeight)} → ${r1(h.targetWeight)} kg${h.targetBodyFat != null ? `（體脂 ${h.targetBodyFat}%）` : ''} · `}每日消耗 {h.tdee}
                   </div>
                 </div>
                 <span className="num" style={{ textAlign: 'right' }}>
