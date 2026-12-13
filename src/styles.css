@@ -760,3 +760,4 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .body-hero .stat { background: var(--card); }
 .body-entry { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .body-empty h2 { font-size: 22px; }
+.lib-en { display: block; font-size: 12px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }

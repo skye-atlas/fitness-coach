@@ -41,7 +41,7 @@ function MuscleChips({ value, onChange, lead }: { value: string; onChange: (m: s
           style={value === m && m ? { background: MUSCLE_COLOR[m] } : undefined}
           onClick={() => onChange(m)}
         >
-          {m || '全部'}
+          {m || '全部肌群'}
         </button>
       ))}
     </div>
@@ -200,6 +200,7 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
                 <Thumb className="lib-thumb" media={e.media} name={e.name} muscle={e.muscle} />
                 <span className="grow">
                   <strong>{e.name}</strong>
+                  {e.nameEn && e.nameEn !== e.name && <span className="lib-en" lang="en">{e.nameEn}</span>}
                   <span className="lib-meta">
                     <MuscleTag muscle={e.muscle} />
                     {e.noAuto && <span className="sub">不自動排入</span>}
@@ -375,7 +376,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
       <details className="lib-more">
         <summary>
           更多篩選{moreCount > 0 && `（已套用 ${moreCount} 項）`}
-          <span className="muted" role="status">{error ? error : lib ? (results.length === lib.length ? `共 ${lib.length} 個動作` : `${results.length} / ${lib.length} 個動作`) : '載入中…'}</span>
+          <span className="muted" role="status">{error ? error : lib ? `${results.length} 個動作` : '載入中…'}</span>
         </summary>
         <div className="grid2" style={{ marginTop: 8 }}>
           <label className="field">
@@ -401,6 +402,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
             <button type="button" className="lib-tile-head" aria-haspopup="dialog" onClick={() => setOpenId(e.id)}>
               <Thumb className="lib-tile-img" media={e.images.length ? e.id : undefined} name={nameOf(e)} muscle={muscleOf(e)} />
               <strong>{CURATED[e.id] && <span className="lib-star" title="精選動作" aria-label="精選動作">★ </span>}{nameOf(e)}</strong>
+              {zhName(e.id) && <span className="lib-en" lang="en">{e.name}</span>}
               <span className="lib-meta">
                 <MuscleTag muscle={muscleOf(e)} />
                 <span className="sub">{equipmentOf(e)}</span>
