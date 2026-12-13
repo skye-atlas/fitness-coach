@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Bar, Icon, MacroStats } from '../components'
+import { isCardio } from '../cardio'
 import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
 import {
@@ -36,7 +37,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     useLiveQuery(() => db.sessions.where('date').between(monday, addDays(monday, 6), true, true).toArray(), [monday]) ?? []
   const bodyLogs = useLiveQuery(() => db.bodyLogs.toArray(), []) ?? []
   const weekCardio =
-    useLiveQuery(() => db.cardioLogs.where('date').between(monday, addDays(monday, 6), true, true).toArray(), [monday]) ?? []
+    (useLiveQuery(() => db.cardioLogs.where('date').between(monday, addDays(monday, 6), true, true).toArray(), [monday]) ?? []).filter((l) => isCardio(l.activity))
   const cardioDays = new Set(weekCardio.map((l) => l.date))
   const activityDates = useLiveQuery(async () => {
     const [meals, sessions, body] = await Promise.all([db.mealLogs.toArray(), db.sessions.toArray(), db.bodyLogs.toArray()])

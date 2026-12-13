@@ -10,23 +10,35 @@ export interface CardioActivity {
   fields: CardioField[]
   /** 沒有速度資料時，以中等強度 MET 粗估消耗 */
   met: number
+  /** 配速的習慣單位：每公里（預設）、划船每 500 公尺、游泳每 100 公尺；單車只看平均速度 */
+  paceUnit?: 'km' | '500m' | '100m' | 'none'
+  /** 距離輸入與顯示用公尺（資料仍以公里儲存） */
+  meters?: boolean
+  /** 伸展這類恢復活動可以記錄，但不計入有氧目標與訓練負荷 */
+  recovery?: boolean
 }
 
 export const CARDIO_ACTIVITIES: CardioActivity[] = [
   { key: 'treadmill', label: '跑步機', fields: ['speed', 'incline', 'distance'], met: 6 },
   { key: 'run', label: '戶外慢跑', fields: ['distance'], met: 8 },
   { key: 'walk', label: '快走', fields: ['distance'], met: 4 },
-  { key: 'bike', label: '單車／飛輪', fields: ['level', 'distance'], met: 6 },
+  { key: 'hike', label: '登山健行', fields: ['distance'], met: 6 },
+  { key: 'bike', label: '單車／飛輪', fields: ['level', 'distance'], met: 6, paceUnit: 'none' },
   { key: 'elliptical', label: '橢圓機', fields: ['level'], met: 5 },
   { key: 'stair', label: '登階機', fields: ['level'], met: 7 },
-  { key: 'rower', label: '划船機', fields: ['distance'], met: 6 },
-  { key: 'swim', label: '游泳', fields: ['distance'], met: 6 },
-  { key: 'mobility', label: '伸展／活動度', fields: [], met: 2.5 },
+  { key: 'rower', label: '划船機', fields: ['distance'], met: 6, paceUnit: '500m', meters: true },
+  { key: 'swim', label: '游泳', fields: ['distance'], met: 6, paceUnit: '100m', meters: true },
+  { key: 'jumprope', label: '跳繩', fields: [], met: 10 },
+  { key: 'hiit', label: 'HIIT 間歇', fields: [], met: 8 },
+  { key: 'mobility', label: '伸展／活動度', fields: [], met: 2.5, recovery: true },
 ]
 
 export function activityOf(key: string): CardioActivity {
   return CARDIO_ACTIVITIES.find((a) => a.key === key) ?? { key, label: key, fields: ['distance'], met: 5 }
 }
+
+/** 是否計入有氧目標與訓練負荷（伸展／活動度不算） */
+export const isCardio = (activity: string) => !activityOf(activity).recovery
 
 type Entry = Pick<CardioLog, 'activity' | 'minutes' | 'distanceKm' | 'rpe' | 'speedKmh' | 'inclinePct' | 'level'>
 
@@ -36,18 +48,36 @@ export function distanceOf(e: Entry): number | undefined {
   return e.speedKmh && e.minutes ? (e.speedKmh * e.minutes) / 60 : undefined
 }
 
-/** 平均速度 km/h：優先用設定的速度，否則由距離與時間反推 */
-export function speed(e: Entry): number | null {
-  if (e.speedKmh) return e.speedKmh
-  return e.distanceKm && e.minutes ? e.distanceKm / (e.minutes / 60) : null
+/**
+ * 是否有「實際距離」：有填距離，而且不是由設定速度 × 時間帶出來的估算值。
+ * 存檔時沒填距離會把估算值寫進去，所以要用差距來分辨。
+ */
+export function hasActualDistance(e: Entry): boolean {
+  if (!e.distanceKm || !e.minutes) return false
+  if (!e.speedKmh) return true
+  return Math.abs(e.distanceKm - (e.speedKmh * e.minutes) / 60) > 0.01
 }
 
-/** 配速（每公里幾分幾秒）；算不出來時回傳空字串 */
-export function pace(e: Entry): string {
+/** 平均速度 km/h：有實際距離就用時間 ÷ 距離反推（中途調過速度也準），否則用設定的速度 */
+export function speed(e: Entry): number | null {
+  if (hasActualDistance(e)) return e.distanceKm! / (e.minutes / 60)
+  return e.speedKmh || null
+}
+
+const mmss = (sec: number) => `${Math.floor(sec / 60)}′${String(sec % 60).padStart(2, '0')}″`
+
+/** 配速，單位依項目而定（/km、/500m、/100m）；算不出來或該項目不看配速時 text 為空字串 */
+export function paceOf(e: Entry): { text: string; unit: string } {
+  const unit = activityOf(e.activity).paceUnit ?? 'km'
   const kmh = speed(e)
-  if (!kmh) return ''
-  const sec = Math.round(3600 / kmh)
-  return `${Math.floor(sec / 60)}′${String(sec % 60).padStart(2, '0')}″`
+  if (!kmh || unit === 'none') return { text: '', unit: '' }
+  const km = unit === '500m' ? 0.5 : unit === '100m' ? 0.1 : 1
+  return { text: mmss(Math.round((3600 / kmh) * km)), unit: `/${unit}` }
+}
+
+/** 距離的顯示文字：划船、游泳用公尺，其餘用公里 */
+export function distanceText(activity: string, km: number): string {
+  return activityOf(activity).meters ? `${Math.round(km * 1000)} m` : `${Math.round(km * 10) / 10} km`
 }
 
 /** 主觀訓練負荷 sRPE = 時間（分）× RPE */
@@ -112,13 +142,13 @@ const STEEP_INCLINE_PCT = 8
 
 /**
  * 這筆有氧對腿部的負擔係數。
- * 跑步、登階最高；單車、橢圓機、划船機與陡坡走路中等；平地或緩坡走路、游泳、伸展不計。
+ * 跑步、登階、跳繩最高；單車、橢圓機、划船機與陡坡走路中等；平地或緩坡走路、游泳、伸展不計。
  */
 export function legFactor(e: Entry): number {
   const gait = gaitOf(e)
   if (gait === 'run') return 1
   if (gait === 'walk') return (e.inclinePct ?? 0) >= STEEP_INCLINE_PCT ? 0.6 : 0
-  if (e.activity === 'stair') return 1
+  if (e.activity === 'stair' || e.activity === 'jumprope') return 1
   if (e.activity === 'swim' || e.activity === 'mobility') return 0
   return 0.6
 }

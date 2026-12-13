@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { Bar, Icon, NumInput, Stat } from '../components'
 import { db, type CardioLog, type Exercise, type WorkoutSession } from '../db'
 import {
-  activityOf, CARDIO_ACTIVITIES, cardioAdvice, distanceOf, estimateKcal, gaitOf, pace, recentLowerBodySets, sessionLoad, settingText, speed,
+  activityOf, CARDIO_ACTIVITIES, cardioAdvice, distanceOf, distanceText, estimateKcal, gaitOf, hasActualDistance, isCardio, paceOf,
+  recentLowerBodySets, sessionLoad, settingText, speed,
 } from '../cardio'
 import { useSettings } from '../hooks'
 import { addDays, formatDate, r1, weekStart, ymd } from '../nutrition'
@@ -43,13 +44,21 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
     speedKmh: has('speed') ? num(speedText) : undefined,
     inclinePct: has('incline') ? num(incline) : undefined,
     level: has('level') ? num(level) : undefined,
-    distanceKm: has('distance') ? num(distance) : undefined,
+    // 划船、游泳以公尺輸入，儲存時換成公里
+    distanceKm: has('distance') && num(distance) != null ? num(distance)! / (act.meters ? 1000 : 1) : undefined,
     rpe: num(rpe),
   }
   const estDistance = distanceOf(draft)
   const kcal = estimateKcal(draft, weight)
   const kmh = speed(draft)
   const gait = gaitOf(draft)
+  const paceNow = paceOf(draft)
+  const actual = hasActualDistance(draft)
+  const showPace = has('distance') && act.paceUnit !== 'none'
+
+  // 項目選單：最近用過的排前面
+  const recentKeys = [...new Set(logs.map((l) => l.activity))].filter((k) => CARDIO_ACTIVITIES.some((a) => a.key === k)).slice(0, 4)
+  const otherActivities = CARDIO_ACTIVITIES.filter((a) => !recentKeys.includes(a.key))
   const { prev: sameSetting, advice } = cardioAdvice(logs, draft)
 
   // 同一項目最近一次的紀錄，供「沿用上次」
@@ -57,9 +66,15 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
 
   // 本週統計
   const monday = weekStart(today)
-  const week = logs.filter((l) => l.date >= monday && l.date <= addDays(monday, 6))
+  const weekAll = logs.filter((l) => l.date >= monday && l.date <= addDays(monday, 6))
+  // 伸展／活動度不計入有氧次數、時間與負荷
+  const week = weekAll.filter((l) => isCardio(l.activity))
   const weekMinutes = week.reduce((s, l) => s + l.minutes, 0)
-  const weekKm = week.reduce((s, l) => s + (l.distanceKm ?? 0), 0)
+  const recoveryMinutes = weekAll.reduce((s, l) => s + (isCardio(l.activity) ? 0 : l.minutes), 0)
+  const weekLoad = week.reduce((s, l) => s + (sessionLoad(l) ?? 0), 0)
+  const noRpe = week.filter((l) => sessionLoad(l) == null).length
+  // 各項目的時間分布，時間多的排前面（不同運動的距離不能相加，所以只比時間）
+  const byActivity = [...week.reduce((m, l) => m.set(l.activity, (m.get(l.activity) ?? 0) + l.minutes), new Map<string, number>())].sort((a, b) => b[1] - a[1])
   const goal = settings.weeklyCardioMinutes
 
   // 當天或前一天有大量下肢重訓時，提醒不要排跑步或登階（走路不提醒）
@@ -83,13 +98,13 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
     setIncline(l.inclinePct != null ? String(l.inclinePct) : '')
     setLevel(l.level != null ? String(l.level) : '')
     // 有速度的項目，距離由速度 × 時間帶出，不沿用上次存下來的估算值
-    setDistance(l.speedKmh == null && l.distanceKm != null ? String(l.distanceKm) : '')
+    setDistance(l.speedKmh == null && l.distanceKm != null ? String(activityOf(l.activity).meters ? Math.round(l.distanceKm * 1000) : l.distanceKm) : '')
     setFeedback('')
   }
 
   async function save() {
     if (!date || minutes <= 0) return
-    await db.cardioLogs.add({ date, ...draft, distanceKm: estDistance != null ? Math.round(estDistance * 100) / 100 : undefined, avgHr: num(hr) })
+    await db.cardioLogs.add({ date, ...draft, distanceKm: estDistance != null ? Math.round(estDistance * 1000) / 1000 : undefined, avgHr: num(hr) })
     setFeedback(`已記錄 ${act.label} ${minutes} 分鐘。`)
     setRpe('')
     setHr('')
@@ -103,7 +118,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
         <div className="grid3">
           <Stat label="次數" value={String(week.length)} unit="次" />
           <Stat label="總時間" value={String(Math.round(weekMinutes))} unit="分" />
-          <Stat label="總距離" value={r1(weekKm)} unit="km" />
+          <Stat label="訓練負荷" value={weekLoad > 0 ? String(weekLoad) : '—'} />
         </div>
         {goal != null && goal > 0 && (
           <div className="macro">
@@ -113,6 +128,26 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
             </div>
             <Bar value={weekMinutes} max={goal} />
           </div>
+        )}
+        {byActivity.length > 0 && (
+          <>
+            <h3 style={{ margin: '14px 0 0', fontSize: 14 }}>時間分布</h3>
+            {byActivity.map(([key, min]) => (
+              <div className="macro" key={key}>
+                <div className="row between">
+                  <span>{activityOf(key).label}</span>
+                  <span className="num muted">{Math.round(min)} 分鐘</span>
+                </div>
+                <Bar value={min} max={weekMinutes} />
+              </div>
+            ))}
+          </>
+        )}
+        {(noRpe > 0 || recoveryMinutes > 0) && (
+          <p className="note">
+            {noRpe > 0 && `訓練負荷是時間 × 主觀強度的加總，有 ${noRpe} 筆沒填強度，未計入。`}
+            {recoveryMinutes > 0 && `另有伸展／活動度 ${Math.round(recoveryMinutes)} 分鐘，不計入有氧目標。`}
+          </p>
         )}
       </section>
 
@@ -126,7 +161,16 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           <label className="field grow">
             項目
             <select value={activity} onChange={(e) => chooseActivity(e.target.value)}>
-              {CARDIO_ACTIVITIES.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+              {recentKeys.length > 0 ? (
+                <>
+                  <optgroup label="最近使用">
+                    {recentKeys.map((k) => <option key={k} value={k}>{activityOf(k).label}</option>)}
+                  </optgroup>
+                  <optgroup label="其他項目">
+                    {otherActivities.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+                  </optgroup>
+                </>
+              ) : CARDIO_ACTIVITIES.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
             </select>
           </label>
         </div>
@@ -162,9 +206,9 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           </label>
           {has('distance') && (
             <label className="field">
-              距離 km
+              {has('speed') ? '實際距離 km' : act.meters ? '距離 公尺' : '距離 km'}
               <input
-                type="number" inputMode="decimal" step="0.1" min="0"
+                type="number" inputMode="decimal" step={act.meters ? '50' : '0.1'} min="0"
                 placeholder={has('speed') ? (estDistance != null ? `估算 ${r1(estDistance)}` : '由速度帶出') : '選填'}
                 value={distance}
                 onChange={(e) => setDistance(e.target.value)}
@@ -184,16 +228,23 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           </label>
         </div>
         {has('speed') && (
-          <p className="note">距離由速度 × 時間帶出。中途調過速度的話，直接填機台顯示的總距離。坡度若機台顯示的是等級，照填即可，但消耗估算會不準。</p>
+          <p className="note">距離沒填時由速度 × 時間估算。中途調過速度的話，填機台顯示的總距離，配速和消耗就會改用實際的平均速度計算。坡度若機台顯示的是等級，照填即可，但消耗估算會不準。</p>
         )}
 
         <div className="grid2" style={{ marginTop: 12 }}>
-          <Stat label={has('speed') && !num(distance) ? '估算距離' : '距離'} value={estDistance != null ? r1(estDistance) : '—'} unit={estDistance != null ? 'km' : undefined} />
-          <Stat label="平均配速" value={pace(draft) || '—'} unit={pace(draft) ? '/km' : undefined} />
+          {has('distance') && (
+            <Stat
+              label={has('speed') && !num(distance) ? '估算距離' : '距離'}
+              value={estDistance != null ? (act.meters ? String(Math.round(estDistance * 1000)) : r1(estDistance)) : '—'}
+              unit={estDistance != null ? (act.meters ? 'm' : 'km') : undefined}
+            />
+          )}
+          {showPace && <Stat label={actual || !has('speed') ? '平均配速' : '估算配速'} value={paceNow.text || '—'} unit={paceNow.text ? paceNow.unit : undefined} />}
+          {has('distance') && act.paceUnit === 'none' && <Stat label="平均速度" value={kmh != null ? r1(kmh) : '—'} unit={kmh != null ? 'km/h' : undefined} />}
           <Stat label="訓練負荷（時間 × 強度）" value={String(sessionLoad(draft) ?? '—')} />
           <Stat label="粗估消耗" value={kcal != null ? String(kcal) : '—'} unit={kcal != null ? 'kcal' : undefined} />
         </div>
-        {kmh != null && gait && <p className="note">以時速 {r1(kmh)} km/h 判定為{gait === 'walk' ? '走路' : '跑步'}。</p>}
+        {kmh != null && gait && <p className="note">以{actual ? '實際平均' : ''}時速 {r1(kmh)} km/h 判定為{gait === 'walk' ? '走路' : '跑步'}。</p>}
 
         {sameSetting && (
           <p className="cardio-compare" role="status">
@@ -231,14 +282,16 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
                   {[
                     formatDate(l.date),
                     settingText(l),
-                    !l.speedKmh && pace(l) && `配速 ${pace(l)}`,
+                    activityOf(l.activity).paceUnit === 'none'
+                      ? !l.speedKmh && speed(l) != null && `均速 ${r1(speed(l)!)} km/h`
+                      : (!l.speedKmh || hasActualDistance(l)) && paceOf(l).text && `配速 ${paceOf(l).text}${paceOf(l).unit}`,
                     l.rpe && `強度 ${l.rpe}`,
                     l.avgHr && `心率 ${l.avgHr}`,
                   ].filter(Boolean).join(' · ')}
                 </div>
               </div>
               <span className="num" style={{ textAlign: 'right' }}>
-                {l.minutes} 分{l.distanceKm ? ` · ${r1(l.distanceKm)} km` : ''}
+                {l.minutes} 分{l.distanceKm ? ` · ${distanceText(l.activity, l.distanceKm)}` : ''}
               </span>
               <button className="icon-btn" aria-label={`刪除 ${l.date} 的${activityOf(l.activity).label}`} onClick={() => db.cardioLogs.delete(l.id)}>
                 <Icon name="trash" size={20} />
