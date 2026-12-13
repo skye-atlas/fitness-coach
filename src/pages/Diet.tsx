@@ -186,12 +186,15 @@ function LogTab({ foods, fmap, recipes }: Shared) {
           <h2>新增{MEAL_LABEL[meal]}</h2>
           <button className="btn small" onClick={() => setAdding(false)}>返回日誌</button>
         </div>
-        <p className="add-sub">
+        <div className="add-sub">
+          <label className="add-meal">
+            <span className="muted">餐別</span>
+            <select className="inline-select" value={meal} onChange={(e) => setMeal(e.target.value as MealType)}>
+              {MEAL_ORDER.map((m) => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
+            </select>
+          </label>
           <span className="muted">{formatDate(date)}</span>
-          <select className="inline-select" aria-label="更改餐別" value={meal} onChange={(e) => setMeal(e.target.value as MealType)}>
-            {MEAL_ORDER.map((m) => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
-          </select>
-        </p>
+        </div>
         <Seg
           value={mode}
           onChange={setMode}

@@ -828,5 +828,6 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 
 /* ── 新增餐點的頁首 ── */
 .add-head h2 { margin: 0; }
-.add-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 14px; }
-.inline-select { width: auto; min-height: 36px; padding: 4px 28px 4px 10px; font-size: 14px; }
+.add-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 16px; font-size: 14px; }
+.add-meal { display: flex; align-items: center; gap: 8px; }
+.inline-select { width: auto; min-height: 40px; padding: 4px 28px 4px 10px; font-size: 14px; }
