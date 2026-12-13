@@ -61,6 +61,8 @@ export interface Exercise {
   name: string
   nameEn?: string
   muscle: string
+  /** 動作提示（例如教練給的要點），訓練模式做到這個動作時顯示 */
+  cue?: string
   /** 示範素材資料夾：public/exercises/<media>/0.jpg（起始）與 1.jpg（結束）；未設定時顯示替代畫面 */
   media?: string
 }
@@ -82,7 +84,8 @@ export interface WorkoutSet {
 export interface WorkoutSession {
   id: number
   date: string
-  kind: 'coach' | 'self'
+  /** 已停用：早期用來區分教練課與自主訓練，舊紀錄可能還有這個值，App 不再讀取 */
+  kind?: 'coach' | 'self'
   note?: string
   title?: string
   /** 預定課表（計畫）；sets 才是實際完成的紀錄 */

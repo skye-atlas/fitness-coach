@@ -44,7 +44,7 @@ export default function Recommend(props: {
 
   async function start() {
     if (!plan.length) return
-    const id = await db.sessions.add({ date: today, kind: 'self', sets: [], plan, title: `推薦課表・${FOCUS_ZH[rec.focus]}` })
+    const id = await db.sessions.add({ date: today, sets: [], plan, title: `推薦課表・${FOCUS_ZH[rec.focus]}` })
     onStart(id)
   }
 

@@ -217,6 +217,7 @@ export default function WorkoutPlayer(props: {
                   ? `上次（${prev.date.slice(5)}）：${prev.sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')}`
                   : '這個動作還沒有紀錄，重量請依教練指導決定。'}
               </p>
+              {exercise.cue && <p className="wp-cue">提示：{exercise.cue}</p>}
               {hint && <p className="wp-hint">{hint}</p>}
               {done.length === 0 && (
                 <button className="wp-link wp-swap" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
