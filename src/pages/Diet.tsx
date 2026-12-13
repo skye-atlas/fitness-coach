@@ -5,9 +5,11 @@ import { BREAKFAST_GROUPS, db, type Food, type MealType, type Recipe } from '../
 import { goalsOn } from '../goals'
 import { useFoods, useSettings } from '../hooks'
 import {
-  addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros, isCompleteDay } from '../nutrition'
+  addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros, isCompleteDay, unitOf } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
-import { LabelImport, MealImport, type ImportedEntry } from './AiImport'
+import { MealImport, type ImportedEntry } from './AiImport'
+import FoodTab from './Foods'
+import RecipeTab from './Recipes'
 
 type Tab = 'log' | 'recipes' | 'foods' | 'plan'
 
@@ -87,6 +89,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const [recipeId, setRecipeId] = useState(0)
   const [foodId, setFoodId] = useState(0)
   const [grams, setGrams] = useState(100)
+  const [portion, setPortion] = useState(1)
   const [name, setName] = useState('')
   const [manual, setManual] = useState<Macros>({ kcal: 0, protein: 0, carbs: 0, fat: 0 })
 
@@ -95,9 +98,12 @@ function LogTab({ foods, fmap, recipes }: Shared) {
 
   let preview: { name: string; detail?: string; recipeId?: number; m: Macros } | null = null
   if (mode === 'recipe' && recipe) {
-    preview = { name: recipe.name, detail: recipeDetail(recipe, fmap), recipeId: recipe.id, m: recipeMacros(recipe, fmap) }
+    preview = {
+      name: portion === 1 ? recipe.name : `${recipe.name}（${portion} 份）`,
+      detail: recipeDetail(recipe, fmap, portion), recipeId: recipe.id, m: recipeMacros(recipe, fmap, portion),
+    }
   } else if (mode === 'food' && food) {
-    preview = { name: `${food.name} ${grams}g`, m: foodMacros(food, grams) }
+    preview = { name: `${food.name} ${grams}${unitOf(food)}`, m: foodMacros(food, grams) }
   } else if (mode === 'manual' && name.trim()) {
     preview = { name: name.trim(), m: manual }
   }
@@ -223,12 +229,20 @@ function LogTab({ foods, fmap, recipes }: Shared) {
           </>
         )}
         {mode === 'recipe' && (
-          <label className="field">
-            食譜
-            <select value={recipe?.id ?? 0} onChange={(e) => setRecipeId(Number(e.target.value))}>
-              {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </label>
+          <div className="row">
+            <label className="field grow">
+              食譜
+              <select value={recipe?.id ?? 0} onChange={(e) => setRecipeId(Number(e.target.value))}>
+                {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{ width: 96 }}>
+              份量
+              <select value={portion} onChange={(e) => setPortion(Number(e.target.value))}>
+                {[0.5, 0.75, 1, 1.5, 2].map((p) => <option key={p} value={p}>{p} 份</option>)}
+              </select>
+            </label>
+          </div>
         )}
         {mode === 'food' && (
           <div className="row">
@@ -239,7 +253,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
               </select>
             </label>
             <label className="field" style={{ width: 96 }}>
-              重量 g
+              用量 {unitOf(food)}
               <NumInput value={grams} onChange={setGrams} />
             </label>
           </div>
@@ -248,6 +262,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
         {preview && mode !== 'manual' && (
           <div style={{ marginTop: 10 }}>
             <MacroStats m={preview.m} />
+            {preview.detail && <p className="sub" style={{ marginTop: 6 }}>{preview.detail}</p>}
           </div>
         )}
         {mode !== 'ai' && (
@@ -258,156 +273,6 @@ function LogTab({ foods, fmap, recipes }: Shared) {
       </section>}
       {feedback && <p className="feedback" role="status">{feedback}</p>}
     </>
-  )
-}
-
-// ── 食譜與配方計算器 ──────────────────────────────────────
-
-function RecipeTab({ foods, fmap, recipes }: Shared) {
-  const [search,setSearch] = useState('')
-  const [openId, setOpenId] = useState<number | null>(null)
-
-  async function create() {
-    setSearch('')
-    const id = await db.recipes.add({ name: '新食譜', items: [] })
-    setOpenId(id)
-  }
-
-  return (
-    <>
-      <button className="btn block" style={{ marginBottom: 12 }} onClick={create}>＋ 新增食譜</button>
-      <input type="search" aria-label="搜尋食譜" placeholder="搜尋食譜" value={search} onChange={e => setSearch(e.target.value)} />
-      {recipes.filter(r => r.id === openId || r.name.includes(search.trim())).map((r) =>
-        r.id === openId ? (
-          <RecipeEditor key={r.id} recipe={r} foods={foods} fmap={fmap} onClose={() => setOpenId(null)} />
-        ) : (
-          <button key={r.id} className="card row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpenId(r.id)}>
-            <div className="grow">
-              <strong>{r.name}</strong>
-              <div className="muted">{recipeDetail(r, fmap) || '尚未加入食材'}</div>
-            </div>
-            <span className="num">{r0(recipeMacros(r, fmap).kcal)} kcal</span>
-          </button>
-        ),
-      )}
-    </>
-  )
-}
-
-function RecipeEditor(props: { recipe: Recipe; foods: Food[]; fmap: Map<number, Food>; onClose: () => void }) {
-  const { recipe, foods, fmap, onClose } = props
-  const setItems = (items: Recipe['items']) => db.recipes.update(recipe.id, { items })
-
-  async function remove() {
-    if (!confirm(`確定刪除「${recipe.name}」？已寫入的飲食紀錄不受影響。`)) return
-    await db.transaction('rw', db.recipes, db.mealPlans, async () => {
-      await db.mealPlans.filter((p) => p.recipeId === recipe.id).delete()
-      await db.recipes.delete(recipe.id)
-    })
-    onClose()
-  }
-
-  return (
-    <section className="card" style={{ borderColor: 'var(--accent)' }}>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <input value={recipe.name} aria-label="食譜名稱" onChange={(e) => db.recipes.update(recipe.id, { name: e.target.value })} />
-        <button className="btn small" onClick={onClose}>收合</button>
-      </div>
-      <ul className="list">
-        {recipe.items.map((it, i) => (
-          <li key={i}>
-            <select
-              className="grow"
-              value={it.foodId}
-              aria-label="食材"
-              onChange={(e) => setItems(recipe.items.map((x, j) => (j === i ? { ...x, foodId: Number(e.target.value) } : x)))}
-            >
-              {!fmap.has(it.foodId) && <option value={it.foodId}>（已刪除的食材）</option>}
-              {foods.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
-            <NumInput
-              className="narrow"
-              ariaLabel="重量（g）"
-              value={it.grams}
-              onChange={(n) => setItems(recipe.items.map((x, j) => (j === i ? { ...x, grams: n } : x)))}
-            />
-            <span className="muted">g</span>
-            <span className="num muted" style={{ width: 62, textAlign: 'right' }}>
-              {r1(foodMacros(fmap.get(it.foodId), it.grams).kcal)}
-            </span>
-            <button className="icon-btn" aria-label="移除食材" onClick={() => setItems(recipe.items.filter((_, j) => j !== i))}><Icon name="trash" size={20} /></button>
-          </li>
-        ))}
-      </ul>
-      <div className="row between" style={{ margin: '10px 0' }}>
-        <button
-          className="btn small"
-          disabled={!foods.length}
-          onClick={() => setItems([...recipe.items, { foodId: foods[0].id, grams: 10 }])}
-        >
-          ＋ 加入食材
-        </button>
-        <button className="btn small danger" onClick={remove}>刪除食譜</button>
-      </div>
-      <MacroStats m={recipeMacros(recipe, fmap)} />
-    </section>
-  )
-}
-
-// ── 食材資料庫 ────────────────────────────────────────────
-
-function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Recipe[] }) {
-  const [query,setQuery] = useState('')
-  async function remove(f: Food) {
-    const used = recipes.filter((r) => r.items.some((it) => it.foodId === f.id))
-    if (used.length) {
-      alert(`「${f.name}」仍被 ${used.length} 份食譜使用，請先從食譜中移除。`)
-      return
-    }
-    if (await db.breakfastOptions.filter((o) => o.foodId === f.id).count()) {
-      alert(`「${f.name}」仍被固定早餐選項使用，請先到「排程」移除該選項。`)
-      return
-    }
-    if (confirm(`確定刪除「${f.name}」？`)) await db.foods.delete(f.id)
-  }
-  return (
-    <section className="card">
-      <h2>食材庫（每 100g）</h2><input type="search" aria-label="搜尋食材" placeholder="搜尋食材" value={query} onChange={e => setQuery(e.target.value)} />
-      <table className="foods">
-        <thead>
-          <tr>
-            <th>名稱</th><th>kcal</th><th>蛋白</th><th>碳水</th><th>脂肪</th><th />
-          </tr>
-        </thead>
-        <tbody>
-          {foods.filter(f => f.name.includes(query.trim())).map((f) => (
-            <tr key={f.id}>
-              <td className="food-name">
-                <input value={f.name} aria-label="食材名稱" onChange={(e) => db.foods.update(f.id, { name: e.target.value })} />
-              </td>
-              {(['kcal', 'protein', 'carbs', 'fat'] as const).map((k) => (
-                <td key={k} data-label={{ kcal: 'kcal', protein: '蛋白', carbs: '碳水', fat: '脂肪' }[k]}>
-                  <NumInput value={f[k]} ariaLabel={`${f.name} ${k}`} onChange={(n) => db.foods.update(f.id, { [k]: n })} />
-                </td>
-              ))}
-              <td className="food-del"><button className="icon-btn" aria-label={`刪除 ${f.name}`} onClick={() => remove(f)}><Icon name="trash" size={20} /></button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <button
-        className="btn small"
-        style={{ marginTop: 10 }}
-        onClick={() => db.foods.add({ name: '新食材', kcal: 0, protein: 0, carbs: 0, fat: 0 })}
-      >
-        ＋ 新增食材
-      </button>
-      <LabelImport foods={foods} />
-      <p className="note">
-        修改食材後，所有使用它的食譜會自動重新計算；已經寫入的飲食紀錄保留當時的數值，不會被回溯修改。
-        預設值為估算參考值，乳清請改成你實際產品的營養標示。
-      </p>
-    </section>
   )
 }
 
@@ -475,8 +340,8 @@ function BreakfastOptions({ foods }: { foods: Food[] }) {
                 >
                   {foods.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
-                <NumInput className="narrow" ariaLabel="重量（g）" value={o.grams} onChange={(n) => db.breakfastOptions.update(o.id, { grams: n })} />
-                <span className="muted">g</span>
+                <NumInput className="narrow" ariaLabel="用量" value={o.grams} onChange={(n) => db.breakfastOptions.update(o.id, { grams: n })} />
+                <span className="muted">{unitOf(foods.find((f) => f.id === o.foodId))}</span>
                 <button className="icon-btn" aria-label={`刪除 ${o.name}`} onClick={() => db.breakfastOptions.delete(o.id)}>
                   <Icon name="trash" size={20} />
                 </button>

@@ -17,18 +17,25 @@ export function sumMacros(list: Macros[]): Macros {
   return list.reduce(addMacros, ZERO)
 }
 
+/** 食材的計量單位文字 */
+export const unitOf = (food: Food | undefined) => (food?.unit === 'ml' ? 'mL' : 'g')
+
+/** @param grams 用量，單位依食材而定（公克或毫升） */
 export function foodMacros(food: Food | undefined, grams: number): Macros {
   if (!food) return ZERO
   const k = grams / 100
   return { kcal: food.kcal * k, protein: food.protein * k, carbs: food.carbs * k, fat: food.fat * k }
 }
 
-export function recipeMacros(recipe: Recipe, foods: Map<number, Food>): Macros {
-  return sumMacros(recipe.items.map((it) => foodMacros(foods.get(it.foodId), it.grams)))
+/** @param portion 份量倍數，例如半份是 0.5 */
+export function recipeMacros(recipe: Recipe, foods: Map<number, Food>, portion = 1): Macros {
+  return sumMacros(recipe.items.map((it) => foodMacros(foods.get(it.foodId), it.grams * portion)))
 }
 
-export function recipeDetail(recipe: Recipe, foods: Map<number, Food>): string {
-  return recipe.items.map((it) => `${foods.get(it.foodId)?.name ?? '？'}${it.grams}g`).join('＋')
+export function recipeDetail(recipe: Recipe, foods: Map<number, Food>, portion = 1): string {
+  return recipe.items
+    .map((it) => `${foods.get(it.foodId)?.name ?? '？'}${Math.round(it.grams * portion * 10) / 10}${unitOf(foods.get(it.foodId))}`)
+    .join('＋')
 }
 
 export const r1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1)

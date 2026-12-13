@@ -6,7 +6,7 @@ import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, weekStart, ymd, ZERO,
+  addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, unitOf, weekStart, ymd, ZERO,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -83,7 +83,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     if (r.logged || !r.opt || skip[r.key]) continue
     pending.push({
       date: today, meal: 'breakfast', slot: r.key, name: r.opt.name,
-      detail: `${fmap.get(r.opt.foodId)?.name ?? '？'}${r.opt.grams}g`, ...r.m,
+      detail: `${fmap.get(r.opt.foodId)?.name ?? '？'}${r.opt.grams}${unitOf(fmap.get(r.opt.foodId))}`, ...r.m,
     })
   }
   const pendingTotal = sumMacros(pending)

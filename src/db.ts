@@ -2,10 +2,12 @@ import Dexie, { type EntityTable, type Transaction } from 'dexie'
 
 // ── 資料型別 ──────────────────────────────────────────────
 
-/** 食材：營養成分以每 100g 乾重計 */
+/** 食材：營養成分以每 100 g 計；包裝以每 100 mL 標示的液體則以每 100 mL 計 */
 export interface Food {
   id: number
   name: string
+  /** 計量單位；沒有這欄的舊資料視為公克。用量（食譜、日誌）也用同一個單位，不做公克與毫升的換算 */
+  unit?: 'g' | 'ml'
   kcal: number
   protein: number
   carbs: number

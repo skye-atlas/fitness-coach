@@ -22,15 +22,15 @@ export const MEAL_PROMPT = `請分析我附上的餐點照片（以及下方的�
 補充說明（照片看不出來的資訊，例如份量、是否去皮、醬料多寡；沒有就留空）：
 `
 
-export const LABEL_PROMPT = `請讀取我附上的營養標示照片，整理成「每 100 公克」的數值（液體則為每 100 毫升）。
+export const LABEL_PROMPT = `請讀取我附上的營養標示照片，整理成「每 100 公克」的數值；包裝是以毫升標示的液體，則整理成「每 100 毫升」。
 
 要求：
-1. 以標示上印的數字為準，不要估計。標示若只有「每份」，請用每份的重量換算成每 100 公克，並說明換算方式。
+1. 以標示上印的數字為準，不要估計。標示若只有「每份」，請用每份的重量（或容量）換算成每 100 公克（或每 100 毫升），並說明換算方式。不要在公克和毫升之間互相換算。
 2. 名稱用包裝上的產品名稱，簡短即可，使用繁體中文。
-3. 在回覆的最後輸出下面格式的 JSON，放在 \`\`\`json 程式碼區塊裡。數字不要加單位。
+3. 在回覆的最後輸出下面格式的 JSON，放在 \`\`\`json 程式碼區塊裡。數字不要加單位。unit 填 "g"（每 100 公克）或 "ml"（每 100 毫升）。
 
 \`\`\`json
-{"food":{"name":"產品名稱","kcal":0,"protein":0,"carbs":0,"fat":0}}
+{"food":{"name":"產品名稱","unit":"g","kcal":0,"protein":0,"carbs":0,"fat":0}}
 \`\`\`
 `
 
@@ -44,6 +44,8 @@ export interface ImportItem extends Macros {
 
 export interface ImportedFood extends Macros {
   name: string
+  /** 標示的計量基準：每 100 公克或每 100 毫升 */
+  unit: 'g' | 'ml'
 }
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -118,5 +120,7 @@ export function parseLabel(text: string): Result<ImportedFood> {
   const m = raw ? macros(raw) : undefined
   if (!name || !m) return { ok: false, error: '找不到結果。請確認貼上的是 AI 的完整回覆，結尾要有 {"food": {...}} 這段。' }
   if (m.kcal > 900) return { ok: false, error: `每 100 公克 ${m.kcal} kcal 超出食物可能的範圍，可能是把「每份」當成「每 100 公克」了，請回頭確認。` }
-  return { ok: true, value: { name, ...m } }
+  const u = typeof raw!.unit === 'string' ? raw!.unit.trim().toLowerCase() : ''
+  const unit = u === 'ml' || u === '毫升' ? 'ml' as const : 'g' as const
+  return { ok: true, value: { name, unit, ...m } }
 }

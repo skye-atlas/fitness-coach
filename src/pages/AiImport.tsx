@@ -186,7 +186,7 @@ export function LabelImport({ foods }: { foods: Food[] }) {
 
   async function save() {
     if (!food || !finalName) return
-    const values = { kcal: food.kcal, protein: food.protein, carbs: food.carbs, fat: food.fat }
+    const values = { unit: food.unit, kcal: food.kcal, protein: food.protein, carbs: food.carbs, fat: food.fat }
     if (existing) await db.foods.update(existing.id, values)
     else await db.foods.add({ name: finalName, ...values })
     setMsg(existing ? `已更新「${finalName}」，用到它的食譜會自動重新計算。` : `已新增「${finalName}」。`)
@@ -197,7 +197,7 @@ export function LabelImport({ foods }: { foods: Food[] }) {
   return (
     <details className="ai-import ai-label">
       <summary>用 AI 讀取營養標示</summary>
-      <p className="muted">拍下包裝上的營養標示，讓 AI 換算成每 100 公克，再貼回來新增或更新食材。</p>
+      <p className="muted">拍下包裝上的營養標示，讓 AI 整理成每 100 公克（液體為每 100 毫升），再貼回來新增或更新食材。</p>
       <PromptAndPaste prompt={LABEL_PROMPT} text={text} onText={load} what="營養標示的照片" />
       {!res.ok && res.error && <p className="planner-error" role="alert">{res.error}</p>}
       {food && (
@@ -208,7 +208,7 @@ export function LabelImport({ foods }: { foods: Food[] }) {
           </label>
           <div style={{ marginTop: 10 }}><MacroStats m={food} /></div>
           <p className="note">
-            以上是每 100 公克的數值，請對照包裝確認。
+            以上是每 100 {food.unit === 'ml' ? '毫升' : '公克'}的數值，請對照包裝確認。{food.unit === 'ml' && '之後這筆食材的用量也以毫升填。'}
             {existing && `食材庫已有「${existing.name}」（目前 ${r0(existing.kcal)} kcal、蛋白質 ${r1(existing.protein)} g），儲存會覆蓋它的數值。`}
           </p>
           <button className="btn primary block" disabled={!finalName} onClick={save}>

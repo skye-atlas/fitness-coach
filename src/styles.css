@@ -785,3 +785,22 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .review-facts dd strong { font-size: 15px; }
 .review-facts dd span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .review-card { scroll-margin-top: 12px; }
+
+/* ── 食材庫與食譜 ── */
+.food-row { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 48px; padding: 4px 0; border: 0; background: none; text-align: left; color: var(--text); }
+.food-row .sub, .recipe-row .sub { font-size: 12px; color: var(--muted); }
+.food-edit, .food-picker { margin: 8px 0; padding: 12px; border: 1.5px solid var(--accent); border-radius: 14px; background: var(--accent-soft); }
+.food-edit h3, .food-picker h3 { margin-top: 0; }
+.food-results { margin-top: 8px; }
+.recipe-row { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; color: var(--text); }
+.recipe-row .muted { font-size: 13px; }
+.plan-cluster-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; text-align: left; color: var(--text); }
+.plan-cluster-head .grow { display: flex; flex-direction: column; gap: 2px; }
+.plan-cluster-head .sub { font-size: 12px; color: var(--muted); }
+.plan-cluster-head[aria-expanded='true'] .lib-chevron { transform: rotate(90deg); }
+.day-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 12px; }
+.day-cell { min-height: 40px; padding: 0; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.day-cell.empty { color: var(--muted); background: transparent; border-style: dashed; font-weight: 400; }
+.day-cell.today { border-color: #243329; background: var(--sun); color: #243329; }
+.day-cell[aria-pressed='true'] { outline: 3px solid var(--accent); outline-offset: 1px; }
+.plan-day { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
