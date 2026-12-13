@@ -76,9 +76,9 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const [manual, setManual] = useState({ kcal: '', protein: '', carbs: '', fat: '' })
   const toNum = (t: string) => (t.trim() !== '' && Number.isFinite(Number(t)) && Number(t) >= 0 ? Number(t) : null)
 
-  // 午餐和晚餐不列出排在每月早餐計畫裡的飲品配方；早餐和點心照常全部列出
+  // 排在每月早餐計畫裡的飲品配方只在早餐列出；午餐、晚餐、點心都不列
   const plannedIds = new Set((useLiveQuery(() => db.mealPlans.toArray(), []) ?? []).map((p) => p.recipeId))
-  const hideBreakfastDrinks = meal === 'lunch' || meal === 'dinner'
+  const hideBreakfastDrinks = meal !== 'breakfast'
   const recipeOptions = hideBreakfastDrinks ? recipes.filter((r) => !plannedIds.has(r.id)) : recipes
   const recipe = recipeOptions.find((r) => r.id === recipeId) ?? recipeOptions[0]
   const food = fmap.get(foodId) ?? foods[0]
@@ -248,8 +248,8 @@ function LogTab({ foods, fmap, recipes }: Shared) {
         {mode === 'recipe' && hideBreakfastDrinks && (
           <p className="note">
             {recipeOptions.length
-              ? '每月早餐飲品的配方只會出現在早餐和點心。'
-              : `還沒有適合${MEAL_LABEL[meal]}的食譜。每月早餐飲品的配方只會出現在早餐和點心；可以到「我的食譜」新增，或改用其他方式記錄。`}
+              ? '每月早餐飲品的配方只會出現在早餐。'
+              : `還沒有適合${MEAL_LABEL[meal]}的食譜。每月早餐飲品的配方只會出現在早餐；可以到「我的食譜」新增，或改用其他方式記錄。`}
           </p>
         )}
         {mode === 'food' && (
