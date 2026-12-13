@@ -630,7 +630,6 @@ html { overscroll-behavior-y: none; -webkit-text-size-adjust: 100%; }
 body { -webkit-tap-highlight-color: transparent; }
 .app { padding-top: calc(16px + env(safe-area-inset-top)); }
 .wp-inner { padding-top: calc(14px + env(safe-area-inset-top)); }
-.install-steps { margin: 0 0 4px; padding-left: 20px; font-size: 14px; } .install-steps li { margin-bottom: 4px; }
 
 /* muscle map: anatomical figures (paths from react-native-body-highlighter, MIT) */
 .muscle-figures { max-width: 360px; gap: 4px; }

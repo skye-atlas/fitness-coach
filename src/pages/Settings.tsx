@@ -21,8 +21,6 @@ const FIELDS: { key: NumericKey; label: string; step?: number }[] = [
 export default function SettingsPage() {
   const settings = useSettings()
   const fileRef = useRef<HTMLInputElement>(null)
-  const standalone =
-    window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
   const [msg, setMsg] = useState('')
 
   const macroKcal = settings.proteinGoal * 4 + settings.carbGoal * 4 + settings.fatGoal * 9
@@ -97,21 +95,6 @@ export default function SettingsPage() {
         </p>
       </details>
 
-      <section className="card">
-        <h2>安裝到手機</h2>
-        {standalone ? (
-          <p className="muted">目前就是以安裝後的 App 形式開啟，可以離線使用。</p>
-        ) : (
-          <>
-            <p className="muted">用手機瀏覽器打開這個網址後，加入主畫面就能像 App 一樣全螢幕開啟、離線使用。</p>
-            <ul className="install-steps">
-              <li><strong>iPhone（Safari）</strong>：點下方的分享按鈕 → 加入主畫面。</li>
-              <li><strong>Android（Chrome）</strong>：點右上角選單 → 安裝應用程式（或加到主畫面）。</li>
-            </ul>
-          </>
-        )}
-        <p className="note">手機和電腦的資料各自獨立，不會自動同步。要搬資料時，在一邊匯出備份，再到另一邊匯入。</p>
-      </section>
 
       <section className="card">
         <h2>資料備份</h2>
