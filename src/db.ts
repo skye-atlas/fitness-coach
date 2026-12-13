@@ -278,6 +278,24 @@ function seedBreakfast(tx: Transaction) {
 
 const OAT = 1, SOY = 2, SESAME = 3, GOJI = 4, QUINOA = 5, PUMPKIN = 6, JOB = 7, DATE = 8, MILLET = 9, WHEY = 10
 
+const WHEY_NUTRITION: Omit<Food, 'id'> = {
+  name: '豐力富分離乳清蛋白粉（無糖原味）',
+  unit: 'g',
+  kcal: 384,
+  protein: 94,
+  carbs: 0,
+  fat: 0.9,
+}
+
+// 更新共用食材，沿用原本的 ID 與食譜用量。飲食日誌保存的是記錄當下的營養快照。
+db.version(8).stores({}).upgrade(async (tx) => {
+  const foods = tx.table<Food, number>('foods')
+  const whey = await foods.get(WHEY)
+  if (whey?.name === '分離乳清' || whey?.name === WHEY_NUTRITION.name) {
+    await foods.update(WHEY, WHEY_NUTRITION)
+  }
+})
+
 // 每 100g 乾重的估算參考值；乳清請到「飲食 → 食材」改成實際產品標示
 const SEED_FOODS: Food[] = [
   { id: OAT, name: '燕麥', kcal: 389, protein: 16.9, carbs: 66.3, fat: 6.9 },
@@ -289,7 +307,7 @@ const SEED_FOODS: Food[] = [
   { id: JOB, name: '大薏仁', kcal: 378, protein: 13.5, carbs: 66.0, fat: 7.4 },
   { id: DATE, name: '紅棗', kcal: 287, protein: 3.7, carbs: 73.6, fat: 1.1 },
   { id: MILLET, name: '小米', kcal: 378, protein: 11.0, carbs: 72.8, fat: 4.2 },
-  { id: WHEY, name: '分離乳清', kcal: 384.6, protein: 93.9, carbs: 0, fat: 1.0 },
+  { id: WHEY, ...WHEY_NUTRITION },
 ]
 
 type Row = [number, number][]
