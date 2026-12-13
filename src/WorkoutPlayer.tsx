@@ -69,6 +69,8 @@ export default function WorkoutPlayer(props: {
   const [addId, setAddId] = useState(0)
   const [addSets, setAddSets] = useState(3)
   const [swapping, setSwapping] = useState(false)
+  // 動作提示的編輯：null 表示沒在編輯，字串是輸入中的內容
+  const [cueDraft, setCueDraft] = useState<string | null>(null)
 
   const item: PlanItem | undefined = plan[idx]
   const exercise = item ? exercises.find((e) => e.id === item.exerciseId) : undefined
@@ -143,7 +145,15 @@ export default function WorkoutPlayer(props: {
     await db.sessions.update(session.id, { sets: session.sets.filter((_, i) => i !== at) })
   }
 
+  // 提示記在動作上，之後每次做到這個動作都會顯示
+  async function saveCue() {
+    if (!exercise || cueDraft == null) return
+    await db.exercises.update(exercise.id, { cue: cueDraft.trim() || undefined })
+    setCueDraft(null)
+  }
+
   function go(next: number) {
+    setCueDraft(null)
     setRestEnd(0)
     setSwapping(false)
     setIdx(next)
@@ -217,7 +227,27 @@ export default function WorkoutPlayer(props: {
                   ? `上次（${prev.date.slice(5)}）：${prev.sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')}`
                   : '這個動作還沒有紀錄，重量請依教練指導決定。'}
               </p>
-              {exercise.cue && <p className="wp-cue">提示：{exercise.cue}</p>}
+              {cueDraft != null ? (
+                <div className="wp-cue-edit">
+                  <input
+                    autoFocus
+                    value={cueDraft}
+                    aria-label={`${exercise.name}的動作提示`}
+                    placeholder="例：膝蓋朝外、下放慢一點"
+                    onChange={(e) => setCueDraft(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void saveCue() }}
+                  />
+                  <button className="wp-ghost" onClick={() => setCueDraft(null)}>取消</button>
+                  <button className="wp-primary" onClick={saveCue}>儲存</button>
+                </div>
+              ) : exercise.cue ? (
+                <button className="wp-cue" onClick={() => setCueDraft(exercise.cue ?? '')} aria-label={`修改動作提示：${exercise.cue}`}>
+                  <span>提示：{exercise.cue}</span>
+                  <small>修改</small>
+                </button>
+              ) : (
+                <button className="wp-link wp-swap" onClick={() => setCueDraft('')}>＋ 記下這個動作的提示</button>
+              )}
               {hint && <p className="wp-hint">{hint}</p>}
               {done.length === 0 && (
                 <button className="wp-link wp-swap" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>

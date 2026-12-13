@@ -682,3 +682,8 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 /* training: cue + session note */
 .wp-title .wp-cue { color: #f3f8ee; background: rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 6px 10px; font-size: 15px; }
 .session-note { font-style: italic; }
+.wp-title button.wp-cue { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; min-height: 44px; margin: 4px 0; color: #f3f8ee; background: rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 6px 10px; font-size: 15px; }
+.wp-cue small { flex: none; color: #c5ed78; font-size: 12px; font-weight: 700; }
+.wp-cue-edit { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.wp-cue-edit input { flex: 1 1 100%; background: #0f3526; color: #f3f8ee; border-color: rgba(255, 255, 255, 0.25); font-size: 16px; padding: 10px 12px; }
+.wp-cue-edit button { flex: 1; }
