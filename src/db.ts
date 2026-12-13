@@ -169,7 +169,12 @@ export interface CardioLog {
   date: string // YYYY-MM-DD
   activity: string // CARDIO_ACTIVITIES 的 key
   minutes: number
+  /** 距離；跑步機沒有另外填時，存的是速度 × 時間的估算值 */
   distanceKm?: number
+  /** 機台設定：速度（km/h）、坡度（%）、阻力等級。依項目選填 */
+  speedKmh?: number
+  inclinePct?: number
+  level?: number
   /** 主觀強度 1–10 */
   rpe?: number
   avgHr?: number

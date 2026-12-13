@@ -687,3 +687,4 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .wp-cue-edit { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
 .wp-cue-edit input { flex: 1 1 100%; background: #0f3526; color: #f3f8ee; border-color: rgba(255, 255, 255, 0.25); font-size: 16px; padding: 10px 12px; }
 .wp-cue-edit button { flex: 1; }
+.cardio-compare { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; }
