@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Seg } from '../components'
 import { db, MUSCLES, type Exercise, type WorkoutSession, type WorkoutSet } from '../db'
 import {
-  CATEGORY_ZH, CURATED, EQUIPMENT_ZH, equipmentOf, LEVEL_ZH, loadLibrary, localImage, MUSCLE_ZH, muscleOf, SOURCE,
+  CATEGORY_ZH, CURATED, EQUIPMENT_ZH, equipmentOf, LEVEL_ZH, loadLibrary, MUSCLE_ZH, muscleOf, NON_STRENGTH, SOURCE, thumbImage, zhName,
   type LibExercise,
 } from '../data/exerciseLib'
 import { ExercisePreview } from '../WorkoutPlayer'
@@ -48,11 +48,13 @@ function MuscleChips({ value, onChange }: { value: string; onChange: (m: string)
   )
 }
 
-function Thumb({ media, name }: { media?: string; name: string }) {
-  return media && CURATED[media] ? (
-    <img className="lib-thumb" src={localImage(media, 0)} alt="" loading="lazy" width={64} height={64} />
+/** 動作縮圖：全部動作共用同一種呈現；沒有圖或載入失敗時，用肌群色塊加名稱第一個字 */
+function Thumb({ media, name, muscle, className }: { media?: string; name: string; muscle: string; className: string }) {
+  const [failed, setFailed] = useState(false)
+  return media && !failed ? (
+    <img className={className} src={thumbImage(media)} alt="" loading="lazy" onError={() => setFailed(true)} />
   ) : (
-    <span className="lib-thumb lib-thumb--none" aria-hidden="true">{media ? 'EN' : name.slice(0, 1)}</span>
+    <span className={`${className} lib-thumb--none`} style={{ background: MUSCLE_COLOR[muscle] }} aria-hidden="true">{name.slice(0, 1)}</span>
   )
 }
 
@@ -62,9 +64,9 @@ function LibInfo({ e }: { e: LibExercise }) {
       <p className="muted" style={{ marginTop: 10 }}>
         主要肌群：{e.primaryMuscles.map((m) => MUSCLE_ZH[m] ?? m).join('、')}
         {e.secondaryMuscles.length > 0 && ` · 次要肌群：${[...new Set(e.secondaryMuscles.map((m) => MUSCLE_ZH[m] ?? m))].join('、')}`}
-        {e.mechanic && ` · ${e.mechanic === 'compound' ? '複合動作' : '孤立動作'}`}
-        {` · ${CATEGORY_ZH[e.category] ?? e.category}`}
+        {` · ${[equipmentOf(e), LEVEL_ZH[e.level], e.mechanic && (e.mechanic === 'compound' ? '複合動作' : '孤立動作'), CATEGORY_ZH[e.category] ?? e.category].filter(Boolean).join(' · ')}`}
       </p>
+      {NON_STRENGTH.has(e.id) && <p className="note">這是{CATEGORY_ZH[e.category]}類動作，不會被排進重訓的推薦課表。</p>}
       {e.instructions.length > 0 && (
         <details style={{ marginTop: 8 }}>
           <summary>操作說明（原始英文）</summary>
@@ -74,6 +76,36 @@ function LibInfo({ e }: { e: LibExercise }) {
         </details>
       )}
     </>
+  )
+}
+
+/** 從畫面下方滑出的面板：看完關掉就回到原本的清單位置 */
+function Sheet({ title, sub, onClose, children, footer }: { title: string; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    // 面板開著時鎖住背景，避免捲到後面的清單
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prev
+    }
+  }, [onClose])
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <div className="grow">
+            <h2>{title}</h2>
+            {sub && <div className="lib-meta">{sub}</div>}
+          </div>
+          <button type="button" className="btn small" onClick={onClose}>關閉</button>
+        </div>
+        <div className="sheet-body">{children}</div>
+        {footer && <div className="sheet-foot">{footer}</div>}
+      </div>
+    </div>
   )
 }
 
@@ -143,6 +175,9 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
     // 最近練過的排前面，沒練過的依名稱
     .sort((a, b) => lastDate(b).localeCompare(lastDate(a)) || a.name.localeCompare(b.name, 'zh-Hant'))
   const removed = exercises.filter((e) => e.archived)
+  const opened = exercises.find((e) => e.id === openId && !e.archived)
+  const openedPast = opened ? (history.get(opened.id) ?? []) : []
+  const openedInfo = opened?.media ? lib?.find((x) => x.id === opened.media) : undefined
 
   async function setArchived(e: Exercise, archived: boolean) {
     await db.exercises.update(e.id, { archived })
@@ -158,13 +193,11 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
 
       <section className="card lib-list">
         {list.map((e) => {
-          const open = openId === e.id
           const past = history.get(e.id) ?? []
-          const info = open && e.media ? lib?.find((x) => x.id === e.media) : undefined
           return (
             <div key={e.id} className="lib-row">
-              <button type="button" className="lib-head" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
-                <Thumb media={e.media} name={e.name} />
+              <button type="button" className="lib-head" aria-haspopup="dialog" onClick={() => setOpenId(e.id)}>
+                <Thumb className="lib-thumb" media={e.media} name={e.name} muscle={e.muscle} />
                 <span className="grow">
                   <strong>{e.name}</strong>
                   <span className="lib-meta">
@@ -177,43 +210,6 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
                 </span>
                 <span className="lib-chevron" aria-hidden="true">›</span>
               </button>
-              {open && (
-                <div className="lib-detail">
-                  <ExercisePreview exercise={e} />
-                  <label className="field" style={{ marginTop: 12 }}>
-                    備註（訓練模式做到這個動作時會顯示）
-                    <input
-                      defaultValue={e.cue ?? ''}
-                      placeholder="例：座椅第 3 格、用寬握把"
-                      onBlur={(ev) => db.exercises.update(e.id, { cue: ev.target.value.trim() || undefined })}
-                    />
-                  </label>
-
-                  <h3>最近紀錄</h3>
-                  {past.length ? (
-                    <ul className="list">
-                      {past.slice(0, 3).map((p, i) => (
-                        <li key={i}>
-                          <span className="num muted" style={{ flex: 'none' }}>{p.date.slice(5)}</span>
-                          <span className="grow">{setsText(p.sets)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="muted">還沒有訓練紀錄。</p>
-                  )}
-
-                  {info && <LibInfo e={info} />}
-
-                  <label className="row" style={{ marginTop: 12 }}>
-                    <input type="checkbox" checked={!!e.noAuto} onChange={(ev) => db.exercises.update(e.id, { noAuto: ev.target.checked || undefined })} />
-                    <span>不自動排入課表（仍可手動選用）</span>
-                  </label>
-                  <button type="button" className="btn small" style={{ marginTop: 12 }} onClick={() => setArchived(e, true)}>
-                    從我的動作移除
-                  </button>
-                </div>
-              )}
             </div>
           )
         })}
@@ -237,6 +233,49 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
             ))}
           </ul>
         </details>
+      )}
+
+      {opened && (
+        <Sheet
+          title={opened.name}
+          sub={<><MuscleTag muscle={opened.muscle} />{opened.nameEn && <span className="sub" lang="en">{opened.nameEn}</span>}</>}
+          onClose={() => setOpenId(null)}
+        >
+          <ExercisePreview exercise={opened} />
+          <label className="field" style={{ marginTop: 12 }}>
+            備註（訓練模式做到這個動作時會顯示）
+            <input
+              key={opened.id}
+              defaultValue={opened.cue ?? ''}
+              placeholder="例：座椅第 3 格、用寬握把"
+              onBlur={(ev) => db.exercises.update(opened.id, { cue: ev.target.value.trim() || undefined })}
+            />
+          </label>
+
+          <h3>最近紀錄</h3>
+          {openedPast.length ? (
+            <ul className="list">
+              {openedPast.slice(0, 3).map((p, i) => (
+                <li key={i}>
+                  <span className="num muted" style={{ flex: 'none' }}>{p.date.slice(5)}</span>
+                  <span className="grow">{setsText(p.sets)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">還沒有訓練紀錄。</p>
+          )}
+
+          {openedInfo && <LibInfo e={openedInfo} />}
+
+          <label className="row" style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={!!opened.noAuto} onChange={(ev) => db.exercises.update(opened.id, { noAuto: ev.target.checked || undefined })} />
+            <span>不自動排入課表（仍可手動選用）</span>
+          </label>
+          <button type="button" className="btn small" style={{ marginTop: 12 }} onClick={() => setArchived(opened, true)}>
+            從我的動作移除
+          </button>
+        </Sheet>
       )}
     </>
   )
@@ -262,6 +301,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
 
   const added = useMemo(() => new Set(exercises.filter((e) => e.media && !e.archived).map((e) => e.media)), [exercises])
   const curatedCount = useMemo(() => lib?.filter((e) => CURATED[e.id]).length ?? Object.keys(CURATED).length, [lib])
+  const nameOf = (e: LibExercise) => zhName(e.id) ?? e.name
 
   const results = useMemo(() => {
     if (!lib) return []
@@ -272,17 +312,18 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
         if (category && e.category !== category) return false
         if (muscle && muscleOf(e) !== muscle) return false
         if (equipment && (e.equipment ?? '') !== equipment) return false
-        const hay = `${CURATED[e.id] ?? ''} ${e.name}`.toLowerCase()
+        // 中文名稱與英文原名都能搜尋
+        const hay = `${zhName(e.id) ?? ''} ${e.name}`.toLowerCase()
         return words.every((w) => hay.includes(w))
       })
-      // 精選動作排前面，其餘依名稱
+      // 精選動作排前面，其餘依英文名稱
       .sort((a, b) => Number(!!CURATED[b.id]) - Number(!!CURATED[a.id]) || a.name.localeCompare(b.name))
   }, [lib, q, muscle, equipment, category, scope])
 
   useEffect(() => setLimit(PAGE), [q, muscle, equipment, category, scope])
 
   async function add(e: LibExercise) {
-    const name = CURATED[e.id] ?? e.name
+    const name = nameOf(e)
     setSavingId(e.id)
     try {
       await db.transaction('rw', db.exercises, async () => {
@@ -301,12 +342,13 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
 
   const shown = results.slice(0, limit)
   const moreCount = Number(!!equipment) + Number(!!category)
-  const addButton = (e: LibExercise, name: string) =>
+  const opened = openId ? lib?.find((e) => e.id === openId) : undefined
+  const addButton = (e: LibExercise, block = false) =>
     added.has(e.id) ? (
       <span className="lib-added">✓ 已加入</span>
     ) : (
-      <button type="button" className="btn small lib-add" disabled={savingId !== null} aria-label={`把${name}加入我的動作`} onClick={() => add(e)}>
-        ＋ 加入
+      <button type="button" className={`btn ${block ? 'primary block' : 'small lib-add'}`} disabled={savingId !== null} aria-label={`把${nameOf(e)}加入我的動作`} onClick={() => add(e)}>
+        ＋ 加入{block && '我的動作'}
       </button>
     )
 
@@ -351,74 +393,40 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
           </label>
         </div>
       </details>
-      {scope === 'all' && <p className="note" style={{ marginTop: 0 }}>精選以外的動作是英文名稱，圖片需要連網，所以用清單顯示。</p>}
 
-      {scope === 'curated' ? (
-        // 精選動作的圖片都在本機，用大圖方便認器材和姿勢
-        <div className="lib-grid">
-          {shown.map((e) => {
-            const open = openId === e.id
-            const name = CURATED[e.id] ?? e.name
-            return (
-              <article key={e.id} className={`lib-tile${open ? ' open' : ''}`}>
-                <button type="button" className="lib-tile-head" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
-                  {!open && <img src={localImage(e.id, 0)} alt="" loading="lazy" />}
-                  <strong>{name}</strong>
-                  <span className="lib-meta">
-                    <MuscleTag muscle={muscleOf(e)} />
-                    <span className="sub">{equipmentOf(e)}</span>
-                  </span>
-                </button>
-                {open && (
-                  <div className="lib-detail">
-                    <ExercisePreview exercise={{ name, nameEn: e.name, media: e.id }} />
-                    <p className="sub" style={{ marginTop: 8 }}>{[e.name, LEVEL_ZH[e.level]].filter(Boolean).join(' · ')}</p>
-                    <LibInfo e={e} />
-                  </div>
-                )}
-                {addButton(e, name)}
-              </article>
-            )
-          })}
-        </div>
-      ) : (
-        shown.length > 0 && (
-          <section className="card lib-list">
-            {shown.map((e) => {
-              const open = openId === e.id
-              const name = CURATED[e.id] ?? e.name
-              return (
-                <div key={e.id} className="lib-row">
-                  <div className="row">
-                    <button type="button" className="lib-head grow" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
-                      <Thumb media={e.id} name={name} />
-                      <span className="grow">
-                        <strong>{name}</strong>
-                        <span className="lib-meta">
-                          <MuscleTag muscle={muscleOf(e)} />
-                          <span className="sub">{[equipmentOf(e), LEVEL_ZH[e.level]].filter(Boolean).join(' · ')}</span>
-                        </span>
-                      </span>
-                    </button>
-                    {addButton(e, name)}
-                  </div>
-                  {open && (
-                    <div className="lib-detail">
-                      <ExercisePreview exercise={{ name, nameEn: e.name, media: e.id }} />
-                      <LibInfo e={e} />
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </section>
-        )
-      )}
+      <div className="lib-grid">
+        {shown.map((e) => (
+          <article key={e.id} className="lib-tile">
+            <button type="button" className="lib-tile-head" aria-haspopup="dialog" onClick={() => setOpenId(e.id)}>
+              <Thumb className="lib-tile-img" media={e.images.length ? e.id : undefined} name={nameOf(e)} muscle={muscleOf(e)} />
+              <strong>{nameOf(e)}</strong>
+              <span className="lib-meta">
+                <MuscleTag muscle={muscleOf(e)} />
+                <span className="sub">{equipmentOf(e)}</span>
+              </span>
+            </button>
+            {addButton(e)}
+          </article>
+        ))}
+      </div>
 
       {results.length > limit && (
         <button className="btn block" style={{ marginBottom: 12 }} onClick={() => setLimit(limit + PAGE)}>
           顯示更多（還有 {results.length - limit} 個）
         </button>
+      )}
+
+      {opened && (
+        <Sheet
+          title={nameOf(opened)}
+          sub={<><MuscleTag muscle={muscleOf(opened)} /><span className="sub" lang="en">{opened.name}</span></>}
+          onClose={() => setOpenId(null)}
+          footer={addButton(opened, true)}
+        >
+          <ExercisePreview exercise={{ name: nameOf(opened), nameEn: opened.name, media: opened.id }} />
+          <LibInfo e={opened} />
+          {!CURATED[opened.id] && <p className="note">中文名稱依英文原名翻譯，未逐一校對；大圖需要連上網路才會顯示。</p>}
+        </Sheet>
       )}
     </>
   )

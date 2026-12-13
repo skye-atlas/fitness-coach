@@ -1,4 +1,6 @@
 import curated from './curated.json'
+import names from './names.json'
+import nonStrength from './nonStrength.json'
 
 /** Free Exercise DB 的原始動作資料格式（不修改，補充資料另放在本檔與 curated.json） */
 export interface LibExercise {
@@ -22,8 +24,17 @@ export const SOURCE = {
   license: 'Unlicense',
 }
 
-/** 精選動作：有人工對照的中文名稱，圖片已下載到 public/exercises/ */
+/** 精選動作：常見、中文名稱經人工對照，完整示範圖已下載到 public/exercises/（可離線） */
 export const CURATED: Record<string, string> = curated
+
+/** 其餘動作的中文名稱：依英文原名翻譯、未逐一人工校對，所以介面上一律同時顯示英文原名 */
+const NAMES: Record<string, string> = names
+
+/** 動作的中文名稱；查不到時回傳 undefined */
+export const zhName = (id: string): string | undefined => CURATED[id] ?? NAMES[id]
+
+/** 伸展與有氧類動作：可以加入、可以記錄，但不會被排進重訓的推薦課表 */
+export const NON_STRENGTH: ReadonlySet<string> = new Set(nonStrength)
 
 /** 原始資料的 17 種肌群 → App 的肌群分類 */
 export const MUSCLE_ZH: Record<string, string> = {
@@ -79,6 +90,8 @@ export const equipmentOf = (e: LibExercise) => (e.equipment ? (EQUIPMENT_ZH[e.eq
 // 路徑一律接在 BASE_URL 後面，App 放在網址根目錄或子路徑（例如 GitHub Pages）都能運作
 /** 示範圖片：先找本機檔案，沒有時改用來源 repository 固定版本的圖片 */
 export const localImage = (id: string, i: number) => `${import.meta.env.BASE_URL}exercises/${id}/${i}.jpg`
+/** 小縮圖（320×240 WebP），全部動作都有，放在 App 裡；來源沒有照片的少數動作會載入失敗，由畫面顯示替代圖 */
+export const thumbImage = (id: string) => `${import.meta.env.BASE_URL}exercises/thumbs/${id}.webp`
 export const remoteImage = (id: string, i: number) =>
   `https://raw.githubusercontent.com/yuhonas/free-exercise-db/${SOURCE.commit}/exercises/${id}/${i}.jpg`
 

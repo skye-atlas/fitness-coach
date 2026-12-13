@@ -1,11 +1,12 @@
 import { activityOf, LEG_CARDIO_THRESHOLD, legCardioLoad } from './cardio'
+import { NON_STRENGTH } from './data/exerciseLib'
 import type { CardioLog, Exercise, PlanItem, WorkoutSession } from './db'
 import { addDays, weekStart } from './nutrition'
 
 /**
  * 規則式課表推薦。原則：
  * 1. 先決定今天的方向（全身／上半身／下半身），依據是近兩天與本週的肌群組數。
- * 2. 課表由「動作模式」組成，每個模式從「我的動作」裡挑，不推薦你沒加入過、或設成「不自動排入課表」的動作。
+ * 2. 課表由「動作模式」組成，每個模式從「我的動作」裡挑，不推薦你沒加入過、或設成「不自動排入課表」的動作；伸展與有氧類動作也不排。
  * 3. 同一模式優先選最近做過的動作，讓核心動作保持穩定、方便比較進步。
  * 4. 不指定重量；重量由上次紀錄與雙重漸進法提示。
  */
@@ -183,7 +184,7 @@ export function recommend(
   const rank = (e: Exercise) => DEFAULT_ORDER.get(e.media ?? '') ?? 999
   const byRecency = (list: Exercise[]) =>
     [...list].sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || rank(a) - rank(b))
-  const ofPattern = (p: Pattern) => byRecency(exercises.filter((e) => !e.archived && !e.noAuto && patternOf(e) === p))
+  const ofPattern = (p: Pattern) => byRecency(exercises.filter((e) => !e.archived && !e.noAuto && !NON_STRENGTH.has(e.media ?? '') && patternOf(e) === p))
   const patternSets = (p: Pattern) => {
     let n = 0
     for (const s of sessions) {

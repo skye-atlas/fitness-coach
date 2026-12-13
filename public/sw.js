@@ -49,8 +49,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 動作示範圖：先看快取，沒有才下載並存起來
-  if (url.pathname.startsWith(BASE + 'exercises/') && url.pathname.endsWith('.jpg')) {
+  // 動作示範圖與縮圖：先看快取，沒有才下載並存起來
+  if (url.pathname.startsWith(BASE + 'exercises/') && /\.(jpg|webp)$/.test(url.pathname)) {
     event.respondWith(
       caches.open(MEDIA_CACHE).then(async (cache) => {
         const hit = await cache.match(req, MATCH)

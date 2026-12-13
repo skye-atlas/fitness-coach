@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 
 /**
  * 建置完成後，把 dist 裡的檔案清單寫進 sw.js，讓 App 第一次開啟後就能離線使用。
- * 動作示範圖（約 11 MB）不預先快取，由 service worker 在用到時才存。
+ * 動作示範圖與縮圖（共約 17 MB）不預先快取，由 service worker 在用到時才存。
  */
 function swPrecache(): Plugin {
   return {
@@ -26,7 +26,7 @@ function swPrecache(): Plugin {
       }
       walk(dist)
       const list = files
-        .filter((f) => f !== './sw.js' && !f.endsWith('.md') && !(f.startsWith('./exercises/') && f.endsWith('.jpg')))
+        .filter((f) => f !== './sw.js' && !f.endsWith('.md') && !(f.startsWith('./exercises/') && /\.(jpg|webp)$/.test(f)))
         .sort()
       const hash = createHash('sha256')
       for (const f of list) hash.update(f).update(fs.readFileSync(path.join(dist, f)))
