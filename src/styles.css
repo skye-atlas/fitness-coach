@@ -693,3 +693,39 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
    把 34px 寬的按鈕內容區擠到只剩 10px，22px 的圖示因此被推到一邊。 */
 .btn.small.date-nav { display: grid; place-items: center; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; }
 .btn.small.date-nav svg { display: block; }
+
+/* ── 動作庫：次級頁籤、肌群標籤、精簡清單與圖片格 ── */
+.subtabs { display: flex; gap: 18px; margin: 0 2px 12px; border-bottom: 1.5px solid var(--line); }
+.subtabs button { min-height: 44px; padding: 0 2px; border: 0; background: none; font-size: 16px; font-weight: 700; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1.5px; }
+.subtabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
+.lib-status:empty { display: none; }
+.lib-status { margin-bottom: 8px; font-size: 14px; }
+.mtag { display: inline-block; flex: none; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #243329; line-height: 1.6; }
+.chips { display: flex; gap: 8px; margin: 10px -2px 12px; padding: 0 2px 2px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--card); font-size: 14px; font-weight: 600; color: var(--text); }
+.chip[aria-pressed='true'] { border-color: #243329; background: var(--sun); color: #243329; }
+.lib-list { padding: 4px 14px; }
+.lib-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.lib-row:first-child { border-top: 0; }
+.lib-row .lib-head { width: 100%; }
+.lib-head strong { font-size: 16px; }
+.lib-thumb { width: 64px; height: 64px; }
+.lib-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lib-last { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lib-chevron { flex: none; font-size: 24px; line-height: 1; color: var(--muted); transition: transform 160ms ease; }
+.lib-head[aria-expanded='true'] .lib-chevron { transform: rotate(90deg); }
+.lib-added { flex: none; font-size: 13px; font-weight: 700; color: var(--accent); }
+.lib-more { margin-bottom: 12px; }
+.lib-more summary { display: flex; align-items: center; justify-content: space-between; min-height: 40px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.lib-more summary span { font-weight: 400; font-size: 13px; }
+.lib-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.lib-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--card); }
+.lib-tile.open { grid-column: 1 / -1; border-color: var(--accent); }
+.lib-tile-head { display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.lib-tile-head img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--accent-soft); }
+.lib-tile-head strong { font-size: 15px; line-height: 1.3; }
+.lib-tile .lib-detail { margin-top: 0; }
+.lib-tile .lib-add, .lib-tile .lib-added { margin-top: auto; }
+.lib-tile .lib-add { width: 100%; }
+.lib-tile .lib-added { display: grid; place-items: center; min-height: 40px; }

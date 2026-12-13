@@ -18,9 +18,39 @@ function setsText(sets: WorkoutSet[]): string {
     : sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')
 }
 
+/** 肌群識別色：只用來分辨肌群，和肌群熱圖的訓練量深淺無關 */
+const MUSCLE_COLOR: Record<string, string> = {
+  胸部: '#ffc9c2', 背部: '#bfd9ff', 肩部: '#ffe08a', 臀部: '#ffc4de', 股四頭肌: '#c9ecb4',
+  腿後側: '#a8e6d4', 手臂: '#dccbff', 核心: '#ffd3a3', 小腿: '#cfe3ea',
+}
+
+function MuscleTag({ muscle }: { muscle: string }) {
+  return <span className="mtag" style={{ background: MUSCLE_COLOR[muscle] ?? 'var(--accent-soft)' }}>{muscle}</span>
+}
+
+/** 一列可橫向滑動的肌群按鈕，取代下拉選單 */
+function MuscleChips({ value, onChange }: { value: string; onChange: (m: string) => void }) {
+  return (
+    <div className="chips" role="group" aria-label="依肌群篩選">
+      {['', ...MUSCLES].map((m) => (
+        <button
+          key={m}
+          type="button"
+          className="chip"
+          aria-pressed={value === m}
+          style={value === m && m ? { background: MUSCLE_COLOR[m] } : undefined}
+          onClick={() => onChange(m)}
+        >
+          {m || '全部'}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function Thumb({ media, name }: { media?: string; name: string }) {
   return media && CURATED[media] ? (
-    <img className="lib-thumb" src={localImage(media, 0)} alt="" loading="lazy" width={56} height={56} />
+    <img className="lib-thumb" src={localImage(media, 0)} alt="" loading="lazy" width={64} height={64} />
   ) : (
     <span className="lib-thumb lib-thumb--none" aria-hidden="true">{media ? 'EN' : name.slice(0, 1)}</span>
   )
@@ -61,14 +91,13 @@ export default function Library({ exercises, sessions }: { exercises: Exercise[]
 
   return (
     <>
-      <Seg
-        value={tab}
-        onChange={(v) => { setTab(v); setFeedback('') }}
-        options={[
-          { value: 'mine', label: `我的動作（${mineCount}）` },
-          { value: 'explore', label: '探索動作' },
-        ]}
-      />
+      <div className="subtabs" role="tablist">
+        {([['mine', `我的動作 ${mineCount}`], ['explore', '探索動作']] as const).map(([value, label]) => (
+          <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); setFeedback('') }}>
+            {label}
+          </button>
+        ))}
+      </div>
       {tab === 'mine' ? (
         <Mine exercises={exercises} sessions={sessions} lib={lib} feedback={feedback} setFeedback={setFeedback} onExplore={() => setTab('explore')} />
       ) : (
@@ -123,89 +152,73 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
 
   return (
     <>
-      <section className="card">
-        <h2>我的動作</h2>
-        <p className="note">訓練時可以選用的動作，最近練過的排在前面。點開可以看紀錄、寫備註。</p>
-        <div role="status">{feedback}</div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <input
-            className="grow"
-            type="search"
-            placeholder="搜尋我的動作"
-            aria-label="搜尋我的動作"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <select aria-label="肌群" value={muscle} onChange={(e) => setMuscle(e.target.value)} style={{ flex: 'none', width: 'auto' }}>
-            <option value="">全部肌群</option>
-            {MUSCLES.map((m) => <option key={m}>{m}</option>)}
-          </select>
-        </div>
-      </section>
+      <div role="status" className="lib-status">{feedback}</div>
+      <input type="search" placeholder="搜尋我的動作" aria-label="搜尋我的動作" value={q} onChange={(e) => setQ(e.target.value)} />
+      <MuscleChips value={muscle} onChange={setMuscle} />
 
-      {list.map((e) => {
-        const open = openId === e.id
-        const past = history.get(e.id) ?? []
-        const info = open && e.media ? lib?.find((x) => x.id === e.media) : undefined
-        return (
-          <section key={e.id} className="card lib-item" style={open ? { borderColor: 'var(--accent)' } : undefined}>
-            <button type="button" className="lib-head" style={{ width: '100%' }} aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
-              <Thumb media={e.media} name={e.name} />
-              <span className="grow">
-                <strong>{e.name}</strong>
-                <span className="sub">{[e.muscle, e.noAuto && '不自動排入課表'].filter(Boolean).join(' · ')}</span>
-                <span className="sub">
-                  {past.length ? `上次（${past[0].date.slice(5)}）：${setsText(past[0].sets)}` : '還沒有訓練紀錄'}
+      <section className="card lib-list">
+        {list.map((e) => {
+          const open = openId === e.id
+          const past = history.get(e.id) ?? []
+          const info = open && e.media ? lib?.find((x) => x.id === e.media) : undefined
+          return (
+            <div key={e.id} className="lib-row">
+              <button type="button" className="lib-head" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
+                <Thumb media={e.media} name={e.name} />
+                <span className="grow">
+                  <strong>{e.name}</strong>
+                  <span className="lib-meta">
+                    <MuscleTag muscle={e.muscle} />
+                    {e.noAuto && <span className="sub">不自動排入</span>}
+                  </span>
+                  <span className={past.length ? 'lib-last' : 'sub'}>
+                    {past.length ? `${past[0].date.slice(5)}　${setsText(past[0].sets)}` : '尚未訓練'}
+                  </span>
                 </span>
-              </span>
-            </button>
-            {open && (
-              <div className="lib-detail">
-                <ExercisePreview exercise={e} />
-                <label className="field" style={{ marginTop: 12 }}>
-                  備註
-                  <input
-                    defaultValue={e.cue ?? ''}
-                    placeholder="例：座椅第 3 格、用寬握把"
-                    onBlur={(ev) => db.exercises.update(e.id, { cue: ev.target.value.trim() || undefined })}
-                  />
-                </label>
-                <p className="note">在訓練模式做到這個動作時會顯示。</p>
+                <span className="lib-chevron" aria-hidden="true">›</span>
+              </button>
+              {open && (
+                <div className="lib-detail">
+                  <ExercisePreview exercise={e} />
+                  <label className="field" style={{ marginTop: 12 }}>
+                    備註（訓練模式做到這個動作時會顯示）
+                    <input
+                      defaultValue={e.cue ?? ''}
+                      placeholder="例：座椅第 3 格、用寬握把"
+                      onBlur={(ev) => db.exercises.update(e.id, { cue: ev.target.value.trim() || undefined })}
+                    />
+                  </label>
 
-                <h3>最近紀錄</h3>
-                {past.length ? (
-                  <ul className="list">
-                    {past.slice(0, 3).map((p, i) => (
-                      <li key={i}>
-                        <span className="num muted" style={{ flex: 'none' }}>{p.date.slice(5)}</span>
-                        <span className="grow">{setsText(p.sets)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="muted">還沒有訓練紀錄。</p>
-                )}
+                  <h3>最近紀錄</h3>
+                  {past.length ? (
+                    <ul className="list">
+                      {past.slice(0, 3).map((p, i) => (
+                        <li key={i}>
+                          <span className="num muted" style={{ flex: 'none' }}>{p.date.slice(5)}</span>
+                          <span className="grow">{setsText(p.sets)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">還沒有訓練紀錄。</p>
+                  )}
 
-                {info && <LibInfo e={info} />}
+                  {info && <LibInfo e={info} />}
 
-                <label className="row" style={{ marginTop: 12 }}>
-                  <input type="checkbox" checked={!!e.noAuto} onChange={(ev) => db.exercises.update(e.id, { noAuto: ev.target.checked || undefined })} />
-                  <span>不自動排入課表（仍可手動選用）</span>
-                </label>
-                <button type="button" className="btn small" style={{ marginTop: 12 }} onClick={() => setArchived(e, true)}>
-                  從我的動作移除
-                </button>
-              </div>
-            )}
-          </section>
-        )
-      })}
-
-      {!list.length && (
-        <section className="card">
-          <p className="muted">{q || muscle ? '沒有符合的動作。' : '還沒有加入任何動作。'}</p>
-        </section>
-      )}
+                  <label className="row" style={{ marginTop: 12 }}>
+                    <input type="checkbox" checked={!!e.noAuto} onChange={(ev) => db.exercises.update(e.id, { noAuto: ev.target.checked || undefined })} />
+                    <span>不自動排入課表（仍可手動選用）</span>
+                  </label>
+                  <button type="button" className="btn small" style={{ marginTop: 12 }} onClick={() => setArchived(e, true)}>
+                    從我的動作移除
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+        {!list.length && <p className="muted" style={{ margin: 0 }}>{q || muscle ? '沒有符合的動作。' : '還沒有加入任何動作。'}</p>}
+      </section>
 
       <button className="btn block" style={{ marginBottom: 12 }} onClick={onExplore}>＋ 探索更多動作</button>
 
@@ -286,35 +299,42 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
     }
   }
 
+  const shown = results.slice(0, limit)
+  const moreCount = Number(!!equipment) + Number(!!category)
+  const addButton = (e: LibExercise, name: string) =>
+    added.has(e.id) ? (
+      <span className="lib-added">✓ 已加入</span>
+    ) : (
+      <button type="button" className="btn small lib-add" disabled={savingId !== null} aria-label={`把${name}加入我的動作`} onClick={() => add(e)}>
+        ＋ 加入
+      </button>
+    )
+
   return (
     <>
-      <section className="card">
-        <h2>探索動作</h2>
-        <div role="status">{feedback}</div>
-        <Seg
-          value={scope}
-          onChange={setScope}
-          options={[
-            { value: 'curated', label: `精選（${curatedCount}）` },
-            { value: 'all', label: `完整動作庫（${lib?.length ?? '…'}）` },
-          ]}
-        />
-        <p className="note">精選動作有中文名稱，圖片可離線顯示；其餘動作是英文名稱，圖片需要連網。</p>
-        <input
-          type="search"
-          placeholder="搜尋中文或英文名稱，例如：臀推、row"
-          aria-label="搜尋動作"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <div className="grid3" style={{ marginTop: 10 }}>
-          <label className="field">
-            肌群
-            <select value={muscle} onChange={(e) => setMuscle(e.target.value)}>
-              <option value="">全部</option>
-              {MUSCLES.map((m) => <option key={m}>{m}</option>)}
-            </select>
-          </label>
+      <div role="status" className="lib-status">{feedback}</div>
+      <Seg
+        value={scope}
+        onChange={setScope}
+        options={[
+          { value: 'curated', label: `精選 ${curatedCount}` },
+          { value: 'all', label: `完整動作庫 ${lib?.length ?? '…'}` },
+        ]}
+      />
+      <input
+        type="search"
+        placeholder="搜尋中文或英文名稱，例如：臀推、row"
+        aria-label="搜尋動作"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <MuscleChips value={muscle} onChange={setMuscle} />
+      <details className="lib-more">
+        <summary>
+          更多篩選{moreCount > 0 && `（已套用 ${moreCount} 項）`}
+          <span className="muted" role="status">{error ? error : lib ? `${results.length} 個動作` : '載入中…'}</span>
+        </summary>
+        <div className="grid2" style={{ marginTop: 8 }}>
           <label className="field">
             器材
             <select value={equipment} onChange={(e) => setEquipment(e.target.value)}>
@@ -330,45 +350,70 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
             </select>
           </label>
         </div>
-        <p className="muted" style={{ marginTop: 8 }} role="status">
-          {error ? error : lib ? `符合 ${results.length} 個動作` : '載入動作資料中…'}
-        </p>
-      </section>
+      </details>
+      {scope === 'all' && <p className="note" style={{ marginTop: 0 }}>精選以外的動作是英文名稱，圖片需要連網，所以用清單顯示。</p>}
 
-      {results.slice(0, limit).map((e) => {
-        const mine = added.has(e.id)
-        const open = openId === e.id
-        const zh = CURATED[e.id]
-        return (
-          <section key={e.id} className="card lib-item" style={open ? { borderColor: 'var(--accent)' } : undefined}>
-            <div className="row">
-              <button type="button" className="lib-head grow" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
-                <Thumb media={e.id} name={zh ?? e.name} />
-                <span className="grow">
-                  <strong>{zh ?? e.name}</strong>
-                  <span className="sub">
-                    {[zh && e.name, muscleOf(e), equipmentOf(e), LEVEL_ZH[e.level]].filter(Boolean).join(' · ')}
+      {scope === 'curated' ? (
+        // 精選動作的圖片都在本機，用大圖方便認器材和姿勢
+        <div className="lib-grid">
+          {shown.map((e) => {
+            const open = openId === e.id
+            const name = CURATED[e.id] ?? e.name
+            return (
+              <article key={e.id} className={`lib-tile${open ? ' open' : ''}`}>
+                <button type="button" className="lib-tile-head" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
+                  {!open && <img src={localImage(e.id, 0)} alt="" loading="lazy" />}
+                  <strong>{name}</strong>
+                  <span className="lib-meta">
+                    <MuscleTag muscle={muscleOf(e)} />
+                    <span className="sub">{equipmentOf(e)}</span>
                   </span>
-                </span>
-              </button>
-              {mine ? (
-                <span className="muted" style={{ flex: 'none', fontSize: 13 }}>✓ 已加入</span>
-              ) : (
-                <button type="button" className="btn small" disabled={savingId !== null} aria-label={`把${zh ?? e.name}加入我的動作`} onClick={() => add(e)}>
-                  ＋ 加入
                 </button>
-              )}
-            </div>
-            {open && (
-              <div className="lib-detail">
-                <ExercisePreview exercise={{ name: zh ?? e.name, nameEn: e.name, media: e.id }} />
-                <LibInfo e={e} />
-                {!zh && <p className="note">這個動作尚未人工對照中文名稱，圖片需要連上網路才會顯示。</p>}
-              </div>
-            )}
+                {open && (
+                  <div className="lib-detail">
+                    <ExercisePreview exercise={{ name, nameEn: e.name, media: e.id }} />
+                    <p className="sub" style={{ marginTop: 8 }}>{[e.name, LEVEL_ZH[e.level]].filter(Boolean).join(' · ')}</p>
+                    <LibInfo e={e} />
+                  </div>
+                )}
+                {addButton(e, name)}
+              </article>
+            )
+          })}
+        </div>
+      ) : (
+        shown.length > 0 && (
+          <section className="card lib-list">
+            {shown.map((e) => {
+              const open = openId === e.id
+              const name = CURATED[e.id] ?? e.name
+              return (
+                <div key={e.id} className="lib-row">
+                  <div className="row">
+                    <button type="button" className="lib-head grow" aria-expanded={open} onClick={() => setOpenId(open ? null : e.id)}>
+                      <Thumb media={e.id} name={name} />
+                      <span className="grow">
+                        <strong>{name}</strong>
+                        <span className="lib-meta">
+                          <MuscleTag muscle={muscleOf(e)} />
+                          <span className="sub">{[equipmentOf(e), LEVEL_ZH[e.level]].filter(Boolean).join(' · ')}</span>
+                        </span>
+                      </span>
+                    </button>
+                    {addButton(e, name)}
+                  </div>
+                  {open && (
+                    <div className="lib-detail">
+                      <ExercisePreview exercise={{ name, nameEn: e.name, media: e.id }} />
+                      <LibInfo e={e} />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </section>
         )
-      })}
+      )}
 
       {results.length > limit && (
         <button className="btn block" style={{ marginBottom: 12 }} onClick={() => setLimit(limit + PAGE)}>
