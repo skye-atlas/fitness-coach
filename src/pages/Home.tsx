@@ -4,7 +4,7 @@ import { Bar, Icon, MacroStats } from '../components'
 import { isCardio } from '../cardio'
 import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
-import WeeklyReview from './WeeklyReview'
+import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
   addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, weekStart, ymd, ZERO,
 } from '../nutrition'
@@ -27,6 +27,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
   const today = ymd(new Date())
   const dayOfMonth = parseYmd(today).getDate()
   const settings = useSettings()
+  const { review } = useWeeklyReview()
   const { fmap } = useFoods()
   const logs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today]) ?? []
   const recipe = useLiveQuery(async () => {
@@ -118,13 +119,33 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     streak++
     streakDate = addDays(streakDate, -1)
   }
-  const coach = logs.length === 0
-    ? { message: '先記下今天的一餐，我陪你慢慢累積。', tip: '不用一次填完，從最容易記得的那餐開始。', action: '記錄一餐', tab: 'diet' as const }
-    : !trainedToday
-      ? { message: '飲食有記下來了。今天想活動一下嗎？', tip: '訓練可以先建立紀錄，再逐組加入動作。', action: '記錄訓練', tab: 'training' as const }
-      : !bodyLogs.some((l) => l.date === today)
-        ? { message: '今天的訓練完成了，進步正在累積。', tip: '體態看長期趨勢就好，不需要每天都量。', action: '記錄體態', tab: 'body' as const }
-        : { message: '今天的紀錄都在這裡，做得很踏實。', tip: '休息也是訓練的一部分，明天再接著來。', action: '查看飲食', tab: 'diet' as const }
+  // 小芽一次只給一個下一步：今天還沒記東西就先記；否則看每週回顧的結論，有需要處理的事就先講那件
+  type Coach = { message: string; tip: string; action: string; tab: 'diet' | 'training' | 'body' | 'review' }
+  const v = review?.verdict
+  const strengthLeft = review ? review.training.strengthGoal - review.training.strengthDays : 0
+  const coach: Coach = logs.length === 0
+    ? { message: '先記下今天的一餐，我陪你慢慢累積。', tip: '不用一次填完，從最容易記得的那餐開始。', action: '記錄一餐', tab: 'diet' }
+    : v === 'reached'
+      ? { message: '到達目標體重了！可以考慮轉為維持。', tip: '維持階段把熱量調回每日消耗，確認後才會套用。', action: '看每週回顧', tab: 'review' }
+      : v === 'too-fast'
+        ? { message: '這幾週體重掉得偏快，我們放慢一點。', tip: '減太快比較容易流失肌肉，也難長期維持。', action: '看每週回顧', tab: 'review' }
+        : v === 'slow-intake'
+          ? { message: '這週吃得比目標多一些，先拉回來就好。', tip: '不需要改計畫，也不用補償性少吃。', action: '看每週回顧', tab: 'review' }
+          : v === 'slow-tdee' || v === 'drifting'
+            ? { message: '體重走勢和預期不太一樣，先別急著少吃。', tip: '可能是每日消耗估得不準，回顧裡有說明下一步。', action: '看每週回顧', tab: 'review' }
+            : !trainedToday && strengthLeft > 0
+              ? { message: `這週肌力還差 ${strengthLeft} 次，今天想練嗎？`, tip: '時間不多或比較累，推薦課表可以選減量。', action: '排今天的課表', tab: 'training' }
+              : v === 'need-weight'
+                ? { message: '這幾天量一次體重，我才看得出趨勢。', tip: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', tab: 'body' }
+                : v === 'need-diet'
+                  ? { message: '這週把飲食記完整，下週就能一起看進度。', tip: '記完的日子按一下「已記完」，推算會更準。', action: '前往飲食日誌', tab: 'diet' }
+                  : v === 'on-track' || v === 'stable'
+                    ? { message: '這週照計畫進行，維持現在的方式就好。', tip: '不需要調整也是一種好結果。', action: '看每週回顧', tab: 'review' }
+                    : { message: '今天的紀錄都在這裡，做得很踏實。', tip: '休息也是訓練的一部分，明天再接著來。', action: '查看飲食', tab: 'diet' }
+  const coachGo = () => {
+    if (coach.tab === 'review') document.getElementById('weekly-review')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    else onNavigate(coach.tab)
+  }
 
   return (
     <div className="home-sticker">
@@ -137,7 +158,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
         <button className="home-sticker-character" type="button" onClick={() => setShowExtraTip((value) => !value)} aria-label={showExtraTip ? '點小芽，返回今日提示' : '點小芽，聽另一個提示'}>
           <img src={`${import.meta.env.BASE_URL}sprout-sticker.svg`} alt="" width="320" height="350" />
         </button>
-        <button className="home-sticker-cta" type="button" onClick={() => onNavigate(coach.tab)}>{coach.action}<span aria-hidden="true">↗</span></button>
+        <button className="home-sticker-cta" type="button" onClick={coachGo}>{coach.action}<span aria-hidden="true">↗</span></button>
       </section>
 
       <section className="home-sticker-actions" aria-label="快速記錄">

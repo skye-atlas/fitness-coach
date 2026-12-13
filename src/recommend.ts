@@ -96,7 +96,12 @@ export interface Recommendation {
   slots: Slot[]
   /** 因為「我的動作」裡沒有對應動作而略過的項目 */
   skipped: string[]
+  /** 減量課表：每個動作少一組、少排一個動作，重量不加 */
+  light: boolean
 }
+
+/** 今天的狀態：使用者自己選的，系統無從得知 */
+export type Condition = 'normal' | 'tired'
 
 function muscleSets(sessions: WorkoutSession[], muscle: Map<number, string>, from: string, to: string) {
   const out = new Map<string, number>()
@@ -119,6 +124,7 @@ export function recommend(
   wanted: Focus | 'auto',
   minutes: number,
   cardio: CardioLog[] = [],
+  condition: Condition = 'normal',
 ): Recommendation {
   const muscle = new Map(exercises.map((e) => [e.id, e.muscle]))
   const monday = weekStart(today)
@@ -145,6 +151,8 @@ export function recommend(
   // ── 1. 決定方向 ──
   let focus: Focus
   let reason: string
+  // 上下半身這兩天都練很多時，不只在文字上建議減量，課表也真的減
+  let light = condition === 'tired'
   if (wanted !== 'auto') {
     focus = wanted
     reason = `依你的選擇安排${FOCUS_ZH[focus]}訓練。`
@@ -152,7 +160,8 @@ export function recommend(
     if (focus !== 'lower' && upperRecent >= 6) reason += `提醒：這兩天已做了 ${upperRecent} 組上半身，還沒恢復的話建議改下半身。`
   } else if (legsTired && upperRecent >= 6) {
     focus = 'full'
-    reason = `${legsWhy}，上半身也做了 ${upperRecent} 組。今天比較適合休息或散步；仍要訓練的話，安排全身並把重量和組數減一些。`
+    light = true
+    reason = `${legsWhy}，上半身也做了 ${upperRecent} 組。今天比較適合休息或散步；仍要訓練的話，排了一份減量的全身課表。`
   } else if (legsTired) {
     focus = 'upper'
     reason = `${legsWhy}，今天安排上半身，讓腿部恢復。`
@@ -171,6 +180,11 @@ export function recommend(
       lowerWeek + upperWeek === 0
         ? '本週還沒有重訓紀錄，安排全身訓練。'
         : `本週上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，分布接近，安排全身訓練。`
+  }
+
+  if (light) {
+    reason += condition === 'tired' ? '你選了今天比較累，' : ''
+    reason += '這份是減量課表：每個動作少一組、少排一個動作，重量維持上次即可，不用加重。'
   }
 
   // ── 2. 依動作模式挑動作 ──
@@ -201,7 +215,7 @@ export function recommend(
   const slots: Slot[] = []
   const skipped: string[] = []
 
-  for (const spec of TEMPLATES[focus].slice(0, slotCount(minutes))) {
+  for (const spec of TEMPLATES[focus].slice(0, Math.max(3, slotCount(minutes) - (light ? 1 : 0)))) {
     let label: string
     let candidates: Exercise[]
     let why: string
@@ -236,6 +250,7 @@ export function recommend(
       if (!skipped.includes(label)) skipped.push(label)
       continue
     }
+    if (light) sets = Math.max(2, sets - 1)
     const pick = candidates[0]
     used.add(pick.id)
     if (!why) {
@@ -245,7 +260,7 @@ export function recommend(
     slots.push({ label, sets, reps, candidates, why })
   }
 
-  return { focus, reason, slots, skipped }
+  return { focus, reason, slots, skipped, light }
 }
 
 /** 核心動作的目標依動作而定：撐體類計時，其餘計次 */

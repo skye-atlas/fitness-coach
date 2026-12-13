@@ -178,8 +178,11 @@ export function legCardioLoad(logs: CardioLog[], from: string, to: string): { lo
 
 // ── 與上次比較、漸進建議 ─────────────────────────────────
 
-/** 同一個項目、同樣的速度／坡度／阻力視為「同樣的設定」（時間長短不算） */
+/** 同一個項目、同樣的速度／坡度／阻力視為「同樣的設定」；時長另外比，見 SAME_MINUTES */
 const settingKey = (e: Entry) => [e.activity, e.speedKmh ?? '', e.inclinePct ?? 0, e.level ?? ''].join('|')
+
+/** 時長相差在這個範圍內才拿來比較：15 分鐘覺得輕鬆，不代表同樣設定做 30 分鐘也輕鬆 */
+const SAME_MINUTES = 5
 
 export interface CardioAdvice {
   /** 上一次同樣設定的紀錄 */
@@ -192,12 +195,12 @@ export interface CardioAdvice {
 
 /**
  * 有氧的進步不是加重量，而是同樣的設定變輕鬆。
- * 連續兩次同樣設定都覺得輕鬆（RPE 4 以下）就建議小幅調高，一次只動一項；最近一次覺得吃力（7 以上）就建議維持。
+ * 連續兩次同樣設定、時長相近都覺得輕鬆（RPE 4 以下）就建議小幅調高，一次只動一項；最近一次覺得吃力（7 以上）就建議維持。
  * @param logs 依日期新到舊排序
  */
 export function cardioAdvice(logs: CardioLog[], draft: Entry): CardioAdvice {
   const key = settingKey(draft)
-  const same = logs.filter((l) => settingKey(l) === key)
+  const same = logs.filter((l) => settingKey(l) === key && Math.abs(l.minutes - draft.minutes) <= SAME_MINUTES)
   const prev = same[0] ?? null
   let advice = ''
   if (prev?.rpe != null) {

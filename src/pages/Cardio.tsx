@@ -248,7 +248,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
 
         {sameSetting && (
           <p className="cardio-compare" role="status">
-            上次同樣設定（{sameSetting.date.slice(5)}，{sameSetting.minutes} 分鐘）：
+            上次同樣設定、時長相近（{sameSetting.date.slice(5)}，{sameSetting.minutes} 分鐘）：
             {[sameSetting.avgHr && `心率 ${sameSetting.avgHr}`, sameSetting.rpe && `主觀強度 ${sameSetting.rpe}`].filter(Boolean).join('、') || '沒有填心率或主觀強度'}
             。
             {/* 這次有填的話，直接算出和上次的差距：同樣設定下心率或強度變低，就是體能進步 */}

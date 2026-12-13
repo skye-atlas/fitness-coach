@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState } from 'react'
 import { db, type Exercise, type WorkoutSession } from '../db'
 import { addDays } from '../nutrition'
-import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Focus } from '../recommend'
+import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Condition, type Focus } from '../recommend'
 import { previousRecord, progressionHint } from '../workout'
 
 export default function Recommend(props: {
@@ -15,14 +15,15 @@ export default function Recommend(props: {
   const [open, setOpen] = useState(false)
   const [focus, setFocus] = useState<Focus | 'auto'>('auto')
   const [minutes, setMinutes] = useState(45)
+  const [condition, setCondition] = useState<Condition>('normal')
   // 每一格目前選到第幾個候選動作（按「換一個」會往後輪）
   const [offsets, setOffsets] = useState<Record<number, number>>({})
 
   // 只需要昨天與今天的有氧紀錄
   const cardio = useLiveQuery(() => db.cardioLogs.where('date').between(addDays(today, -1), today, true, true).toArray(), [today])
   const rec = useMemo(
-    () => recommend(exercises, sessions, today, focus, minutes, cardio ?? []),
-    [exercises, sessions, today, focus, minutes, cardio],
+    () => recommend(exercises, sessions, today, focus, minutes, cardio ?? [], condition),
+    [exercises, sessions, today, focus, minutes, cardio, condition],
   )
 
   // 依序決定每一格的動作，跳過其他格已經用掉的，避免重複
@@ -44,7 +45,7 @@ export default function Recommend(props: {
 
   async function start() {
     if (!plan.length) return
-    const id = await db.sessions.add({ date: today, sets: [], plan, title: `推薦課表・${FOCUS_ZH[rec.focus]}` })
+    const id = await db.sessions.add({ date: today, sets: [], plan, title: `推薦課表・${FOCUS_ZH[rec.focus]}${rec.light ? '（減量）' : ''}` })
     onStart(id)
   }
 
@@ -81,9 +82,16 @@ export default function Recommend(props: {
           </select>
         </label>
       </div>
+      <label className="field" style={{ marginTop: 10 }}>
+        今天的狀態（選填）
+        <select value={condition} onChange={(e) => change(setCondition, e.target.value as Condition)}>
+          <option value="normal">正常</option>
+          <option value="tired">比較累、沒睡好或還在痠</option>
+        </select>
+      </label>
 
       <p className="rec-reason" role="status">
-        <strong>{FOCUS_ZH[rec.focus]}訓練</strong> · 約 {estimateMinutes(plan)} 分鐘 · {plan.reduce((s, p) => s + p.sets, 0)} 組
+        <strong>{FOCUS_ZH[rec.focus]}訓練{rec.light && '（減量）'}</strong> · 約 {estimateMinutes(plan)} 分鐘 · {plan.reduce((s, p) => s + p.sets, 0)} 組
         <br />
         {rec.reason}
       </p>
@@ -94,7 +102,8 @@ export default function Recommend(props: {
           const ex = chosen[i]
           const prev = previousRecord(sessions, virtual, ex.id)
           const reps = repsFor(ex, slot)
-          const hint = prev ? progressionHint(prev.sets, reps) : ''
+          // 減量的日子不建議加重
+          const hint = prev ? (rec.light ? '今天減量，重量維持上次即可。' : progressionHint(prev.sets, reps)) : ''
           const others = slot.candidates.filter((c) => c.id === ex.id || !chosen.some((x) => x.id === c.id)).length
           return (
             <li key={i}>
@@ -136,7 +145,7 @@ export default function Recommend(props: {
         用這份課表開始訓練
       </button>
       <p className="note">
-        推薦只會從你加入過的動作裡挑，依據是重訓與有氧紀錄，不知道你今天的疲勞、痠痛或傷病；身體不對勁就換動作或休息。
+        推薦只會從你加入過的動作裡挑，依據是重訓與有氧紀錄。疲勞、痠痛或傷病只有你自己知道：比較累就在上面選狀態，身體不對勁就換動作或休息。
       </p>
     </section>
   )

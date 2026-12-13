@@ -10,8 +10,8 @@ import { weeklyReview } from '../review'
 const signed = (n: number, digits = 2) => `${n > 0 ? '+' : ''}${n.toFixed(digits)}`
 const GO_LABEL = { diet: '前往飲食日誌', training: '前往訓練', body: '前往體態頁' } as const
 
-/** 首頁的每週回顧：把一週的執行情況和體重趨勢放在一起，給一個結論。只給建議，不會自己改計畫。 */
-export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body') => void }) {
+/** 回顧需要的資料與結果；首頁的小芽提示也用同一份 */
+export function useWeeklyReview() {
   const today = ymd(new Date())
   const settings = useSettings()
   const since = addDays(today, -45)
@@ -27,11 +27,17 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
     ])
     return { history, bodyLogs, mealLogs, marks, sessions, cardio, exercises }
   }, [since])
+  return { today, settings, data, review: data ? weeklyReview({ today, settings, ...data }) : null }
+}
+
+/** 首頁的每週回顧：把一週的執行情況和體重趨勢放在一起，給一個結論。只給建議，不會自己改計畫。 */
+export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body') => void }) {
+  const { today, settings, data, review } = useWeeklyReview()
   const [confirming, setConfirming] = useState(false)
   const [msg, setMsg] = useState('')
 
-  if (!data) return null
-  const r = weeklyReview({ today, settings, ...data })
+  if (!data || !review) return null
+  const r = review
 
   // 轉為維持：熱量調回每日消耗，營養素依目前體重重算
   const weight = [...data.bodyLogs].sort((a, b) => b.date.localeCompare(a.date)).find((l) => l.weight != null)?.weight
@@ -95,7 +101,7 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
   ]
 
   return (
-    <section className="card home-sticker-card review-card" aria-labelledby="review-title">
+    <section id="weekly-review" className="card home-sticker-card review-card" aria-labelledby="review-title">
       <div className="row between">
         <h2 id="review-title">每週回顧</h2>
         <span className="muted num" style={{ fontSize: 12 }}>{r.from.slice(5)} – {r.to.slice(5)}</span>
