@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
 import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
@@ -26,6 +26,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const [strength, setStrength] = useState(settings.weeklyWorkoutGoal)
   const [cardio, setCardio] = useState(settings.weeklyCardioMinutes ?? 60)
   const [msg, setMsg] = useState('')
+  const planCard = useRef<HTMLElement>(null)
 
   const save = (patch: Partial<Settings>) => db.settings.put({ ...settings, ...patch })
 
@@ -71,7 +72,9 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       })
     })
     setPlanning(false)
-    setMsg('計畫已套用，從今天開始生效。')
+    setMsg(`計畫已套用，從今天開始生效：每日 ${plan.kcal} kcal。`)
+    // 規劃表單收起後頁面會變短，原本的位置會停在不相干的地方；捲回這張卡片，才看得到套用的結果
+    requestAnimationFrame(() => planCard.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
 
   // 目前計畫的理論達成時間：用最新體重重算
@@ -127,8 +130,9 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。</p>
       </section>
 
-      <section className="card" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
+      <section ref={planCard} className="card plan-card" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
         <h2>目前計畫</h2>
+        {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
         {settings.planStartDate ? (
           <p>
             <strong>
@@ -155,7 +159,6 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           <Stat label="每週肌力訓練" value={String(settings.weeklyWorkoutGoal)} unit="次" />
           <Stat label="每週有氧" value={settings.weeklyCardioMinutes != null ? String(settings.weeklyCardioMinutes) : '—'} unit={settings.weeklyCardioMinutes != null ? '分鐘' : undefined} />
         </div>
-        {msg && <p className="note" role="status">{msg}</p>}
 
         {!planning ? (
           <button className="btn primary block" style={{ marginTop: 12 }} onClick={openPlanner}>
@@ -272,6 +275,14 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
               </div>
             )}
 
+            {!plan?.ok && (
+              <p className="note" role="status">
+                {!profileDone ? '還不能套用：請先填完上方的個人資料。'
+                  : weight == null ? '還不能套用：請先到「體態」頁記錄一筆體重。'
+                  : !plan ? `還不能套用：請輸入${goalType === 'weight' ? '目標體重' : '目標體脂率'}。`
+                  : '還不能套用：請依上方的說明調整目標。'}
+              </p>
+            )}
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn grow" onClick={() => setPlanning(false)}>取消</button>
               <button className="btn primary grow" disabled={!plan?.ok} onClick={apply}>套用這份計畫</button>
