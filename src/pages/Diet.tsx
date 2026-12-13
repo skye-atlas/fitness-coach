@@ -76,7 +76,11 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const [manual, setManual] = useState({ kcal: '', protein: '', carbs: '', fat: '' })
   const toNum = (t: string) => (t.trim() !== '' && Number.isFinite(Number(t)) && Number(t) >= 0 ? Number(t) : null)
 
-  const recipe = recipes.find((r) => r.id === recipeId) ?? recipes[0]
+  // 午餐和晚餐不列出排在每月早餐計畫裡的飲品配方；早餐和點心照常全部列出
+  const plannedIds = new Set((useLiveQuery(() => db.mealPlans.toArray(), []) ?? []).map((p) => p.recipeId))
+  const hideBreakfastDrinks = meal === 'lunch' || meal === 'dinner'
+  const recipeOptions = hideBreakfastDrinks ? recipes.filter((r) => !plannedIds.has(r.id)) : recipes
+  const recipe = recipeOptions.find((r) => r.id === recipeId) ?? recipeOptions[0]
   const food = fmap.get(foodId) ?? foods[0]
 
   let preview: { name: string; detail?: string; recipeId?: number; m: Macros } | null = null
@@ -228,8 +232,9 @@ function LogTab({ foods, fmap, recipes }: Shared) {
           <div className="row">
             <label className="field grow">
               食譜
-              <select value={recipe?.id ?? 0} onChange={(e) => setRecipeId(Number(e.target.value))}>
-                {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              <select value={recipe?.id ?? 0} disabled={!recipeOptions.length} onChange={(e) => setRecipeId(Number(e.target.value))}>
+                {!recipeOptions.length && <option value={0}>沒有可選的食譜</option>}
+                {recipeOptions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
             </label>
             <label className="field" style={{ width: 96 }}>
@@ -239,6 +244,13 @@ function LogTab({ foods, fmap, recipes }: Shared) {
               </select>
             </label>
           </div>
+        )}
+        {mode === 'recipe' && hideBreakfastDrinks && (
+          <p className="note">
+            {recipeOptions.length
+              ? '每月早餐飲品的配方只會出現在早餐和點心。'
+              : `還沒有適合${MEAL_LABEL[meal]}的食譜。每月早餐飲品的配方只會出現在早餐和點心；可以到「我的食譜」新增，或改用其他方式記錄。`}
+          </p>
         )}
         {mode === 'food' && (
           <div className="row">
