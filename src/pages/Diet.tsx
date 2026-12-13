@@ -74,6 +74,29 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const [name, setName] = useState('')
   // 手動輸入的數字用字串存：空白代表沒填，和 0 不一樣
   const [manual, setManual] = useState({ kcal: '', protein: '', carbs: '', fat: '' })
+  // 以前記過的項目：打名稱時列出來，點一下帶入當時的數值，不用重打。
+  // 來源就是飲食日誌本身（不含從食譜記的和首頁的固定早餐），同名只留最近一次。
+  const pastItems = useLiveQuery(async () => {
+    const all = await db.mealLogs.orderBy('date').reverse().toArray()
+    const seen = new Map<string, (typeof all)[number]>()
+    for (const l of all) {
+      if (l.recipeId != null || l.slot != null) continue
+      const key = l.name.trim()
+      if (key && !seen.has(key)) seen.set(key, l)
+    }
+    return [...seen.values()]
+  }, []) ?? []
+  const nameQuery = name.trim().toLowerCase()
+  const suggestions = nameQuery
+    ? pastItems.filter((l) => l.name.toLowerCase().includes(nameQuery) && l.name.trim().toLowerCase() !== nameQuery).slice(0, 5)
+    : []
+  // 名稱完全相同、但數值還沒填：也提示可以帶入
+  const exact = nameQuery && manual.kcal === '' ? pastItems.find((l) => l.name.trim().toLowerCase() === nameQuery) : undefined
+  const fmtNum = (n: number) => String(Math.round(n * 10) / 10)
+  function fillFromPast(l: { name: string; kcal: number; protein: number; carbs: number; fat: number }) {
+    setName(l.name)
+    setManual({ kcal: fmtNum(l.kcal), protein: fmtNum(l.protein), carbs: fmtNum(l.carbs), fat: fmtNum(l.fat) })
+  }
   const toNum = (t: string) => (t.trim() !== '' && Number.isFinite(Number(t)) && Number(t) >= 0 ? Number(t) : null)
 
   // 排在每月早餐計畫裡的飲品配方只在早餐列出；午餐、晚餐、點心都不列
@@ -211,6 +234,17 @@ function LogTab({ foods, fmap, recipes }: Shared) {
               名稱
               <input value={name} placeholder="例：糙米飯、雞胸肉、蔬菜" onChange={(e) => setName(e.target.value)} />
             </label>
+            {(exact || suggestions.length > 0) && (
+              <div className="past-items" role="group" aria-label="以前記過的項目">
+                <span className="sub">以前記過，點一下帶入：</span>
+                {(exact ? [exact, ...suggestions] : suggestions).map((l) => (
+                  <button key={l.id} type="button" className="past-item" onClick={() => fillFromPast(l)}>
+                    <strong>{l.name}</strong>
+                    <span className="sub">{r0(l.kcal)} kcal · 蛋白質 {r1(l.protein)} · 碳水 {r1(l.carbs)} · 脂肪 {r1(l.fat)} · {l.date.slice(5)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="grid2">
               {(
                 [['kcal', '熱量 kcal（必填）'], ['protein', '蛋白質 g'], ['carbs', '碳水 g'], ['fat', '脂肪 g']] as const
