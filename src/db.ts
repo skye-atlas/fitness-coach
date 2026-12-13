@@ -118,6 +118,8 @@ export interface Settings {
   weeklyCardioMinutes?: number
   /** TDEE 的來源：公式估算、體態頁校正、或手動輸入 */
   tdeeSource?: 'estimate' | 'calibrated' | 'manual'
+  /** 目前的階段：cut 減脂（沒有這欄時也視為減脂）、maintain 維持體重 */
+  phase?: 'cut' | 'maintain'
   /** 計畫生效日與當時的體重，里程碑由此起算 */
   planStartDate?: string
   planStartWeight?: number

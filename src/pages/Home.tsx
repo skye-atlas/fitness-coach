@@ -4,6 +4,7 @@ import { Bar, Icon, MacroStats } from '../components'
 import { isCardio } from '../cardio'
 import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
+import WeeklyReview from './WeeklyReview'
 import {
   addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, weekStart, ymd, ZERO,
 } from '../nutrition'
@@ -244,6 +245,8 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           ))}
         </ul>
       </section>
+
+      <WeeklyReview onNavigate={onNavigate} />
 
       <section className="card home-sticker-card home-sticker-weekly">
         <h2>本週運動進度</h2>

@@ -21,6 +21,8 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
 
   const [planning, setPlanning] = useState(false)
   const [goalType, setGoalType] = useState<GoalType>(settings.goalType ?? 'weight')
+  // 維持體重：不需要目標數字，熱量等於每日消耗
+  const [maintainMode, setMaintainMode] = useState(settings.phase === 'maintain')
   const [target, setTarget] = useState('')
   const [pace, setPace] = useState<Pace>(settings.pace ?? 'gentle')
   const [tdeeMode, setTdeeMode] = useState<'estimate' | 'current'>(settings.tdeeSource === 'calibrated' ? 'current' : 'estimate')
@@ -39,13 +41,15 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
 
   const targetNum = Number(target)
   const plan =
-    profileDone && weight != null && target.trim() !== '' && targetNum > 0
-      ? buildPlan({
-          sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType, pace,
-          targetWeight: goalType === 'weight' ? targetNum : undefined,
-          targetBodyFat: goalType === 'bodyFat' ? targetNum : undefined,
-        })
-      : null
+    profileDone && weight != null && maintainMode
+      ? buildPlan({ sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType: 'weight', pace, targetWeight: weight })
+      : profileDone && weight != null && target.trim() !== '' && targetNum > 0
+        ? buildPlan({
+            sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType, pace,
+            targetWeight: goalType === 'weight' ? targetNum : undefined,
+            targetBodyFat: goalType === 'bodyFat' ? targetNum : undefined,
+          })
+        : null
 
   // 另一個減脂速度的結果，放在試算結果裡對照
   const otherPace: Pace = pace === 'gentle' ? 'standard' : 'gentle'
@@ -62,6 +66,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
 
   function openPlanner() {
     setGoalType(settings.goalType ?? 'weight')
+    setMaintainMode(settings.phase === 'maintain')
     setTarget(
       settings.goalType === 'bodyFat' ? String(settings.targetBodyFat) : settings.targetWeight ? String(settings.targetWeight) : '',
     )
@@ -79,14 +84,15 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       await save({
         kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
         tdee, tdeeSource: tdeeMode === 'estimate' ? 'estimate' : (settings.tdeeSource ?? 'manual'),
-        goalType, pace, targetWeight, targetBodyFat: plan.targetBodyFat ?? settings.targetBodyFat,
+        goalType: maintainMode ? 'weight' : goalType, phase: maintainMode ? 'maintain' : 'cut',
+        pace, targetWeight, targetBodyFat: plan.targetBodyFat ?? settings.targetBodyFat,
         weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio,
         ...(kind === 'new' ? { planStartDate: today, planStartWeight: weight } : {}),
       })
       await addGoalRecord({
         date: today, kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
         tdee, startWeight: kind === 'new' ? weight : (settings.planStartWeight ?? weight), targetWeight,
-        targetBodyFat: plan.targetBodyFat, source: 'plan', kind,
+        targetBodyFat: plan.targetBodyFat, source: 'plan', kind, ...(maintainMode ? { note: '維持體重' } : {}),
       }, settings)
     })
     setPlanning(false)
@@ -156,8 +162,8 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         {settings.planStartDate ? (
           <p>
             <strong>
-              目標 {r1(settings.targetWeight ?? 0)} kg
-              {settings.goalType === 'bodyFat' && `（體脂率 ${settings.targetBodyFat}%）`}
+              {settings.phase === 'maintain' ? `維持體重 ${r1(settings.targetWeight ?? 0)} kg` : `目標 ${r1(settings.targetWeight ?? 0)} kg`}
+              {settings.phase !== 'maintain' && settings.goalType === 'bodyFat' && `（體脂率 ${settings.targetBodyFat}%）`}
             </strong>
             <span className="muted"> · {settings.planStartDate} 起，起始 {r1(settings.planStartWeight ?? 0)} kg</span>
           </p>
@@ -191,10 +197,15 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             {weight == null && <p className="note" role="status">請先到「體態」頁記錄一筆體重。</p>}
 
             <Seg
-              value={goalType}
-              onChange={(v) => { setGoalType(v); setTarget('') }}
-              options={[{ value: 'weight', label: '以體重為目標' }, { value: 'bodyFat', label: '以體脂率為目標' }]}
+              value={maintainMode ? 'maintain' : goalType}
+              onChange={(v) => {
+                setMaintainMode(v === 'maintain')
+                if (v !== 'maintain') { setGoalType(v); setTarget('') }
+              }}
+              options={[{ value: 'weight', label: '目標體重' }, { value: 'bodyFat', label: '目標體脂率' }, { value: 'maintain', label: '維持體重' }]}
             />
+            {maintainMode && <p className="note">維持體重：熱量等於每日消耗，不設赤字。蛋白質與脂肪仍依體重計算。</p>}
+            {!maintainMode && <>
             <label className="field">
               {goalType === 'weight' ? '目標體重 kg' : `目標體脂率 %（不低於 ${MIN_BODY_FAT[sex ?? 'female']}%）`}
               <input type="number" inputMode="decimal" step="0.1" value={target} onChange={(e) => setTarget(e.target.value)} />
@@ -204,6 +215,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             <h3>減脂速度</h3>
             <Seg value={pace} onChange={setPace} options={(Object.keys(PACE) as Pace[]).map((k) => ({ value: k, label: PACE[k].label }))} />
             <p className="note">{PACE[pace].hint}。熱量不會低於基礎代謝，赤字也不超過每日消耗的兩成。</p>
+            </>}
 
             <h3>每日消耗（TDEE）</h3>
             <Seg

@@ -129,7 +129,18 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
 
       <section className="card">
         <h2>目標進度</h2>
-        {steps.length ? (
+        {settings.phase === 'maintain' ? (
+          <>
+            <p>
+              <strong>維持階段</strong>
+              <span className="muted"> · {settings.planStartDate} 起，當時 {r1(settings.planStartWeight ?? 0)} kg</span>
+            </p>
+            {avg != null && settings.planStartWeight != null && (
+              <p className="muted">目前 7 日平均 {r1(avg)} kg（{signed(avg - settings.planStartWeight)} kg）</p>
+            )}
+            <p className="note">維持階段看的是體重是否穩定。上下 1 kg 以內的起伏多半是水分，不需要調整；持續往同一個方向走兩三週，再到「能量與模擬」看推算值。</p>
+          </>
+        ) : steps.length ? (
           <>
             <p className="muted">
               {settings.planStartDate} 起：{r1(settings.planStartWeight!)} → {r1(settings.targetWeight!)} kg
@@ -227,7 +238,9 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
     cal.ok && settings.sex && age && settings.heightCm && weight != null && settings.targetWeight
       ? buildPlan({
           sex: settings.sex, age, heightCm: settings.heightCm, weight, bodyFat, tdee: newTdee,
-          goalType: 'weight', targetWeight: settings.targetWeight, pace: settings.pace ?? 'gentle',
+          goalType: 'weight', pace: settings.pace ?? 'gentle',
+          // 維持階段沒有要減的重量：目標就是目前的體重，熱量會等於每日消耗
+          targetWeight: settings.phase === 'maintain' ? weight : settings.targetWeight,
         })
       : null
   // 還沒用「規劃目標」建立過計畫：維持同樣的赤字，差額由碳水吸收

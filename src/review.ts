@@ -1,0 +1,247 @@
+import { isCardio } from './cardio'
+import type { BodyLog, CardioLog, DayMark, Exercise, GoalRecord, MealLog, Settings, WorkoutSession } from './db'
+import { goalsOn } from './goals'
+import { addDays, daysBetween, isCompleteDay, KCAL_PER_KG, movingAverage } from './nutrition'
+
+/**
+ * 每週回顧：把過去一週的執行情況和體重趨勢放在一起，給一個結論。
+ *
+ * 原則：
+ * - 先看資料夠不夠，再談計畫對不對。紀錄不完整時不評論進度。
+ * - 進度不如預期時，先看是不是吃得比目標多，再懷疑每日消耗估錯；不會直接叫人少吃。
+ * - 「照目前的計畫繼續」也是一種結論。
+ * - 只給建議，不改任何數字。
+ *
+ * 判斷用的門檻（幾天、幾個百分比）是保守的經驗值，不是臨床標準。
+ */
+
+/** 回顧飲食用的天數：到昨天為止的 7 天（今天還沒吃完，不算） */
+const DIET_DAYS = 7
+/** 飲食至少要有幾天完整紀錄才評論攝取 */
+const MIN_DIET_DAYS = 4
+/** 體重趨勢看最近幾天；至少要幾筆、橫跨幾天 */
+const TREND_DAYS = 21
+const MIN_WEIGHS = 4
+const MIN_SPAN = 10
+/** 每週減重超過體重的這個比例視為太快 */
+const TOO_FAST = 0.01
+/** 實際速度不到預期的這個比例視為明顯落後 */
+const SLOW_RATIO = 0.5
+/** 維持階段：每週變化在體重的這個比例內視為穩定 */
+const STABLE = 0.0035
+/** 平均攝取和目標差多少 kcal 以內算「接近目標」 */
+const NEAR_KCAL = 100
+/** 主要動作的估計最大肌力掉多少算下滑 */
+const STRENGTH_DROP = 0.05
+
+export type Verdict =
+  | 'no-data' // 幾乎沒有紀錄
+  | 'need-diet' // 飲食紀錄不足
+  | 'need-weight' // 體重紀錄不足
+  | 'reached' // 已達目標體重
+  | 'too-fast' // 減得太快
+  | 'on-track' // 符合預期
+  | 'slow-intake' // 落後，攝取高於目標
+  | 'slow-tdee' // 落後，但攝取接近目標
+  | 'stable' // 維持階段：穩定
+  | 'drifting' // 維持階段：體重在漂移
+
+export interface Review {
+  from: string
+  to: string
+  diet: { completeDays: number; partialDays: number; avgIntake: number | null; goal: number; diff: number | null }
+  training: { strengthDays: number; strengthGoal: number; cardioMinutes: number; cardioGoal: number | null }
+  weight: { perWeek: number | null; expectedPerWeek: number | null; avg7: number | null; weighs: number }
+  strength: { compared: number; dropped: { name: string; pct: number }[] }
+  verdict: Verdict
+  /** 一句結論 */
+  headline: string
+  /** 補充說明與建議的下一步 */
+  detail: string
+  /** 建議前往的頁面 */
+  goTo?: 'diet' | 'training' | 'body'
+  maintain: boolean
+}
+
+/** 線性迴歸斜率（每天變化量） */
+function slope(points: { x: number; y: number }[]): number {
+  const mx = points.reduce((s, p) => s + p.x, 0) / points.length
+  const my = points.reduce((s, p) => s + p.y, 0) / points.length
+  const sxx = points.reduce((s, p) => s + (p.x - mx) ** 2, 0)
+  return sxx === 0 ? 0 : points.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0) / sxx
+}
+
+/** Epley 公式估計的最大肌力，只用來比較同一個動作前後的表現 */
+const e1rm = (weight: number, reps: number) => weight * (1 + Math.min(reps, 12) / 30)
+
+/** 各動作在某段期間內的最佳表現 */
+function bestByExercise(sessions: WorkoutSession[], from: string, to: string): Map<number, number> {
+  const out = new Map<number, number>()
+  for (const s of sessions) {
+    if (s.date < from || s.date > to) continue
+    for (const set of s.sets) {
+      if (!(set.weight > 0) || !(set.reps > 0)) continue
+      const v = e1rm(set.weight, set.reps)
+      if (v > (out.get(set.exerciseId) ?? 0)) out.set(set.exerciseId, v)
+    }
+  }
+  return out
+}
+
+export function weeklyReview(input: {
+  today: string
+  settings: Settings
+  history: GoalRecord[]
+  bodyLogs: BodyLog[]
+  mealLogs: MealLog[]
+  marks: DayMark[]
+  sessions: WorkoutSession[]
+  cardio: CardioLog[]
+  exercises: Exercise[]
+}): Review {
+  const { today, settings, history, sessions } = input
+  const to = addDays(today, -1)
+  const from = addDays(to, -(DIET_DAYS - 1))
+  const maintain = settings.phase === 'maintain'
+
+  // ── 飲食：到昨天為止的 7 天，只算記完整的日子 ──
+  const done = new Map(input.marks.map((m) => [m.date, m.dietDone]))
+  const byDay = new Map<string, number>()
+  for (const m of input.mealLogs) {
+    if (m.date >= from && m.date <= to) byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.kcal)
+  }
+  let completeDays = 0, partialDays = 0, intakeSum = 0, goalSum = 0
+  for (const [date, kcal] of byDay) {
+    const goal = goalsOn(date, history, settings).kcalGoal
+    if (isCompleteDay(kcal, done.get(date), goal)) {
+      completeDays += 1
+      intakeSum += kcal
+      goalSum += goal
+    } else {
+      partialDays += 1
+    }
+  }
+  const avgIntake = completeDays ? intakeSum / completeDays : null
+  const goal = completeDays ? goalSum / completeDays : settings.kcalGoal
+  const diff = avgIntake != null ? avgIntake - goal : null
+
+  // ── 訓練：最近 7 天（含今天） ──
+  const tFrom = addDays(today, -6)
+  const strengthDays = new Set(sessions.filter((s) => s.date >= tFrom && s.date <= today && s.sets.length > 0).map((s) => s.date)).size
+  const cardioMinutes = input.cardio
+    .filter((l) => l.date >= tFrom && l.date <= today && isCardio(l.activity))
+    .reduce((s, l) => s + l.minutes, 0)
+
+  // ── 體重趨勢 ──
+  const wFrom = addDays(today, -(TREND_DAYS - 1))
+  // 維持階段只看轉換之後的體重：轉換前還在減脂，把那段算進來會誤判成「還在掉」
+  const trendFrom = maintain && settings.planStartDate && settings.planStartDate > wFrom ? settings.planStartDate : wFrom
+  const justSwitched = maintain && settings.planStartDate != null && daysBetween(settings.planStartDate, today) < 14
+  const ws = input.bodyLogs.filter((l) => l.weight != null && l.date >= trendFrom && l.date <= today).sort((a, b) => a.date.localeCompare(b.date))
+  const enoughWeight = ws.length >= MIN_WEIGHS && daysBetween(ws[0].date, ws[ws.length - 1].date) >= MIN_SPAN
+  const perWeek = enoughWeight ? slope(ws.map((l) => ({ x: daysBetween(wFrom, l.date), y: l.weight! }))) * 7 : null
+  const ma = movingAverage(input.bodyLogs.filter((l) => l.date <= today).sort((a, b) => a.date.localeCompare(b.date)))
+  const avg7 = ma.length ? ma[ma.length - 1].value : null
+  const deficit = settings.tdee - settings.kcalGoal
+  const expectedPerWeek = !maintain && deficit > 0 ? -(deficit * 7) / KCAL_PER_KG : maintain ? 0 : null
+
+  // ── 肌力表現：最近 14 天和之前 28 天都做過的動作，比較最佳表現 ──
+  const recent = bestByExercise(sessions, addDays(today, -13), today)
+  const earlier = bestByExercise(sessions, addDays(today, -41), addDays(today, -14))
+  const names = new Map(input.exercises.map((e) => [e.id, e.name]))
+  const dropped: { name: string; pct: number }[] = []
+  let compared = 0
+  for (const [id, now] of recent) {
+    const before = earlier.get(id)
+    if (!before) continue
+    compared += 1
+    const change = now / before - 1
+    if (change <= -STRENGTH_DROP) dropped.push({ name: names.get(id) ?? '動作', pct: Math.round(-change * 100) })
+  }
+  dropped.sort((a, b) => b.pct - a.pct)
+
+  // ── 結論 ──
+  const weight = avg7 ?? ws[ws.length - 1]?.weight ?? null
+  const strengthNote =
+    dropped.length >= 2 && !maintain && deficit > 0
+      ? `另外，${dropped.slice(0, 2).map((d) => d.name).join('、')}等 ${dropped.length} 個動作的表現比前幾週下滑，可能是赤字偏大或恢復不足，留意睡眠與蛋白質。`
+      : ''
+  let verdict: Verdict
+  let headline: string
+  let detail: string
+  let goTo: Review['goTo']
+
+  const reached = !maintain && settings.targetWeight != null && settings.planStartWeight != null
+    && settings.planStartWeight > settings.targetWeight && avg7 != null && avg7 <= settings.targetWeight
+
+  if (reached) {
+    verdict = 'reached'
+    headline = `7 日平均體重 ${avg7!.toFixed(1)} kg，已經到達目標 ${settings.targetWeight!.toFixed(1)} kg。`
+    detail = '繼續維持赤字不是必要的。可以轉為維持階段，把熱量調回每日消耗。'
+  } else if (!byDay.size && !ws.length && !strengthDays) {
+    verdict = 'no-data'
+    headline = '這週還沒有足夠的紀錄可以回顧。'
+    detail = '先記下每天的飲食和幾次體重，下週這裡就會有內容。'
+    goTo = 'diet'
+  } else if (completeDays < MIN_DIET_DAYS) {
+    verdict = 'need-diet'
+    headline = `過去 7 天只有 ${completeDays} 天的飲食記完整，還不足以判斷計畫是否合適。`
+    detail = partialDays
+      ? `另有 ${partialDays} 天有紀錄但沒記完。先把紀錄補齊，記完的日子按「已記完」，再來看進度。`
+      : '先維持目前的計畫，把這週的飲食記完整，再來看進度。'
+    goTo = 'diet'
+  } else if (justSwitched && perWeek == null) {
+    verdict = 'need-weight'
+    headline = `維持階段剛開始 ${daysBetween(settings.planStartDate!, today)} 天，還看不出體重是否穩定。`
+    detail = '先照新的熱量吃兩週，每週量 2–3 次體重。頭一兩週因為水分和食物量上升 0.5–1 kg 是正常的。'
+  } else if (perWeek == null || weight == null) {
+    verdict = 'need-weight'
+    headline = '體重紀錄還不夠看出趨勢。'
+    detail = `最近 ${TREND_DAYS} 天需要至少 ${MIN_WEIGHS} 筆、相隔 ${MIN_SPAN} 天以上。每週量 2–3 次，固定在早上起床後量比較穩定。`
+    goTo = 'body'
+  } else if (maintain) {
+    if (Math.abs(perWeek) <= weight * STABLE) {
+      verdict = 'stable'
+      headline = `體重穩定（每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg），維持階段運作正常。`
+      detail = '照目前的熱量繼續即可，不需要調整。'
+    } else {
+      verdict = 'drifting'
+      headline = `維持階段體重仍在${perWeek < 0 ? '下降' : '上升'}（每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg）。`
+      detail = '每日消耗的估算可能和實際有落差。到體態頁看「依紀錄推算」的數值，資料足夠時可以預覽調整。'
+      goTo = 'body'
+    }
+  } else if (perWeek < -weight * TOO_FAST) {
+    verdict = 'too-fast'
+    headline = `體重每週下降 ${Math.abs(perWeek).toFixed(2)} kg，超過體重的 1%，速度偏快。`
+    detail = `減太快比較容易流失肌肉，也難長期維持。${diff != null && diff < -NEAR_KCAL ? `這週平均攝取比目標少 ${Math.round(-diff)} kcal，先吃回目標。` : '到體態頁看依紀錄推算的每日消耗，可能需要把熱量目標調高。'}`
+    goTo = diff != null && diff < -NEAR_KCAL ? 'diet' : 'body'
+  } else if (expectedPerWeek == null || expectedPerWeek === 0) {
+    verdict = 'on-track'
+    headline = `體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg；目前的熱量目標沒有設定赤字。`
+    detail = '如果想減脂，到設定頁規劃目標；如果是想維持，照目前的方式繼續即可。'
+  } else if (perWeek <= expectedPerWeek * SLOW_RATIO) {
+    verdict = 'on-track'
+    headline = `體重每週 ${perWeek.toFixed(2)} kg，計畫預期約 ${expectedPerWeek.toFixed(2)} kg，方向和速度都符合。`
+    detail = '照目前的計畫繼續，不需要調整。'
+  } else if (diff != null && diff > NEAR_KCAL) {
+    verdict = 'slow-intake'
+    headline = `進度比預期慢：體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg，預期約 ${expectedPerWeek.toFixed(2)} kg。`
+    detail = `這週平均攝取 ${Math.round(avgIntake!)} kcal，比目標多 ${Math.round(diff)} kcal。先把攝取拉回目標，不需要改計畫。`
+    goTo = 'diet'
+  } else {
+    verdict = 'slow-tdee'
+    headline = `進度比預期慢：體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg，預期約 ${expectedPerWeek.toFixed(2)} kg，但攝取已經接近目標。`
+    detail = '先不要急著少吃。比較可能是每日消耗被高估，或有沒記到的東西（飲料、醬料、零食）。到體態頁看依紀錄推算的數值；一兩週的停滯也可能只是水分。'
+    goTo = 'body'
+  }
+  if (strengthNote && verdict !== 'no-data' && verdict !== 'reached') detail += strengthNote
+
+  return {
+    from, to,
+    diet: { completeDays, partialDays, avgIntake, goal, diff },
+    training: { strengthDays, strengthGoal: settings.weeklyWorkoutGoal, cardioMinutes, cardioGoal: settings.weeklyCardioMinutes ?? null },
+    weight: { perWeek, expectedPerWeek, avg7, weighs: ws.length },
+    strength: { compared, dropped },
+    verdict, headline, detail, goTo, maintain,
+  }
+}
