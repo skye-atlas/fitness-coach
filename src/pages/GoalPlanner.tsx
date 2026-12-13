@@ -197,7 +197,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             <h3>運動安排</h3>
             <div className="grid2">
               <label className="field">
-                每週肌力訓練（含教練課）
+                每週肌力訓練
                 <select value={strength} onChange={(e) => setStrength(Number(e.target.value))}>
                   {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 次</option>)}
                 </select>

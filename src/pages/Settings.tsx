@@ -75,7 +75,7 @@ export default function SettingsPage() {
 
       <details className="card">
         <summary>進階設定：手動調整數值</summary>
-        <p className="note">手動修改不會留下目標歷史，也不套用安全下限。</p>{[['飲食與營養', FIELDS.slice(0,4)], ['體態與消耗', FIELDS.slice(4,6)], ['每週肌力訓練（含教練課）', FIELDS.slice(6)]] .map(([title,fields]) => <div key={String(title)}><h3>{String(title)}</h3>
+        <p className="note">手動修改不會留下目標歷史，也不套用安全下限。</p>{[['飲食與營養', FIELDS.slice(0,4)], ['體態與消耗', FIELDS.slice(4,6)], ['每週肌力訓練', FIELDS.slice(6)]] .map(([title,fields]) => <div key={String(title)}><h3>{String(title)}</h3>
         <div className="grid2">
           {(fields as typeof FIELDS).map((f) => (
             <label className="field" key={f.key}>

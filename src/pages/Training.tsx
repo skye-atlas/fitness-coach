@@ -67,7 +67,7 @@ export default function Training() {
           { value: 'library', label: '動作庫' },
         ]}
       />
-      {mode === 'cardio' ? <Cardio sessions={sessions} exercises={exercises} /> : mode === 'library' ? <Library exercises={exercises} /> : <>
+      {mode === 'cardio' ? <Cardio sessions={sessions} exercises={exercises} /> : mode === 'library' ? <Library exercises={exercises} sessions={sessions} /> : <>
 
       <Recommend
         exercises={exercises}
@@ -158,7 +158,8 @@ function SessionEditor(props: {
   const [newMuscle, setNewMuscle] = useState(MUSCLES[0])
   const [setFeedback, setSetFeedback] = useState('')
 
-  const exercise = emap.get(exerciseId) ?? exercises[0]
+  const availableExercises = exercises.filter((item) => !item.archived)
+  const exercise = availableExercises.find((item) => item.id === exerciseId) ?? availableExercises[0]
   const setSets = (sets: WorkoutSession['sets']) => db.sessions.update(session.id, { sets })
 
   // 同一動作的上一次紀錄（不含本次）
@@ -225,7 +226,7 @@ function SessionEditor(props: {
         <select value={exercise?.id ?? 0} onChange={(e) => setExerciseId(Number(e.target.value))}>
           {MUSCLES.map((m) => (
             <optgroup key={m} label={m}>
-              {exercises.filter((e) => e.muscle === m).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              {availableExercises.filter((e) => e.muscle === m).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
             </optgroup>
           ))}
         </select>
@@ -260,16 +261,16 @@ function SessionEditor(props: {
 
       {exercise && (
         <label className="field" style={{ marginTop: 12 }}>
-          「{exercise.name}」的動作提示（選填）
+          「{exercise.name}」的動作備註（選填）
           <input
             key={exercise.id}
             defaultValue={exercise.cue ?? ''}
-            placeholder="例：膝蓋朝外、下放慢一點"
+            placeholder="例：座椅第 3 格、下放慢一點"
             onBlur={(e) => db.exercises.update(exercise.id, { cue: e.target.value.trim() || undefined })}
           />
         </label>
       )}
-      <p className="note">提示記在動作上，之後每次在訓練模式做到這個動作都會顯示。</p>
+      <p className="note">動作備註記在動作上，之後每次在訓練模式做到這個動作都會顯示。</p>
 
       <label className="field" style={{ marginTop: 12 }}>
         這次訓練的備註（選填）

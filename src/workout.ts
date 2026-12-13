@@ -1,6 +1,6 @@
 import type { Exercise, PlanItem, WorkoutSession, WorkoutSet } from './db'
 
-/** 沒有教練課時使用的全身訓練範本；以動作名稱對應到動作資料庫 */
+/** 內建的全身訓練範本；以動作名稱對應到動作資料庫 */
 export const TEMPLATES: { key: string; title: string; items: [name: string, sets: number, reps: string][] }[] = [
   {
     key: 'A',
@@ -32,7 +32,7 @@ export function templatePlan(key: string, exercises: Exercise[]): PlanItem[] {
   const t = TEMPLATES.find((x) => x.key === key)
   if (!t) return []
   return t.items.flatMap(([name, sets, reps]) => {
-    const ex = exercises.find((e) => e.name === name)
+    const ex = exercises.find((e) => !e.archived && e.name === name)
     return ex ? [{ exerciseId: ex.id, sets, reps }] : []
   })
 }
