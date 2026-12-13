@@ -687,3 +687,9 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .wp-cue-edit input { flex: 1 1 100%; background: #0f3526; color: #f3f8ee; border-color: rgba(255, 255, 255, 0.25); font-size: 16px; padding: 10px 12px; }
 .wp-cue-edit button { flex: 1; }
 .cardio-compare { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; }
+
+/* 日期切換箭頭：固定成正方形並把內距歸零。
+   先前放大小按鈕觸控範圍的規則（.btn.small 的左右內距）優先度比 .date-nav 高，
+   把 34px 寬的按鈕內容區擠到只剩 10px，22px 的圖示因此被推到一邊。 */
+.btn.small.date-nav { display: grid; place-items: center; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; }
+.btn.small.date-nav svg { display: block; }
