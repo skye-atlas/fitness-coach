@@ -9,12 +9,14 @@ import {
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { MealImport, type ImportedEntry } from './AiImport'
 import FoodTab from './Foods'
-import RecipeTab from './Recipes'
+import RecipeTab, { PlanCalendar } from './Recipes'
 
 type Tab = 'log' | 'recipes' | 'foods' | 'plan'
 
 export default function Diet() {
   const [tab, setTab] = useState<Tab>('log')
+  // 從飲食計畫按「編輯這份配方」時，切到食譜分頁並直接打開那一份
+  const [editRecipeId, setEditRecipeId] = useState<number | null>(null)
   const { foods, fmap } = useFoods()
   const recipes = useLiveQuery(() => db.recipes.toArray(), []) ?? []
   return (
@@ -22,7 +24,7 @@ export default function Diet() {
       <PageTitle icon="diet" title="飲食" />
       <Seg
         value={tab}
-        onChange={setTab}
+        onChange={(t) => { setTab(t); setEditRecipeId(null) }}
         options={[
           { value: 'log', label: '飲食日誌' },
           { value: 'recipes', label: '我的食譜' },
@@ -31,11 +33,11 @@ export default function Diet() {
         ]}
       />
       {tab === 'log' && <LogTab foods={foods} fmap={fmap} recipes={recipes} />}
-      {tab === 'recipes' && <RecipeTab foods={foods} fmap={fmap} recipes={recipes} />}
+      {tab === 'recipes' && <RecipeTab key={editRecipeId ?? 'list'} foods={foods} fmap={fmap} recipes={recipes} initialOpenId={editRecipeId} />}
       {tab === 'foods' && <FoodTab foods={foods} recipes={recipes} />}
       {tab === 'plan' && (
         <>
-          <PlanTab recipes={recipes} />
+          <PlanCalendar recipes={recipes} fmap={fmap} onEdit={(id) => { setEditRecipeId(id); setTab('recipes') }} />
           <BreakfastOptions foods={foods} />
         </>
       )}
@@ -273,42 +275,6 @@ function LogTab({ foods, fmap, recipes }: Shared) {
       </section>}
       {feedback && <p className="feedback" role="status">{feedback}</p>}
     </>
-  )
-}
-
-// ── 每月固定排程 ──────────────────────────────────────────
-
-function PlanTab({ recipes }: { recipes: Recipe[] }) {
-  const plans = useLiveQuery(() => db.mealPlans.toArray(), []) ?? []
-  const byDay = new Map(plans.map((p) => [p.dayOfMonth, p.recipeId]))
-  const today = new Date().getDate()
-  return (
-    <section className="card">
-      <h2>每月早餐飲品計畫</h2><p className="note">這裡安排預定飲品，實際飲用後請在首頁記錄。</p>
-      <p className="muted">依日曆日期固定對應，沒喝不會順延；當月沒有的日期自動略過。</p>
-      <ul className="list">
-        {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-          <li key={d}>
-            <span className="num" style={{ width: 44 }}>
-              {d} 號{d === today && <span className="pill" style={{ marginLeft: 4 }}>今</span>}
-            </span>
-            <select
-              className="grow"
-              aria-label={`每月 ${d} 號的食譜`}
-              value={byDay.get(d) ?? 0}
-              onChange={(e) => {
-                const id = Number(e.target.value)
-                if (id) db.mealPlans.put({ dayOfMonth: d, recipeId: id })
-                else db.mealPlans.delete(d)
-              }}
-            >
-              <option value={0}>自由選擇日</option>
-              {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }
 

@@ -20,15 +20,15 @@ function RecipeRow({ recipe, fmap, onOpen }: { recipe: Recipe; fmap: Map<number,
         <span className="num">{r0(m.kcal)} kcal</span>
       </span>
       <span className="sub">蛋白質 {r1(m.protein)} g · 碳水 {r1(m.carbs)} g · 脂肪 {r1(m.fat)} g</span>
-      <span className="muted">{recipeDetail(recipe, fmap) || '尚未加入食材'}</span>
+      <span className="muted">{recipeDetail(recipe, fmap) || '尚未加入食材'}{recipe.notes && ' · 有做法'}</span>
     </button>
   )
 }
 
-export default function RecipeTab({ foods, fmap, recipes }: Shared) {
+export default function RecipeTab({ foods, fmap, recipes, initialOpenId }: Shared & { initialOpenId?: number | null }) {
   const plans = useLiveQuery(() => db.mealPlans.toArray(), []) ?? []
   const [search, setSearch] = useState('')
-  const [openId, setOpenId] = useState<number | null>(null)
+  const [openId, setOpenId] = useState<number | null>(initialOpenId ?? null)
 
   async function create() {
     setSearch('')
@@ -45,7 +45,7 @@ export default function RecipeTab({ foods, fmap, recipes }: Shared) {
   const opened = recipes.find((r) => r.id === openId)
 
   if (opened) {
-    return <RecipeEditor recipe={opened} foods={foods} fmap={fmap} onClose={() => setOpenId(null)} />
+    return <RecipeEditor recipe={opened} foods={foods} fmap={fmap} plannedIds={[...planned]} onClose={() => setOpenId(null)} />
   }
 
   return (
@@ -53,7 +53,7 @@ export default function RecipeTab({ foods, fmap, recipes }: Shared) {
       <button className="btn block" style={{ marginBottom: 12 }} onClick={create}>＋ 新增食譜</button>
       <input type="search" aria-label="搜尋食譜" placeholder="搜尋食譜名稱或食材" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 12 }} />
 
-      {!q && planned.size > 0 && <PlanCluster plans={plans} recipes={recipes} fmap={fmap} onEdit={setOpenId} />}
+      {!q && planned.size > 0 && <PlanCluster recipes={recipes.filter((r) => planned.has(r.id))} fmap={fmap} onOpen={setOpenId} />}
 
       {!q && planned.size > 0 && matches.length > 0 && <h3 style={{ margin: '4px 2px 8px' }}>其他食譜</h3>}
       {matches.map((r) => <RecipeRow key={r.id} recipe={r} fmap={fmap} onOpen={() => setOpenId(r.id)} />)}
@@ -65,80 +65,136 @@ export default function RecipeTab({ foods, fmap, recipes }: Shared) {
 
 /**
  * 已排進「每月計畫」的食譜收成一張卡片：這些配方彼此很像、數量又多，逐筆列出會淹沒其他食譜。
- * 展開後用月曆的方式選日期看配方。排程本身仍在「飲食計畫」分頁調整。
+ * 這裡只列食譜本身；哪一天對應哪一份，在「飲食計畫」分頁的月曆看和改。
  */
-function PlanCluster({ plans, recipes, fmap, onEdit }: {
-  plans: { dayOfMonth: number; recipeId: number }[]
-  recipes: Recipe[]
-  fmap: Map<number, Food>
-  onEdit: (id: number) => void
-}) {
-  const today = new Date().getDate()
+function PlanCluster({ recipes, fmap, onOpen }: { recipes: Recipe[]; fmap: Map<number, Food>; onOpen: (id: number) => void }) {
   const [open, setOpen] = useState(false)
-  const [day, setDay] = useState(today)
-  const byDay = new Map(plans.map((p) => [p.dayOfMonth, recipes.find((r) => r.id === p.recipeId)]))
-  const count = new Set(plans.map((p) => p.recipeId)).size
-  const todayRecipe = byDay.get(today)
-  const selected = byDay.get(day)
-
   return (
     <section className="card plan-cluster" style={open ? { borderColor: 'var(--accent)' } : undefined}>
       <button type="button" className="plan-cluster-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="grow">
-          <strong>每月早餐飲品計畫</strong>
-          <span className="sub">{count} 份配方，依每月日期輪替</span>
-          <span className="sub">
-            今天（{today} 號）：{todayRecipe ? `${todayRecipe.name} · ${r0(recipeMacros(todayRecipe, fmap).kcal)} kcal` : '自由選擇日'}
-          </span>
+          <strong>每月早餐飲品的配方</strong>
+          <span className="sub">{recipes.length} 份，點開看全部</span>
         </span>
         <span className="lib-chevron" aria-hidden="true">›</span>
       </button>
       {open && (
         <>
-          <div className="day-grid" role="group" aria-label="選擇日期">
-            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-              <button
-                key={d}
-                type="button"
-                className={`day-cell${d === today ? ' today' : ''}${byDay.get(d) ? '' : ' empty'}`}
-                aria-pressed={d === day}
-                aria-label={`每月 ${d} 號${d === today ? '（今天）' : ''}`}
-                onClick={() => setDay(d)}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-          {selected ? (
-            <div className="plan-day">
-              <div className="row between">
-                <strong>{day} 號 · {selected.name}</strong>
-                <button className="btn small" onClick={() => onEdit(selected.id)}>編輯配方</button>
-              </div>
-              <ul className="list">
-                {selected.items.map((it, i) => (
-                  <li key={i}>
-                    <span className="grow">{fmap.get(it.foodId)?.name ?? '（已刪除的食材）'}</span>
-                    <span className="num">{it.grams} {unitOf(fmap.get(it.foodId))}</span>
-                    <span className="num muted" style={{ width: 70, textAlign: 'right' }}>{r0(foodMacros(fmap.get(it.foodId), it.grams).kcal)} kcal</span>
-                  </li>
-                ))}
-              </ul>
-              <div style={{ marginTop: 8 }}><MacroStats m={recipeMacros(selected, fmap)} /></div>
-            </div>
-          ) : (
-            <p className="muted" style={{ marginTop: 10 }}>{day} 號沒有安排配方（自由選擇日）。</p>
-          )}
-          <p className="note">哪一天對應哪份配方，在「飲食計畫」分頁調整。實際喝了之後在首頁記錄。</p>
+          <ul className="list" style={{ marginTop: 10 }}>
+            {recipes.map((r) => {
+              const m = recipeMacros(r, fmap)
+              return (
+                <li key={r.id} style={{ display: 'block' }}>
+                  <button type="button" className="food-row" onClick={() => onOpen(r.id)}>
+                    <span className="row between">
+                      <strong>{r.name}</strong>
+                      <span className="num">{r0(m.kcal)} kcal</span>
+                    </span>
+                    <span className="sub">蛋白質 {r1(m.protein)} g · 碳水 {r1(m.carbs)} g · 脂肪 {r1(m.fat)} g</span>
+                    <span className="sub">{recipeDetail(r, fmap)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="note">哪一天喝哪一份，在「飲食計畫」分頁的月曆看和調整。</p>
         </>
       )}
     </section>
   )
 }
 
-function RecipeEditor(props: { recipe: Recipe; foods: Food[]; fmap: Map<number, Food>; onClose: () => void }) {
-  const { recipe, foods, fmap, onClose } = props
+/**
+ * 飲食計畫的月曆：每月幾號對應哪一份配方。點日期看當天的配方，要換才打開食譜選單。
+ */
+export function PlanCalendar({ recipes, fmap, onEdit }: { recipes: Recipe[]; fmap: Map<number, Food>; onEdit: (id: number) => void }) {
+  const plans = useLiveQuery(() => db.mealPlans.toArray(), []) ?? []
+  const today = new Date().getDate()
+  const [day, setDay] = useState(today)
+  const [changing, setChanging] = useState(false)
+  const byDay = new Map(plans.map((p) => [p.dayOfMonth, recipes.find((r) => r.id === p.recipeId)]))
+  const selected = byDay.get(day)
+
+  function assign(id: number) {
+    if (id) void db.mealPlans.put({ dayOfMonth: day, recipeId: id })
+    else void db.mealPlans.delete(day)
+    setChanging(false)
+  }
+
+  return (
+    <section className="card">
+      <h2>每月早餐飲品計畫</h2>
+      <p className="muted">依日曆日期固定對應，沒喝不會順延；當月沒有的日期自動略過。這裡是預定，實際喝了請在首頁記錄。</p>
+      <div className="day-grid" role="group" aria-label="選擇日期">
+        {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+          <button
+            key={d}
+            type="button"
+            className={`day-cell${d === today ? ' today' : ''}${byDay.get(d) ? '' : ' empty'}`}
+            aria-pressed={d === day}
+            aria-label={`每月 ${d} 號${d === today ? '（今天）' : ''}${byDay.get(d) ? '' : '，未安排'}`}
+            onClick={() => { setDay(d); setChanging(false) }}
+          >
+            {d}
+          </button>
+        ))}
+      </div>
+      <div className="plan-day">
+        <strong>{day} 號{day === today && '（今天）'} · {selected ? selected.name : '自由選擇日'}</strong>
+        {selected ? (
+          <>
+            <ul className="list">
+              {selected.items.map((it, i) => (
+                <li key={i}>
+                  <span className="grow">{fmap.get(it.foodId)?.name ?? '（已刪除的食材）'}</span>
+                  <span className="num">{it.grams} {unitOf(fmap.get(it.foodId))}</span>
+                  <span className="num muted" style={{ width: 70, textAlign: 'right' }}>{r0(foodMacros(fmap.get(it.foodId), it.grams).kcal)} kcal</span>
+                </li>
+              ))}
+            </ul>
+            <div style={{ marginTop: 8 }}><MacroStats m={recipeMacros(selected, fmap)} /></div>
+            {selected.notes && <p className="recipe-notes">{selected.notes}</p>}
+          </>
+        ) : (
+          <p className="muted" style={{ marginTop: 6 }}>這天沒有安排配方。</p>
+        )}
+        {changing ? (
+          <label className="field" style={{ marginTop: 10 }}>
+            {day} 號改成
+            <select autoFocus value={selected?.id ?? 0} onChange={(e) => assign(Number(e.target.value))}>
+              <option value={0}>自由選擇日（不安排）</option>
+              {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="btn grow" onClick={() => setChanging(true)}>{selected ? '更換配方' : '安排配方'}</button>
+            {selected && <button className="btn grow" onClick={() => onEdit(selected.id)}>編輯這份配方</button>}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function RecipeEditor(props: { recipe: Recipe; foods: Food[]; fmap: Map<number, Food>; plannedIds: number[]; onClose: () => void }) {
+  const { recipe, foods, fmap, plannedIds, onClose } = props
   const [picking, setPicking] = useState(false)
+  const [notes, setNotes] = useState(recipe.notes ?? '')
+  const [msg, setMsg] = useState('')
+  const saveNotes = () => db.recipes.update(recipe.id, { notes: notes.trim() || undefined })
+  // 每月計畫裡的配方做法通常都一樣，可以一次寫進全部
+  const siblings = plannedIds.includes(recipe.id) ? plannedIds.filter((id) => id !== recipe.id) : []
+
+  async function copyNotesToAll() {
+    const text = notes.trim()
+    if (!text || !confirm(`把這段做法寫進每月計畫的另外 ${siblings.length} 份配方？它們原本的做法會被覆蓋。`)) return
+    await db.transaction('rw', db.recipes, async () => {
+      await db.recipes.update(recipe.id, { notes: text })
+      for (const id of siblings) await db.recipes.update(id, { notes: text })
+    })
+    setMsg(`已寫進 ${siblings.length + 1} 份配方。`)
+  }
   const setItems = (items: Recipe['items']) => db.recipes.update(recipe.id, { items })
 
   async function remove() {
@@ -190,6 +246,21 @@ function RecipeEditor(props: { recipe: Recipe; foods: Food[]; fmap: Map<number, 
         </div>
       )}
       <MacroStats m={recipeMacros(recipe, fmap)} />
+
+      <label className="field" style={{ marginTop: 12 }}>
+        做法與備註（選填）
+        <textarea
+          rows={4}
+          value={notes}
+          placeholder={'例：全部打成粉，加 300 mL 溫水沖泡。\n白飯以煮熟後的重量計；油另外記，沒有列在食材裡。'}
+          onChange={(e) => { setNotes(e.target.value); setMsg('') }}
+          onBlur={saveNotes}
+        />
+      </label>
+      {siblings.length > 0 && notes.trim() && (
+        <button className="btn small" style={{ marginTop: 8 }} onClick={copyNotesToAll}>套用到每月計畫的全部 {siblings.length + 1} 份配方</button>
+      )}
+      {msg && <p className="note" role="status">{msg}</p>}
       <p className="note">食譜的修改會立即儲存。已經寫入的飲食紀錄保留當時的數值，不會跟著變。</p>
     </section>
   )

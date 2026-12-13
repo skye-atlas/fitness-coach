@@ -824,3 +824,4 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .wp-panel .picked-exercise { color: #f3f8ee; }
 .session-note-box { margin-top: 14px; }
 .session-note-box summary { min-height: 40px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.recipe-notes { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; white-space: pre-wrap; }

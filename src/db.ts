@@ -23,6 +23,8 @@ export interface Recipe {
   id: number
   name: string
   items: RecipeItem[]
+  /** 做法與備註（選填）：烹調方式，或「白飯以熟重計」這類會影響記錄的細節 */
+  notes?: string
 }
 
 /** 每月固定排程：每月幾號 → 哪份食譜（計畫，不等於實際攝取） */
