@@ -66,34 +66,15 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const done = useLiveQuery(() => db.dayMarks.get(date), [date])?.dietDone
   const isToday = date === ymd(new Date())
   const [meal, setMeal] = useState<MealType>('lunch')
-  const yesterday = addDays(date, -1)
-  const previousMeal = useLiveQuery(
-    () => db.mealLogs.where('date').equals(yesterday).filter(item => item.meal === meal).toArray(),
-    [yesterday, meal],
-  ) ?? []
-  const [copying, setCopying] = useState(false)
-  async function copyMeal() {
-    if (copying || !previousMeal.length) return
-    setCopying(true)
-    try {
-      await db.transaction('rw', db.mealLogs, () =>
-        db.mealLogs.bulkAdd(previousMeal.map(({ id, slot, ...item }) => ({ ...item, date }))),
-      )
-      setAdding(false)
-      setFeedback('已加入昨天這一餐的餐點。')
-    } catch {
-      setFeedback('複製失敗，請再試一次。')
-    } finally {
-      setCopying(false)
-    }
-  }
   const [mode, setMode] = useState<'manual' | 'recipe' | 'food' | 'ai'>('manual')
   const [recipeId, setRecipeId] = useState(0)
   const [foodId, setFoodId] = useState(0)
   const [grams, setGrams] = useState(100)
   const [portion, setPortion] = useState(1)
   const [name, setName] = useState('')
-  const [manual, setManual] = useState<Macros>({ kcal: 0, protein: 0, carbs: 0, fat: 0 })
+  // 手動輸入的數字用字串存：空白代表沒填，和 0 不一樣
+  const [manual, setManual] = useState({ kcal: '', protein: '', carbs: '', fat: '' })
+  const toNum = (t: string) => (t.trim() !== '' && Number.isFinite(Number(t)) && Number(t) >= 0 ? Number(t) : null)
 
   const recipe = recipes.find((r) => r.id === recipeId) ?? recipes[0]
   const food = fmap.get(foodId) ?? foods[0]
@@ -106,8 +87,11 @@ function LogTab({ foods, fmap, recipes }: Shared) {
     }
   } else if (mode === 'food' && food) {
     preview = { name: `${food.name} ${grams}${unitOf(food)}`, m: foodMacros(food, grams) }
-  } else if (mode === 'manual' && name.trim()) {
-    preview = { name: name.trim(), m: manual }
+  } else if (mode === 'manual' && name.trim() && toNum(manual.kcal) != null) {
+    preview = {
+      name: name.trim(),
+      m: { kcal: toNum(manual.kcal)!, protein: toNum(manual.protein) ?? 0, carbs: toNum(manual.carbs) ?? 0, fat: toNum(manual.fat) ?? 0 },
+    }
   }
 
   async function add() {
@@ -123,7 +107,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
     }
     if (mode === 'manual') {
       setName('')
-      setManual({ kcal: 0, protein: 0, carbs: 0, fat: 0 })
+      setManual({ kcal: '', protein: '', carbs: '', fat: '' })
     }
   }
 
@@ -194,14 +178,16 @@ function LogTab({ foods, fmap, recipes }: Shared) {
         {!logs.length && <p className="muted" style={{ marginTop: 10 }}>這天還沒有紀錄。</p>}
       </section>}
       {adding && <section className="card">
-        <button className="btn small" onClick={() => setAdding(false)}>返回日誌</button><h2>新增{MEAL_LABEL[meal]} · {date}</h2>
-        <label className="field" style={{ marginBottom: 10 }}>
-          餐別
-          <select value={meal} onChange={(e) => setMeal(e.target.value as MealType)}>
+        <div className="row between add-head">
+          <h2>新增{MEAL_LABEL[meal]}</h2>
+          <button className="btn small" onClick={() => setAdding(false)}>返回日誌</button>
+        </div>
+        <p className="add-sub">
+          <span className="muted">{formatDate(date)}</span>
+          <select className="inline-select" aria-label="更改餐別" value={meal} onChange={(e) => setMeal(e.target.value as MealType)}>
             {MEAL_ORDER.map((m) => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
           </select>
-        </label>
-        {previousMeal.length > 0 && <button className="btn block" disabled={copying} onClick={copyMeal}>複製昨天的{MEAL_LABEL[meal]}（{previousMeal.length} 項）</button>}
+        </p>
         <Seg
           value={mode}
           onChange={setMode}
@@ -218,16 +204,24 @@ function LogTab({ foods, fmap, recipes }: Shared) {
               名稱
               <input value={name} placeholder="例：糙米飯、雞胸肉、蔬菜" onChange={(e) => setName(e.target.value)} />
             </label>
-            <div className="grid4">
+            <div className="grid2">
               {(
-                [['kcal', '熱量 kcal'], ['protein', '蛋白質 g'], ['carbs', '碳水 g'], ['fat', '脂肪 g']] as const
+                [['kcal', '熱量 kcal（必填）'], ['protein', '蛋白質 g'], ['carbs', '碳水 g'], ['fat', '脂肪 g']] as const
               ).map(([k, label]) => (
                 <label className="field" key={k}>
                   {label}
-                  <NumInput value={manual[k]} onChange={(n) => setManual({ ...manual, [k]: n })} />
+                  <input
+                    type="number" inputMode="decimal" min="0" step="any"
+                    placeholder={k === 'kcal' ? '例：450' : '不知道可留空'}
+                    value={manual[k]}
+                    onChange={(e) => setManual({ ...manual, [k]: e.target.value })}
+                  />
                 </label>
               ))}
             </div>
+            {name.trim() !== '' && toNum(manual.kcal) == null && (
+              <p className="note">請填熱量才能加入。真的是 0 kcal（例如黑咖啡、無糖茶）就填 0；不確定的話，可以改用「AI 匯入」估算。</p>
+            )}
           </>
         )}
         {mode === 'recipe' && (

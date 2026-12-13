@@ -7,7 +7,7 @@ import Recommend from './Recommend'
 import MuscleMap from '../MuscleMap'
 import { db, type Exercise, type WorkoutSession } from '../db'
 import ExercisePicker from '../ExercisePicker'
-import { addDays, formatDate, weekStart, ymd } from '../nutrition'
+import { addDays, formatDate, ymd } from '../nutrition'
 import { planFromSession, templatePlan, TEMPLATES } from '../workout'
 import WorkoutPlayer from '../WorkoutPlayer'
 
@@ -24,8 +24,8 @@ export default function Training() {
   const [playId, setPlayId] = useState<number | null>(null)
   const [mode, setMode] = useState<'strength' | 'cardio' | 'library'>('strength')
 
-  // 本週各肌群組數（以動作的主要肌群計）
-  const monday = weekStart(today)
+  // 最近 7 天各肌群組數（以動作的主要肌群計）
+  const monday = addDays(today, -6)
   const weekly = new Map<string, number>()
   for (const s of sessions) {
     if (s.date < monday || s.date > addDays(monday, 6)) continue
@@ -115,7 +115,7 @@ export default function Training() {
         )}
       </section>
 
-      <details className="card"><summary>本週肌群分布 · {totalSets} 組</summary><MuscleMap weekly={weekly} /></details>
+      <details className="card"><summary>近 7 天肌群分布 · {totalSets} 組</summary><MuscleMap weekly={weekly} /></details>
       <h2>近期訓練</h2>
       {!sessions.length && <p className="muted">完成第一組後，就能在這裡回顧訓練。</p>}
       {playing && <WorkoutPlayer session={playing} sessions={sessions} exercises={exercises} onClose={() => setPlayId(null)} />}
@@ -153,8 +153,15 @@ function SessionEditor(props: {
   // 預設接著上一組的動作；還沒有任何一組時先選動作
   const [exerciseId, setExerciseId] = useState(() => session.sets[session.sets.length - 1]?.exerciseId ?? 0)
   const [picking, setPicking] = useState(false)
-  const [weight, setWeight] = useState(0)
-  const [reps, setReps] = useState(10)
+  /** 這個動作最近一次記的那一組（含這次訓練裡已經加的），用來預填重量與次數，免得忘了改而記成 0 kg */
+  const lastSetOf = (id: number) => {
+    const here = [...session.sets].reverse().find((x) => x.exerciseId === id)
+    if (here) return here
+    const prevSession = sessions.find((s) => s.id !== session.id && s.date <= session.date && s.sets.some((x) => x.exerciseId === id))
+    return prevSession ? [...prevSession.sets].reverse().find((x) => x.exerciseId === id) : undefined
+  }
+  const [weight, setWeight] = useState(() => lastSetOf(session.sets[session.sets.length - 1]?.exerciseId ?? 0)?.weight ?? 0)
+  const [reps, setReps] = useState(() => lastSetOf(session.sets[session.sets.length - 1]?.exerciseId ?? 0)?.reps ?? 10)
   const [count, setCount] = useState(3)
   const [rir, setRir] = useState('')
   const [setFeedback, setSetFeedback] = useState('')
@@ -219,7 +226,14 @@ function SessionEditor(props: {
           exercises={exercises}
           sessions={sessions}
           usedIds={[...new Set(session.sets.map((x) => x.exerciseId))]}
-          onPick={(id) => { setExerciseId(id); setPicking(false); setSetFeedback('') }}
+          onPick={(id) => {
+            setExerciseId(id)
+            setPicking(false)
+            setSetFeedback('')
+            const last = lastSetOf(id)
+            setWeight(last?.weight ?? 0)
+            setReps(last?.reps ?? 10)
+          }}
           onCancel={exercise ? () => setPicking(false) : undefined}
         />
       ) : (
@@ -255,6 +269,7 @@ function SessionEditor(props: {
           <input type="number" inputMode="numeric" min={0} max={10} value={rir} onChange={(e) => setRir(e.target.value)} />
         </label>
       </div>
+      {weight === 0 && <p className="note">重量是 0 kg。徒手動作可以直接加入，其他動作請先填重量。</p>}
       <button className="btn primary block" style={{ marginTop: 12 }} onClick={addSets}>
         加入 {Math.max(1, Math.min(10, Math.round(count)))} 組
       </button>

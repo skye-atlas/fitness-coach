@@ -7,7 +7,7 @@ import {
   recentLowerBodySets, sessionLoad, settingText, speed,
 } from '../cardio'
 import { useSettings } from '../hooks'
-import { addDays, formatDate, r1, weekStart, ymd } from '../nutrition'
+import { addDays, formatDate, r1, ymd } from '../nutrition'
 
 const RPE_TEXT = ['', '非常輕鬆', '很輕鬆', '輕鬆', '可以聊天', '稍微喘', '有點吃力', '吃力', '很吃力', '非常吃力', '全力']
 const LAST_ACTIVITY_KEY = 'cardio-last-activity'
@@ -64,8 +64,8 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   // 同一項目最近一次的紀錄，供「沿用上次」
   const lastOfActivity = logs.find((l) => l.activity === activity)
 
-  // 本週統計
-  const monday = weekStart(today)
+  // 最近 7 天（含今天）的統計，和首頁、每週回顧用同一個範圍
+  const monday = addDays(today, -6)
   const weekAll = logs.filter((l) => l.date >= monday && l.date <= addDays(monday, 6))
   // 伸展／活動度不計入有氧次數、時間與負荷
   const week = weekAll.filter((l) => isCardio(l.activity))
@@ -114,7 +114,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   return (
     <>
       <section className="card">
-        <h2>本週有氧</h2>
+        <h2>近 7 天有氧</h2>
         <div className="grid3">
           <Stat label="次數" value={String(week.length)} unit="次" />
           <Stat label="總時間" value={String(Math.round(weekMinutes))} unit="分" />

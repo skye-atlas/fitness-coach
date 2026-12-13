@@ -1,11 +1,11 @@
 import { activityOf, LEG_CARDIO_THRESHOLD, legCardioLoad } from './cardio'
 import { NON_STRENGTH } from './data/exerciseLib'
 import type { CardioLog, Exercise, PlanItem, WorkoutSession } from './db'
-import { addDays, weekStart } from './nutrition'
+import { addDays } from './nutrition'
 
 /**
  * 規則式課表推薦。原則：
- * 1. 先決定今天的方向（全身／上半身／下半身），依據是近兩天與本週的肌群組數。
+ * 1. 先決定今天的方向（全身／上半身／下半身），依據是近兩天與近 7 天的肌群組數。
  * 2. 課表由「動作模式」組成，每個模式從「我的動作」裡挑，不推薦你沒加入過、或設成「不自動排入課表」的動作；伸展與有氧類動作也不排。
  * 3. 同一模式優先選最近做過的動作，讓核心動作保持穩定、方便比較進步。
  * 4. 不指定重量；重量由上次紀錄與雙重漸進法提示。
@@ -127,7 +127,8 @@ export function recommend(
   condition: Condition = 'normal',
 ): Recommendation {
   const muscle = new Map(exercises.map((e) => [e.id, e.muscle]))
-  const monday = weekStart(today)
+  // 訓練量看含今天在內的最近 7 天；用週一歸零的話，週一會忘記週末才練過什麼
+  const monday = addDays(today, -6)
   const week = muscleSets(sessions, muscle, monday, addDays(monday, 6))
   const recent = muscleSets(sessions, muscle, addDays(today, -1), today)
   const lowerWeek = total(week, LOWER), upperWeek = total(week, UPPER)
@@ -170,16 +171,16 @@ export function recommend(
     reason = `這兩天已做了 ${upperRecent} 組上半身，今天安排下半身。`
   } else if (lowerWeek - upperWeek >= 6) {
     focus = 'upper'
-    reason = `本週下肢 ${lowerWeek} 組、上半身 ${upperWeek} 組，今天補上半身。`
+    reason = `近 7 天下肢 ${lowerWeek} 組、上半身 ${upperWeek} 組，今天補上半身。`
   } else if (upperWeek - lowerWeek >= 6) {
     focus = 'lower'
-    reason = `本週上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，今天補下半身。`
+    reason = `近 7 天上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，今天補下半身。`
   } else {
     focus = 'full'
     reason =
       lowerWeek + upperWeek === 0
-        ? '本週還沒有重訓紀錄，安排全身訓練。'
-        : `本週上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，分布接近，安排全身訓練。`
+        ? '近 7 天還沒有重訓紀錄，安排全身訓練。'
+        : `近 7 天上半身 ${upperWeek} 組、下肢 ${lowerWeek} 組，分布接近，安排全身訓練。`
   }
 
   if (light) {
@@ -228,14 +229,14 @@ export function recommend(
       const second: Pattern = first === 'hpull' ? 'vpull' : 'hpull'
       label = '拉（背部）'
       candidates = [...ofPattern(first), ...ofPattern(second)]
-      why = `本週划船 ${h} 組、下拉 ${v} 組，先排${first === 'hpull' ? '划船' : '下拉'}。`
+      why = `近 7 天划船 ${h} 組、下拉 ${v} 組，先排${first === 'hpull' ? '划船' : '下拉'}。`
     } else if (spec.kind === 'accessory') {
       const order = [...spec.muscles].sort((a, b) => (week.get(a) ?? 0) - (week.get(b) ?? 0))
       const pool = ofPattern('accessory')
       candidates = order.flatMap((m) => pool.filter((e) => e.muscle === m))
       label = `輔助動作（${spec.muscles.join('、')}）`
       const target = candidates.find((e) => !used.has(e.id))?.muscle ?? order[0]
-      why = `本週${target}只有 ${week.get(target) ?? 0} 組，用輔助動作補一點。`
+      why = `近 7 天${target}只有 ${week.get(target) ?? 0} 組，用輔助動作補一點。`
       sets = 2
       reps = '12–15'
     } else {

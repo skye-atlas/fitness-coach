@@ -6,7 +6,7 @@ import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, unitOf, weekStart, ymd, ZERO,
+  addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, unitOf, ymd, ZERO,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -34,7 +34,8 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     const plan = await db.mealPlans.get(dayOfMonth)
     return plan ? ((await db.recipes.get(plan.recipeId)) ?? null) : null
   }, [dayOfMonth])
-  const monday = weekStart(today)
+  // 「這一週」一律指含今天在內的最近 7 天，和每週回顧一致；用週一歸零的話，週一早上會顯示本週什麼都沒做
+  const monday = addDays(today, -6)
   const weekSessions =
     useLiveQuery(() => db.sessions.where('date').between(monday, addDays(monday, 6), true, true).toArray(), [monday]) ?? []
   const bodyLogs = useLiveQuery(() => db.bodyLogs.toArray(), []) ?? []
@@ -134,7 +135,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           : v === 'slow-tdee' || v === 'drifting'
             ? { message: '體重走勢和預期不太一樣，先別急著少吃。', tip: '可能是每日消耗估得不準，回顧裡有說明下一步。', action: '看每週回顧', tab: 'review' }
             : !trainedToday && strengthLeft > 0
-              ? { message: `這週肌力還差 ${strengthLeft} 次，今天想練嗎？`, tip: '時間不多或比較累，推薦課表可以選減量。', action: '排今天的課表', tab: 'training' }
+              ? { message: `近 7 天肌力還差 ${strengthLeft} 次，今天想練嗎？`, tip: '時間不多或比較累，推薦課表可以選減量。', action: '排今天的課表', tab: 'training' }
               : v === 'need-weight'
                 ? { message: '這幾天量一次體重，我才看得出趨勢。', tip: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', tab: 'body' }
                 : v === 'need-diet'
@@ -270,15 +271,16 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
       <WeeklyReview onNavigate={onNavigate} />
 
       <section className="card home-sticker-card home-sticker-weekly">
-        <h2>本週運動進度</h2>
+        <h2>近 7 天運動進度</h2>
         <div className="week">
-          {['一', '二', '三', '四', '五', '六', '日'].map((d, i) => {
+          {Array.from({ length: 7 }, (_, i) => i).map((i) => {
             const date = addDays(monday, i)
+            const d = '日一二三四五六'[parseYmd(date).getDay()]
             const done = trainedDays.has(date)
             const cardio = cardioDays.has(date)
             const label = done && cardio ? '重訓與有氧' : done ? '重訓' : cardio ? '有氧' : '未運動'
             return (
-              <div key={d}>
+              <div key={date}>
                 <div className="day">{d}</div>
                 <div
                   className={`dot ${done ? 'done' : cardio ? 'cardio' : ''} ${date === today ? 'today' : ''}`}

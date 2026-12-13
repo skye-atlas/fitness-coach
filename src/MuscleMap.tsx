@@ -75,7 +75,7 @@ export default function MuscleMap({ weekly }: { weekly: Map<string, number> }) {
                 key={slug}
                 role="button"
                 tabIndex={0}
-                aria-label={`${muscle}，本週 ${count} 組`}
+                aria-label={`${muscle}，近 7 天 ${count} 組`}
                 aria-pressed={selected === muscle}
                 className={`muscle-region ${selected === muscle ? 'selected' : ''}`}
                 onClick={() => setSelected(muscle)}
@@ -101,10 +101,10 @@ export default function MuscleMap({ weekly }: { weekly: Map<string, number> }) {
     <div className="muscle-map">
       <div className="muscle-figures">{figure('正面', 'front')}{figure('背面', 'back')}</div>
       <p className="muscle-selection" role="status">
-        {selected ? `${selected}：本週 ${weekly.get(selected) ?? 0} 組` : '點選肌群，查看本週記錄組數。'}
+        {selected ? `${selected}：近 7 天 ${weekly.get(selected) ?? 0} 組` : '點選肌群，查看近 7 天記錄組數。'}
       </p>
       <div className="muscle-key"><span>0 組</span><i /><i /><i /><span>8 組以上</span></div>
-      <p className="note">顏色只代表本週記錄組數，不代表疲勞或恢復程度。</p>
+      <p className="note">顏色只代表近 7 天記錄組數，不代表疲勞或恢復程度。</p>
       <div className="muscle-counts">
         {MUSCLES.map((m) => (
           <button key={m} type="button" className={selected === m ? 'selected' : ''} onClick={() => setSelected(m)}>

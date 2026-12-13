@@ -53,7 +53,7 @@ export default function Recommend(props: {
     return (
       <section className="card">
         <h2>今日課表推薦</h2>
-        <p className="muted">依本週訓練量，從你的動作清單排一份訓練。</p>
+        <p className="muted">依近 7 天的訓練量，從你的動作清單排一份訓練。</p>
         <button className="btn block" onClick={() => setOpen(true)}>幫我排今天的課表</button>
       </section>
     )
