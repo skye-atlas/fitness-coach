@@ -775,7 +775,10 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 /* ── 每週回顧 ── */
 .review-verdict { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 10px; padding: 10px 12px; border: 1.5px solid #243329; border-radius: 14px; background: var(--sun); color: #243329; font-size: 14px; line-height: 1.5; }
 .review-verdict strong { font-size: 15px; }
-.review-on-track, .review-stable, .review-reached { background: var(--lime); }
+.review-on-track, .review-stable, .review-reached, .review-recomp { background: var(--lime); }
+/* 近期訓練：同一天多筆紀錄展開後的群組 */
+.day-group { border-left: 3px solid var(--line); padding-left: 10px; margin: 12px 0; }
+.day-group-head { margin-bottom: 8px; }
 .review-no-data, .review-need-diet, .review-need-weight { background: var(--accent-soft); color: var(--text); border-color: var(--line); }
 .review-too-fast { background: var(--peach); }
 .review-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }

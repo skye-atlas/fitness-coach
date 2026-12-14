@@ -135,11 +135,13 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           : v === 'slow-tdee' || v === 'drifting'
             ? { message: '體重走勢和預期不太一樣，先別急著少吃。', tip: '可能是每日消耗估得不準，回顧裡有說明下一步。', action: '看每週回顧', tab: 'review' }
             : !trainedToday && strengthLeft > 0
-              ? { message: `近 7 天肌力還差 ${strengthLeft} 次，今天想練嗎？`, tip: '時間不多或比較累，推薦課表可以選減量。', action: '排今天的課表', tab: 'training' }
+              ? { message: `近 7 天肌力還差 ${strengthLeft} 天，今天想練嗎？`, tip: '時間不多或比較累，推薦課表可以選減量。', action: '排今天的課表', tab: 'training' }
               : v === 'need-weight'
                 ? { message: '這幾天量一次體重，我才看得出趨勢。', tip: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', tab: 'body' }
                 : v === 'need-diet'
                   ? { message: '這週把飲食記完整，下週就能一起看進度。', tip: '記完的日子按一下「已記完」，推算會更準。', action: '前往飲食日誌', tab: 'diet' }
+                  : v === 'recomp'
+                    ? { message: '體重持平，但腰圍在縮小，方向是對的。', tip: '有在重訓時，體重不一定跟著掉。先維持現狀。', action: '看每週回顧', tab: 'review' }
                   : v === 'on-track' || v === 'stable'
                     ? { message: '這週照計畫進行，維持現在的方式就好。', tip: '不需要調整也是一種好結果。', action: '看每週回顧', tab: 'review' }
                     : { message: '今天的紀錄都在這裡，做得很踏實。', tip: '休息也是訓練的一部分，明天再接著來。', action: '查看飲食', tab: 'diet' }
@@ -295,7 +297,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           })}
         </div>
         <div className="muted">
-          重訓 {trainedDays.size} / {settings.weeklyWorkoutGoal} 次 · 有氧 {weekCardio.length} 次，共 {Math.round(weekCardio.reduce((s, l) => s + l.minutes, 0))} 分鐘
+          重訓 {trainedDays.size} / {settings.weeklyWorkoutGoal} 天 ·有氧 {weekCardio.length} 次，共 {Math.round(weekCardio.reduce((s, l) => s + l.minutes, 0))} 分鐘
         </div>
       </section>
 

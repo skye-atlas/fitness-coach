@@ -28,6 +28,7 @@ export const CARDIO_ACTIVITIES: CardioActivity[] = [
   { key: 'stair', label: '登階機', fields: ['level'], met: 7 },
   { key: 'rower', label: '划船機', fields: ['distance'], met: 6, paceUnit: '500m', meters: true },
   { key: 'swim', label: '游泳', fields: ['distance'], met: 6, paceUnit: '100m', meters: true },
+  { key: 'tennis', label: '網球', fields: [], met: 7 },
   { key: 'jumprope', label: '跳繩', fields: [], met: 10 },
   { key: 'hiit', label: 'HIIT 間歇', fields: [], met: 8 },
   { key: 'mobility', label: '伸展／活動度', fields: [], met: 2.5, recovery: true },
@@ -142,7 +143,7 @@ const STEEP_INCLINE_PCT = 8
 
 /**
  * 這筆有氧對腿部的負擔係數。
- * 跑步、登階、跳繩最高；單車、橢圓機、划船機與陡坡走路中等；平地或緩坡走路、游泳、伸展不計。
+ * 跑步、登階、跳繩最高；單車、橢圓機、划船機、網球與陡坡走路中等；平地或緩坡走路、游泳、伸展不計。
  */
 export function legFactor(e: Entry): number {
   const gait = gaitOf(e)

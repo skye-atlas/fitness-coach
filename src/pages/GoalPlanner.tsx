@@ -182,7 +182,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         <div className="grid2" style={{ marginTop: 8 }}>
           <Stat label={`每日消耗（${TDEE_SOURCE[settings.tdeeSource ?? 'manual']}）`} value={r0(settings.tdee)} unit="kcal" />
           <Stat label="理論達成時間" value={curWeeks != null ? `約 ${curWeeks}` : '—'} unit={curWeeks != null ? '週' : undefined} />
-          <Stat label="每週肌力訓練" value={String(settings.weeklyWorkoutGoal)} unit="次" />
+          <Stat label="每週肌力訓練" value={String(settings.weeklyWorkoutGoal)} unit="天" />
           <Stat label="每週有氧" value={settings.weeklyCardioMinutes != null ? String(settings.weeklyCardioMinutes) : '—'} unit={settings.weeklyCardioMinutes != null ? '分鐘' : undefined} />
         </div>
 
@@ -237,7 +237,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
               <label className="field">
                 每週肌力訓練
                 <select value={strength} onChange={(e) => setStrength(Number(e.target.value))}>
-                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 次</option>)}
+                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 天</option>)}
                 </select>
               </label>
               <label className="field">

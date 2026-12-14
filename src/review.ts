@@ -33,6 +33,9 @@ const STABLE = 0.0035
 const NEAR_KCAL = 100
 /** 主要動作的估計最大肌力掉多少算下滑 */
 const STRENGTH_DROP = 0.05
+/** 腰圍：趨勢期間內至少兩筆、相隔這麼多天，縮小達這個公分數才算「在下降」（量測誤差約 0.5 cm） */
+const WAIST_SPAN = 10
+const WAIST_DROP = 0.5
 
 export type Verdict =
   | 'no-data' // 幾乎沒有紀錄
@@ -41,6 +44,7 @@ export type Verdict =
   | 'reached' // 已達目標體重
   | 'too-fast' // 減得太快
   | 'on-track' // 符合預期
+  | 'recomp' // 體重沒照預期降，但腰圍在縮小、肌力沒退步
   | 'slow-intake' // 落後，攝取高於目標
   | 'slow-tdee' // 落後，但攝取接近目標
   | 'stable' // 維持階段：穩定
@@ -53,6 +57,8 @@ export interface Review {
   training: { strengthDays: number; strengthGoal: number; cardioMinutes: number; cardioGoal: number | null }
   weight: { perWeek: number | null; expectedPerWeek: number | null; avg7: number | null; weighs: number }
   strength: { compared: number; dropped: { name: string; pct: number }[] }
+  /** 趨勢期間內腰圍的變化（最後一筆 − 第一筆）；紀錄不足時為 null */
+  waist: { change: number; from: number; to: number } | null
   verdict: Verdict
   /** 一句結論 */
   headline: string
@@ -145,6 +151,13 @@ export function weeklyReview(input: {
   const deficit = settings.tdee - settings.kcalGoal
   const expectedPerWeek = !maintain && deficit > 0 ? -(deficit * 7) / KCAL_PER_KG : maintain ? 0 : null
 
+  // ── 腰圍：和體重看同一段期間，比較第一筆和最後一筆 ──
+  const waists = input.bodyLogs.filter((l) => l.waist != null && l.date >= trendFrom && l.date <= today).sort((a, b) => a.date.localeCompare(b.date))
+  const waist =
+    waists.length >= 2 && daysBetween(waists[0].date, waists[waists.length - 1].date) >= WAIST_SPAN
+      ? { change: waists[waists.length - 1].waist! - waists[0].waist!, from: waists[0].waist!, to: waists[waists.length - 1].waist! }
+      : null
+
   // ── 肌力表現：最近 14 天和之前 28 天都做過的動作，比較最佳表現 ──
   const recent = bestByExercise(sessions, addDays(today, -13), today)
   const earlier = bestByExercise(sessions, addDays(today, -41), addDays(today, -14))
@@ -223,6 +236,11 @@ export function weeklyReview(input: {
     verdict = 'on-track'
     headline = `體重每週 ${perWeek.toFixed(2)} kg，計畫預期約 ${expectedPerWeek.toFixed(2)} kg，方向和速度都符合。`
     detail = '照目前的計畫繼續，不需要調整。'
+  } else if (waist && waist.change <= -WAIST_DROP && !dropped.length && perWeek <= weight * STABLE) {
+    // 體重沒照預期降，但腰圍在縮小、肌力沒退步、體重也沒有明顯上升：有在重訓時常見，不該當成落後
+    verdict = 'recomp'
+    headline = `體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg，比預期的 ${expectedPerWeek.toFixed(2)} kg 慢，但腰圍從 ${waist.from.toFixed(1)} 降到 ${waist.to.toFixed(1)} cm。`
+    detail = `${compared ? '肌力表現也沒有退步，' : ''}比較像是脂肪在減少、同時保住肌肉，體重才沒有跟著掉。先照目前的計畫繼續，不需要減熱量。${diff != null && diff > NEAR_KCAL ? `這週平均攝取比目標多 ${Math.round(diff)} kcal，拉回目標會更穩。` : ''}`
   } else if (diff != null && diff > NEAR_KCAL) {
     verdict = 'slow-intake'
     headline = `進度比預期慢：體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg，預期約 ${expectedPerWeek.toFixed(2)} kg。`
@@ -242,6 +260,7 @@ export function weeklyReview(input: {
     training: { strengthDays, strengthGoal: settings.weeklyWorkoutGoal, cardioMinutes, cardioGoal: settings.weeklyCardioMinutes ?? null },
     weight: { perWeek, expectedPerWeek, avg7, weighs: ws.length },
     strength: { compared, dropped },
+    waist,
     verdict, headline, detail, goTo, maintain,
   }
 }

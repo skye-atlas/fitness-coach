@@ -69,6 +69,7 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
     setMsg(`已轉為維持階段：每日 ${next.kcal} kcal。`)
   }
 
+  const waistText = r.waist ? ` · 腰圍 ${signed(r.waist.change, 1)} cm` : ''
   const facts: [label: string, value: string, sub: string][] = [
     [
       '飲食',
@@ -79,15 +80,15 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
     ],
     [
       '訓練',
-      `肌力 ${r.training.strengthDays} / ${r.training.strengthGoal} 次`,
+      `肌力 ${r.training.strengthDays} / ${r.training.strengthGoal} 天`,
       `有氧 ${r0(r.training.cardioMinutes)}${r.training.cardioGoal ? ` / ${r.training.cardioGoal}` : ''} 分鐘`,
     ],
     [
       '體重',
       r.weight.perWeek != null ? `每週 ${signed(r.weight.perWeek)} kg` : '紀錄不足',
       r.weight.perWeek != null
-        ? `${r.weight.expectedPerWeek != null ? `預期 ${signed(r.weight.expectedPerWeek)} kg · ` : ''}7 日平均 ${r.weight.avg7?.toFixed(1) ?? '—'} kg`
-        : `近 21 天 ${r.weight.weighs} 筆`,
+        ? `${r.weight.expectedPerWeek != null ? `預期 ${signed(r.weight.expectedPerWeek)} kg · ` : ''}7 日平均 ${r.weight.avg7?.toFixed(1) ?? '—'} kg${waistText}`
+        : `近 21 天 ${r.weight.weighs} 筆${waistText}`,
     ],
     [
       '肌力表現',
@@ -152,7 +153,7 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
       {r.goTo && r.verdict !== 'reached' && (
         <button className="btn block" style={{ marginTop: 10 }} onClick={() => onNavigate(r.goTo!)}>{GO_LABEL[r.goTo]}</button>
       )}
-      <p className="note">回顧只提供建議，不會自己更改計畫。飲食看到昨天為止的 7 天，體重看最近 21 天的趨勢。</p>
+      <p className="note">回顧只提供建議，不會自己更改計畫。飲食看到昨天為止的 7 天，體重和腰圍看最近 21 天的趨勢。</p>
     </section>
   )
 }

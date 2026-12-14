@@ -22,7 +22,7 @@ const GROUPS: [title: string, fields: { key: NumericKey; label: string; step?: n
     { key: 'tdee', label: '每日消耗（TDEE）kcal', step: 10 },
     { key: 'targetBodyFat', label: '目標體脂率 %', step: 0.5 },
   ]],
-  ['每週肌力訓練', [{ key: 'weeklyWorkoutGoal', label: '每週重訓目標 次' }]],
+  ['每週肌力訓練', [{ key: 'weeklyWorkoutGoal', label: '每週重訓目標 天' }]],
 ]
 const KEYS = GROUPS.flatMap(([, fields]) => fields.map((x) => x.key))
 const NUTRITION: NumericKey[] = ['kcalGoal', 'proteinGoal', 'carbGoal', 'fatGoal', 'tdee']

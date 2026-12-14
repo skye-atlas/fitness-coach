@@ -158,7 +158,7 @@ export function exerciseNotes(activity: Activity | undefined, strength: number, 
   if (activity) {
     const sessions = strength + cardioMinutes / 45
     const [min, max] = ACTIVITY_SESSIONS[activity]
-    const text = `每週肌力 ${strength} 次、有氧 ${cardioMinutes} 分鐘`
+    const text = `每週肌力 ${strength} 天、有氧 ${cardioMinutes} 分鐘`
     if (sessions > max + 1) {
       out.push(`你安排的運動（${text}）比活動量「${ACTIVITY[activity].label}」描述的多，每日消耗可能被低估。如果這是你已經維持一陣子的運動量，活動量可以選高一級；如果是接下來才要開始，先不用調，照計畫執行兩到四週後，用體態頁「依紀錄推算」的數值校正會比較準。`)
     } else if (sessions < min - 1) {
@@ -166,7 +166,7 @@ export function exerciseNotes(activity: Activity | undefined, strength: number, 
     }
   }
   if (losing && strength <= 1) {
-    out.push('每週只安排 1 次肌力訓練：體重一樣會降，但減掉的重量裡肌肉的比例可能比較高。時間允許的話，建議至少 2 次。')
+    out.push('每週只安排 1 天肌力訓練：體重一樣會降，但減掉的重量裡肌肉的比例可能比較高。時間允許的話，建議至少 2 天。')
   }
   return out
 }

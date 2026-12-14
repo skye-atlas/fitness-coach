@@ -39,6 +39,29 @@ export default function Training() {
   const lastWithSets = sessions.find((s) => s.sets.length > 0)
   const playing = sessions.find((s) => s.id === playId)
 
+  // 近期訓練按日期合併：同一天的多筆紀錄收在同一張日期卡底下（資料仍是各自一筆）
+  const [openDate, setOpenDate] = useState<string | null>(null)
+  const days: [string, WorkoutSession[]][] = []
+  for (const s of sessions) {
+    const last = days[days.length - 1]
+    if (last && last[0] === s.date) last[1].push(s)
+    else days.push([s.date, [s]])
+  }
+  const namesOf = (sets: WorkoutSession['sets']) => [...new Set(sets.map((x) => emap.get(x.exerciseId)?.name ?? '？'))].join('、')
+  const sessionCard = (s: WorkoutSession, label: string) =>
+    s.id === openId ? (
+      <SessionEditor key={s.id} session={s} sessions={sessions} exercises={exercises} emap={emap} onClose={() => setOpenId(null)} onPlay={() => setPlayId(s.id)} />
+    ) : (
+      <button key={s.id} className="card row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpenId(s.id)}>
+        <div className="grow">
+          <strong>{label}{s.title && ` · ${s.title}`}</strong>
+          <div className="muted">{namesOf(s.sets) || '尚未加入動作'}</div>
+          {s.note && <div className="muted session-note">備註：{s.note}</div>}
+        </div>
+        <span className="pill">{s.sets.length} 組</span>
+      </button>
+    )
+
   /** 開始訓練：固定記在今天，直接進訓練模式（空白課表會先請你加入第一個動作） */
   async function start() {
     const template = TEMPLATES.find((t) => t.key === newPlan)
@@ -120,22 +143,33 @@ export default function Training() {
       {!sessions.length && <p className="muted">完成第一組後，就能在這裡回顧訓練。</p>}
       {playing && <WorkoutPlayer session={playing} sessions={sessions} exercises={exercises} onClose={() => setPlayId(null)} />}
 
-      {sessions.map((s) =>
-        s.id === openId ? (
-          <SessionEditor key={s.id} session={s} sessions={sessions} exercises={exercises} emap={emap} onClose={() => setOpenId(null)} onPlay={() => setPlayId(s.id)} />
-        ) : (
-          <button key={s.id} className="card row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpenId(s.id)}>
-            <div className="grow">
-              <strong>{formatDate(s.date)}{s.title && ` · ${s.title}`}</strong>
-              <div className="muted">
-                {[...new Set(s.sets.map((x) => emap.get(x.exerciseId)?.name ?? '？'))].join('、') || '尚未加入動作'}
+      {days.map(([date, list]) => {
+        // 一天只有一筆（絕大多數情況）：直接是一張卡，點一下就編輯
+        if (list.length === 1) return sessionCard(list[0], formatDate(date))
+        // 同一天有多筆：合成一張日期卡，展開後再個別編輯
+        const expanded = openDate === date || list.some((s) => s.id === openId)
+        const totalSetsOfDay = list.reduce((sum, s) => sum + s.sets.length, 0)
+        if (!expanded) {
+          return (
+            <button key={date} className="card row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpenDate(date)}>
+              <div className="grow">
+                <strong>{formatDate(date)} · {list.length} 筆紀錄</strong>
+                <div className="muted">{namesOf(list.flatMap((s) => s.sets)) || '尚未加入動作'}</div>
               </div>
-              {s.note && <div className="muted session-note">備註：{s.note}</div>}
+              <span className="pill">{totalSetsOfDay} 組</span>
+            </button>
+          )
+        }
+        return (
+          <div key={date} className="day-group">
+            <div className="row between day-group-head">
+              <strong>{formatDate(date)} · {list.length} 筆紀錄 · {totalSetsOfDay} 組</strong>
+              <button className="btn small" onClick={() => { setOpenDate(null); setOpenId(null) }}>收合</button>
             </div>
-            <span className="pill">{s.sets.length} 組</span>
-          </button>
-        ),
-      )}
+            {list.map((s, i) => sessionCard(s, `第 ${list.length - i} 筆`))}
+          </div>
+        )
+      })}
       </>}
     </>
   )
