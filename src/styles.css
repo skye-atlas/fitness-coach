@@ -836,3 +836,10 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .past-items { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 10px; border-radius: 12px; background: var(--accent-soft); }
 .past-items .sub { font-size: 12px; color: var(--muted); }
 .past-item { display: flex; flex-direction: column; gap: 1px; width: 100%; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); text-align: left; color: var(--text); }
+
+/* ── 食譜匯入 ── */
+.import-rows li { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 0; }
+.import-rows li.off { opacity: 0.45; }
+.import-rows .sub { font-size: 12px; color: var(--muted); }
+.import-rows select { font-size: 14px; }
+.import-rows input[type='checkbox'] { flex: none; width: 22px; height: 22px; }

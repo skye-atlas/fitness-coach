@@ -47,7 +47,8 @@ export function FoodForm(props: {
     if (!name || duplicate) return
     const values = { name, unit: d.unit, kcal: d.kcal, protein: d.protein, carbs: d.carbs, fat: d.fat }
     if (food) {
-      await db.foods.update(food.id, values)
+      // 數值改過就視為已經核對，拿掉「AI 估算」的標記
+      await db.foods.update(food.id, { ...values, ...(valuesChanged ? { source: undefined } : {}) })
       props.onSaved(food.id)
     } else {
       props.onSaved(await db.foods.add(values))
@@ -231,7 +232,7 @@ export default function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Re
               ) : (
                 <button type="button" className="food-row" aria-label={`編輯${f.name}`} onClick={() => { setOpenId(f.id); setMsg('') }}>
                   <span className="row between">
-                    <strong>{f.name}</strong>
+                    <strong>{f.name}{f.source === 'ai' && <span className="ai-tag" style={{ marginLeft: 6 }}>AI 估算</span>}</strong>
                     <span className="num">{r0(f.kcal)} kcal</span>
                   </span>
                   <span className="sub">

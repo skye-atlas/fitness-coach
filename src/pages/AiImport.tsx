@@ -5,14 +5,15 @@ import { db, type Food } from '../db'
 import { foodMacros, r0, r1, sumMacros, type Macros } from '../nutrition'
 
 /** 複製提示詞、貼上回覆這兩步，一餐匯入與營養標示匯入共用 */
-function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string }) {
+export function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string; step1?: string }) {
   const { prompt, text, onText, what } = props
+  const done = props.step1 ? '已複製。到 AI 聊天裡貼上送出。' : '已複製。到 AI 聊天裡貼上，並附上照片。'
   const [copied, setCopied] = useState('')
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(prompt)
-      setCopied('已複製。到 AI 聊天裡貼上，並附上照片。')
+      setCopied(done)
     } catch {
       // 部分瀏覽器（或未授權剪貼簿時）不支援上面的寫法，改用選取文字再複製的舊方法
       const ta = document.createElement('textarea')
@@ -28,7 +29,7 @@ function PromptAndPaste(props: { prompt: string; text: string; onText: (t: strin
         ok = false
       }
       ta.remove()
-      setCopied(ok ? '已複製。到 AI 聊天裡貼上，並附上照片。' : '無法自動複製，請展開下方「查看提示詞」手動複製。')
+      setCopied(ok ? done : '無法自動複製，請展開下方「查看提示詞」手動複製。')
     }
   }
 
@@ -46,7 +47,7 @@ function PromptAndPaste(props: { prompt: string; text: string; onText: (t: strin
     <>
       <ol className="ai-steps">
         <li>
-          <span>複製提示詞，貼到你慣用的 AI 聊天，並附上{what}。</span>
+          <span>{props.step1 ?? `複製提示詞，貼到你慣用的 AI 聊天，並附上${what}。`}</span>
           <button className="btn small" onClick={copy}>複製提示詞</button>
         </li>
         <li>

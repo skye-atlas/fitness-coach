@@ -8,6 +8,8 @@ export interface Food {
   name: string
   /** 計量單位；沒有這欄的舊資料視為公克。用量（食譜、日誌）也用同一個單位，不做公克與毫升的換算 */
   unit?: 'g' | 'ml'
+  /** 數值的來源：ai 代表匯入食譜時由 AI 估算、還沒對照過標示 */
+  source?: 'ai'
   kcal: number
   protein: number
   carbs: number

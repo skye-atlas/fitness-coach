@@ -124,3 +124,64 @@ export function parseLabel(text: string): Result<ImportedFood> {
   const unit = u === 'ml' || u === '毫升' ? 'ml' as const : 'g' as const
   return { ok: true, value: { name, unit, ...m } }
 }
+
+// ── 食譜匯入 ─────────────────────────────────────────────
+
+export const RECIPE_PROMPT = `請把這份食譜整理成我的飲食紀錄 App 可以匯入的格式。食譜就是我們上面討論的那一份；如果上面沒有，我會把食譜貼在最後。
+
+要求：
+1. 每樣食材都換算成公克（g）；包裝以毫升標示的液體才用毫升（ml）。例如「雞蛋 1 顆」寫成 55 g、「醬油 1 茶匙」寫成 5 g。
+2. 重量一律用下鍋前的生重或乾重，不要用煮熟後的重量。
+3. 每樣食材附上「每 100 g（或每 100 ml）」的熱量與三大營養素，用常見的食品營養資料估計，不要用整道菜的總量去回推。
+4. 熱量可以忽略的調味料（鹽、胡椒、少量的蔥薑蒜）不用列。油、糖、醬料、勾芡用的粉、高湯要列。
+5. 食材名稱簡短、使用繁體中文，生熟或狀態會影響營養的請寫在名稱裡，例如「蝦仁（生）」「嫩豆腐」。
+6. notes 放做法的重點，幾行即可，用 \\n 換行。
+7. 在回覆的最後輸出下面格式的 JSON，放在 \`\`\`json 程式碼區塊裡。數字不要加單位。
+
+\`\`\`json
+{"recipe":{"name":"食譜名稱","servings":1,"notes":"做法重點","items":[{"name":"食材名稱","amount":0,"unit":"g","per100":{"kcal":0,"protein":0,"carbs":0,"fat":0}}]}}
+\`\`\`
+
+食譜（上面已經有的話可以留空）：
+`
+
+export interface ImportedRecipeItem {
+  name: string
+  /** 整份食譜的用量 */
+  amount: number
+  unit: 'g' | 'ml'
+  /** AI 估的每 100 g（或 mL）營養；食材庫已有同名食材時不採用 */
+  per100: Macros
+  /** 每 100 的數值不合理（超過 900 kcal，或熱量和三大營養素對不上） */
+  suspect: boolean
+}
+
+export interface ImportedRecipe {
+  name: string
+  servings: number
+  notes?: string
+  items: ImportedRecipeItem[]
+}
+
+export function parseRecipe(text: string): Result<ImportedRecipe> {
+  if (!text.trim()) return { ok: false, error: '' }
+  const json = extractJson(text)
+  const raw = isObj(json) && isObj(json.recipe) ? json.recipe : isObj(json) && Array.isArray(json.items) ? json : null
+  if (!raw || !Array.isArray(raw.items)) {
+    return { ok: false, error: '找不到結果。請確認貼上的是 AI 的完整回覆，結尾要有 {"recipe": {...}} 這段。' }
+  }
+  const items: ImportedRecipeItem[] = []
+  for (const it of raw.items) {
+    if (!isObj(it)) continue
+    const name = typeof it.name === 'string' ? it.name.trim() : ''
+    const amount = num(it.amount ?? it.grams ?? it.weight)
+    const per = isObj(it.per100) ? macros(it.per100) : isObj(it.per100g) ? macros(it.per100g) : undefined
+    if (!name || !amount || !per) continue
+    const u = typeof it.unit === 'string' ? it.unit.trim().toLowerCase() : ''
+    items.push({ name, amount, unit: u === 'ml' || u === '毫升' ? 'ml' : 'g', per100: per, suspect: per.kcal > 900 || isSuspect(per) })
+  }
+  if (!items.length) return { ok: false, error: '回覆裡沒有可用的食材：每一項至少要有名稱、用量，和每 100 g 的熱量。' }
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'AI 匯入的食譜'
+  const notes = typeof raw.notes === 'string' && raw.notes.trim() ? raw.notes.replace(/\\n/g, '\n').trim() : undefined
+  return { ok: true, value: { name, servings: Math.max(1, Math.round(num(raw.servings) ?? 1)), notes, items } }
+}

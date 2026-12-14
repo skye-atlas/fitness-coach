@@ -4,6 +4,7 @@ import { Icon, MacroStats, NumInput } from '../components'
 import { db, type Food, type Recipe } from '../db'
 import { foodMacros, r0, r1, recipeDetail, recipeMacros, unitOf } from '../nutrition'
 import { FoodPicker } from './Foods'
+import RecipeImport from './RecipeImport'
 
 interface Shared {
   foods: Food[]
@@ -29,6 +30,7 @@ export default function RecipeTab({ foods, fmap, recipes, initialOpenId }: Share
   const plans = useLiveQuery(() => db.mealPlans.toArray(), []) ?? []
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<number | null>(initialOpenId ?? null)
+  const [importing, setImporting] = useState(false)
 
   async function create() {
     setSearch('')
@@ -48,9 +50,16 @@ export default function RecipeTab({ foods, fmap, recipes, initialOpenId }: Share
     return <RecipeEditor recipe={opened} foods={foods} fmap={fmap} plannedIds={[...planned]} onClose={() => setOpenId(null)} />
   }
 
+  if (importing) {
+    return <RecipeImport foods={foods} onCancel={() => setImporting(false)} onDone={(id) => { setImporting(false); setOpenId(id) }} />
+  }
+
   return (
     <>
-      <button className="btn block" style={{ marginBottom: 12 }} onClick={create}>＋ 新增食譜</button>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button className="btn grow" onClick={create}>＋ 新增食譜</button>
+        <button className="btn grow" onClick={() => setImporting(true)}>從 AI 匯入食譜</button>
+      </div>
       <input type="search" aria-label="搜尋食譜" placeholder="搜尋食譜名稱或食材" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 12 }} />
 
       {!q && planned.size > 0 && <PlanCluster recipes={recipes.filter((r) => planned.has(r.id))} fmap={fmap} onOpen={setOpenId} />}
