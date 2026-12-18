@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { db, type Exercise, type WorkoutSession } from '../db'
 import { addDays } from '../nutrition'
 import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Condition, type Focus } from '../recommend'
-import { previousRecord, progressionHint } from '../workout'
+import { previousRecord, progressionHint, sessionFor } from '../workout'
 
 export default function Recommend(props: {
   exercises: Exercise[]
@@ -45,7 +45,8 @@ export default function Recommend(props: {
 
   async function start() {
     if (!plan.length) return
-    const id = await db.sessions.add({ date: today, sets: [], plan, title: `推薦課表・${FOCUS_ZH[rec.focus]}${rec.light ? '（減量）' : ''}` })
+    // 今天已經有紀錄就把這份課表接在後面，一天一筆
+    const id = await sessionFor(today, plan, `推薦課表・${FOCUS_ZH[rec.focus]}${rec.light ? '（減量）' : ''}`)
     onStart(id)
   }
 
@@ -95,7 +96,7 @@ export default function Recommend(props: {
         <br />
         {rec.reason}
       </p>
-      {trainedToday && <p className="note">今天已經有重訓紀錄了，再練一次前先確認身體狀況。</p>}
+      {trainedToday && <p className="note">今天已經有重訓紀錄了，再練前先確認身體狀況。開始後會接在今天的紀錄後面。</p>}
 
       <ol className="rec-list">
         {rec.slots.map((slot, i) => {

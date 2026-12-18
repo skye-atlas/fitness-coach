@@ -7,6 +7,7 @@ import { addGoalRecord } from '../goals'
 import { useSettings } from '../hooks'
 import { ymd } from '../nutrition'
 import { bmr, macroKcal, manualWarnings } from '../plan'
+import { duplicateDays, mergeSameDaySessions } from '../workout'
 
 type NumericKey = 'kcalGoal' | 'proteinGoal' | 'carbGoal' | 'fatGoal' | 'tdee' | 'targetBodyFat' | 'weeklyWorkoutGoal'
 
@@ -120,6 +121,14 @@ export default function SettingsPage() {
   const settings = useSettings()
   const fileRef = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState('')
+  const dupDays = useLiveQuery(async () => duplicateDays(await db.sessions.toArray()), []) ?? 0
+  const [mergeMsg, setMergeMsg] = useState('')
+
+  async function mergeSessions() {
+    if (!confirm(`有 ${dupDays} 天存了多筆訓練紀錄。合併後每天只留一筆，動作、組數和備註都會保留，但無法還原成原本的多筆。確定合併？`)) return
+    const r = await mergeSameDaySessions()
+    setMergeMsg(`已合併 ${r.days} 天的紀錄，少了 ${r.removed} 筆重複的訓練。`)
+  }
 
   async function exportData() {
     const data: Record<string, unknown[]> = {}
@@ -193,6 +202,19 @@ export default function SettingsPage() {
         />
         {msg && <p className="note" role="status">{msg}</p>}
       </section>
+
+      {(dupDays > 0 || mergeMsg) && (
+        <section className="card">
+          <h2>整理訓練紀錄</h2>
+          {dupDays > 0 && (
+            <>
+              <p className="muted">有 {dupDays} 天存了多筆訓練紀錄。合併後每天只留一筆，動作、組數和備註都會保留。</p>
+              <button className="btn block" onClick={mergeSessions}>合併同一天的訓練紀錄</button>
+            </>
+          )}
+          {mergeMsg && <p className="plan-applied" role="status">✓ {mergeMsg}</p>}
+        </section>
+      )}
     </>
   )
 }

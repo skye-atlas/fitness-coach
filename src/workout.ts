@@ -1,4 +1,4 @@
-import type { Exercise, PlanItem, WorkoutSession, WorkoutSet } from './db'
+import { db, type Exercise, type PlanItem, type WorkoutSession, type WorkoutSet } from './db'
 
 /** 內建的全身訓練範本；以動作名稱對應到動作資料庫 */
 export const TEMPLATES: { key: string; title: string; items: [name: string, sets: number, reps: string][] }[] = [
@@ -74,13 +74,20 @@ export function progressionHint(prevSets: WorkoutSet[], reps: string): string {
   return `上次還沒每組做到 ${upper} 下，先維持重量把次數做滿。`
 }
 
-/** 一次訓練中某個動作的組數摘要：各組相同時寫成「40 kg × 12 次 × 3 組」，否則逐組列出 */
+/**
+ * 一次訓練中某個動作的組數摘要。連續相同的組合併：
+ * 全部相同寫成「40 kg × 12 次 × 3 組」；有變化時逐段列出，例如「12 kg × 8、12 kg × 10 × 2 組」。
+ */
 export function setsText(sets: WorkoutSet[]): string {
-  if (!sets.length) return ''
-  const same = sets.every((s) => s.weight === sets[0].weight && s.reps === sets[0].reps)
-  return same
-    ? `${sets[0].weight} kg × ${sets[0].reps} 次 × ${sets.length} 組`
-    : sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')
+  const runs: { weight: number; reps: number; n: number }[] = []
+  for (const s of sets) {
+    const last = runs[runs.length - 1]
+    if (last && last.weight === s.weight && last.reps === s.reps) last.n += 1
+    else runs.push({ weight: s.weight, reps: s.reps, n: 1 })
+  }
+  if (!runs.length) return ''
+  if (runs.length === 1) return `${runs[0].weight} kg × ${runs[0].reps} 次 × ${runs[0].n} 組`
+  return runs.map((r) => `${r.weight} kg × ${r.reps}${r.n > 1 ? ` × ${r.n} 組` : ''}`).join('、')
 }
 
 /** 把一串組數依動作分組，保留第一次出現的順序 */
@@ -92,3 +99,71 @@ export function setsByExercise(sets: WorkoutSet[]): [exerciseId: number, sets: W
 
 /** Epley 公式估計的最大肌力，只用來比較同一個動作前後的表現 */
 export const e1rm = (weight: number, reps: number) => weight * (1 + Math.min(reps, 12) / 30)
+
+/**
+ * 取得某一天要記錄的那筆訓練：那天已經有紀錄就接著用（一天一筆），沒有才新建。
+ * 接續時把新的課表接在原本的後面；原本沒有課表但已有紀錄的，先由已完成的組數還原課表。
+ */
+export async function sessionFor(date: string, plan: PlanItem[] = [], title?: string, keepPlan = false): Promise<number> {
+  const existing = (await db.sessions.where('date').equals(date).toArray()).sort((a, b) => a.id - b.id)[0]
+  // 補登用：只要找到那天的紀錄，不動它的課表
+  if (existing && keepPlan) return existing.id
+  if (!existing) {
+    return db.sessions.add({ date, sets: [], ...(plan.length ? { plan } : {}), ...(title ? { title } : {}) })
+  }
+  const merged = withDone(existing.plan ?? [], existing)
+  for (const p of plan) if (!merged.some((x) => x.exerciseId === p.exerciseId)) merged.push(p)
+  await db.sessions.update(existing.id, {
+    ...(merged.length ? { plan: merged } : {}),
+    ...(!existing.title && title && !existing.sets.length ? { title } : {}),
+  })
+  return existing.id
+}
+
+/** 課表補上已經做過、但不在課表裡的動作，訓練模式才看得到全部 */
+function withDone(plan: PlanItem[], s: Pick<WorkoutSession, 'sets' | 'plan'>): PlanItem[] {
+  const out = [...plan]
+  for (const p of planFromSession(s as WorkoutSession)) if (!out.some((x) => x.exerciseId === p.exerciseId)) out.push(p)
+  return out
+}
+
+/** 同一天存了多筆紀錄的日期數 */
+export function duplicateDays(sessions: WorkoutSession[]): number {
+  const count = new Map<string, number>()
+  for (const s of sessions) count.set(s.date, (count.get(s.date) ?? 0) + 1)
+  return [...count.values()].filter((n) => n > 1).length
+}
+
+/**
+ * 把同一天的多筆訓練紀錄合併成一筆：組數依建立順序接在一起，課表與備註一併保留。
+ * 回傳合併了幾天、少了幾筆紀錄。
+ */
+export async function mergeSameDaySessions(): Promise<{ days: number; removed: number }> {
+  return db.transaction('rw', db.sessions, async () => {
+    const byDate = new Map<string, WorkoutSession[]>()
+    for (const s of (await db.sessions.toArray()).sort((a, b) => a.id - b.id)) byDate.set(s.date, [...(byDate.get(s.date) ?? []), s])
+    let days = 0, removed = 0
+    for (const list of byDate.values()) {
+      if (list.length < 2) continue
+      const [keep, ...rest] = list
+      const plan: PlanItem[] = []
+      for (const p of list.flatMap((s) => s.plan ?? [])) if (!plan.some((x) => x.exerciseId === p.exerciseId)) plan.push(p)
+      const notes = [...new Set(list.map((s) => s.note?.trim()).filter(Boolean))].join('\n')
+      const title = list.find((s) => s.title && s.sets.length)?.title ?? keep.title
+      const sets = list.flatMap((s) => s.sets)
+      // 有任何一筆帶課表時才保留課表，並補上其他筆做過的動作
+      const fullPlan = plan.length ? withDone(plan, { sets }) : []
+      await db.sessions.put({
+        ...keep,
+        sets,
+        ...(fullPlan.length ? { plan: fullPlan } : {}),
+        ...(notes ? { note: notes } : {}),
+        ...(title ? { title } : {}),
+      })
+      await db.sessions.bulkDelete(rest.map((s) => s.id))
+      days += 1
+      removed += rest.length
+    }
+    return { days, removed }
+  })
+}
