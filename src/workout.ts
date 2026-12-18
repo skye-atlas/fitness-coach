@@ -73,3 +73,22 @@ export function progressionHint(prevSets: WorkoutSet[], reps: string): string {
   }
   return `上次還沒每組做到 ${upper} 下，先維持重量把次數做滿。`
 }
+
+/** 一次訓練中某個動作的組數摘要：各組相同時寫成「40 kg × 12 次 × 3 組」，否則逐組列出 */
+export function setsText(sets: WorkoutSet[]): string {
+  if (!sets.length) return ''
+  const same = sets.every((s) => s.weight === sets[0].weight && s.reps === sets[0].reps)
+  return same
+    ? `${sets[0].weight} kg × ${sets[0].reps} 次 × ${sets.length} 組`
+    : sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')
+}
+
+/** 把一串組數依動作分組，保留第一次出現的順序 */
+export function setsByExercise(sets: WorkoutSet[]): [exerciseId: number, sets: WorkoutSet[]][] {
+  const out = new Map<number, WorkoutSet[]>()
+  for (const s of sets) out.set(s.exerciseId, [...(out.get(s.exerciseId) ?? []), s])
+  return [...out]
+}
+
+/** Epley 公式估計的最大肌力，只用來比較同一個動作前後的表現 */
+export const e1rm = (weight: number, reps: number) => weight * (1 + Math.min(reps, 12) / 30)

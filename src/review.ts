@@ -2,6 +2,7 @@ import { isCardio } from './cardio'
 import type { BodyLog, CardioLog, DayMark, Exercise, GoalRecord, MealLog, Settings, WorkoutSession } from './db'
 import { goalsOn } from './goals'
 import { addDays, daysBetween, isCompleteDay, KCAL_PER_KG, movingAverage } from './nutrition'
+import { e1rm } from './workout'
 
 /**
  * 每週回顧：把過去一週的執行情況和體重趨勢放在一起，給一個結論。
@@ -77,8 +78,6 @@ function slope(points: { x: number; y: number }[]): number {
   return sxx === 0 ? 0 : points.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0) / sxx
 }
 
-/** Epley 公式估計的最大肌力，只用來比較同一個動作前後的表現 */
-const e1rm = (weight: number, reps: number) => weight * (1 + Math.min(reps, 12) / 30)
 
 /** 各動作在某段期間內的最佳表現 */
 function bestByExercise(sessions: WorkoutSession[], from: string, to: string): Map<number, number> {

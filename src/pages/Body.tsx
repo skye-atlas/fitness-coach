@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
-import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat } from '../components'
+import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat, type Series } from '../components'
 import { db, type BodyLog, type MealLog, type Settings } from '../db'
 import { useSettings } from '../hooks'
 import { addGoalRecord, goalsOn } from '../goals'
@@ -86,10 +86,29 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
   const from = range === 'all' ? '' : addDays(today, -(Number(range) - 1))
   const pts = logs.filter((l) => l[metric] != null && l.date >= from)
   const first = pts[0]?.date ?? today
-  const series = [
+  const series: Series[] = [
     { color: metric === 'weight' ? 'var(--muted)' : 'var(--accent)', dots: true, points: pts.map((l) => ({ x: daysBetween(first, l.date), y: l[metric]! })) },
     ...(metric === 'weight' ? [{ color: 'var(--accent)', points: ma.filter((p) => p.date >= from).map((p) => ({ x: daysBetween(first, p.date), y: p.value })) }] : []),
   ]
+  // 預期線：從計畫起始日的體重出發，照目前的熱量赤字往下，到目標體重為止（維持階段或沒有赤字時不畫）
+  const deficit = settings.tdee - settings.kcalGoal
+  const expected: { x: number; y: number }[] = []
+  if (metric === 'weight' && pts.length >= 2 && settings.phase !== 'maintain' && deficit > 0 && settings.planStartDate && settings.planStartWeight) {
+    const perDay = deficit / KCAL_PER_KG
+    const floor = settings.targetWeight != null && settings.targetWeight < settings.planStartWeight ? settings.targetWeight : -Infinity
+    const at = (d: string) => Math.max(floor, settings.planStartWeight! - perDay * daysBetween(settings.planStartDate!, d))
+    const start = settings.planStartDate > first ? settings.planStartDate : first
+    const end = pts[pts.length - 1].date
+    if (start < end) {
+      expected.push({ x: daysBetween(first, start), y: at(start) })
+      // 中途到達目標體重：在那一天加一個轉折點，之後持平
+      const reachDays = Number.isFinite(floor) ? Math.ceil((settings.planStartWeight - floor) / perDay) : Infinity
+      const reach = Number.isFinite(reachDays) ? addDays(settings.planStartDate, reachDays) : ''
+      if (reach && reach > start && reach < end) expected.push({ x: daysBetween(first, reach), y: floor })
+      expected.push({ x: daysBetween(first, end), y: at(end) })
+      series.push({ color: 'var(--carbs)', dashed: true, points: expected })
+    }
+  }
   const change = pts.length >= 2 ? pts[pts.length - 1][metric]! - pts[0][metric]! : null
 
   return (
@@ -182,6 +201,7 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
           <div className="legend">
             <span><i style={{ background: 'var(--muted)' }} />每日體重</span>
             <span><i style={{ background: 'var(--accent)' }} />7 日平均</span>
+            {expected.length > 0 && <span><i style={{ background: 'var(--carbs)' }} />計畫預期</span>}
           </div>
         )}
         {change != null && (
@@ -189,7 +209,12 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
             這段期間{METRIC[metric].label} {r1(pts[0][metric]!)} → {r1(pts[pts.length - 1][metric]!)} {METRIC[metric].unit}（{signed(change)} {METRIC[metric].unit}，共 {pts.length} 筆）
           </p>
         )}
-        {metric === 'weight' && <p className="note">單日體重會受水分、鹽分與生理週期影響，請看 7 日平均的走向。</p>}
+        {metric === 'weight' && (
+          <p className="note">
+            單日體重會受水分、鹽分與生理週期影響，請看 7 日平均的走向。
+            {expected.length > 0 && `虛線是計畫預期：從 ${settings.planStartDate!.slice(5)} 的 ${r1(settings.planStartWeight!)} kg 出發，照目前的熱量目標每週約 −${((deficit * 7) / KCAL_PER_KG).toFixed(2)} kg。7 日平均在虛線附近或下方就是照進度走。`}
+          </p>
+        )}
       </section>
 
       <section className="card">

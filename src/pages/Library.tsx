@@ -5,16 +5,50 @@ import {
   type LibExercise,
 } from '../data/exerciseLib'
 import { ExercisePreview } from '../WorkoutPlayer'
+import { LineChart } from '../components'
+import { daysBetween, r1 } from '../nutrition'
+import { e1rm, setsText } from '../workout'
 
 const PAGE = 40
 
-/** 一次訓練中某個動作的組數摘要：各組相同時寫成「40 kg × 12 次 × 3 組」，否則逐組列出 */
-function setsText(sets: WorkoutSet[]): string {
-  if (!sets.length) return ''
-  const same = sets.every((s) => s.weight === sets[0].weight && s.reps === sets[0].reps)
-  return same
-    ? `${sets[0].weight} kg × ${sets[0].reps} 次 × ${sets.length} 組`
-    : sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')
+/** 動作的進步趨勢：每次訓練取最重的一組和估計最大肌力（由重量與次數推算），至少兩次有重量的紀錄才畫 */
+function Progress({ past }: { past: { date: string; sets: WorkoutSet[] }[] }) {
+  // past 是新到舊；同一天多筆合併成一點
+  const byDate = new Map<string, { top: number; est: number }>()
+  for (const p of past) {
+    for (const s of p.sets) {
+      if (!(s.weight > 0) || !(s.reps > 0)) continue
+      const cur = byDate.get(p.date) ?? { top: 0, est: 0 }
+      byDate.set(p.date, { top: Math.max(cur.top, s.weight), est: Math.max(cur.est, e1rm(s.weight, s.reps)) })
+    }
+  }
+  const pts = [...byDate].map(([date, v]) => ({ date, ...v })).sort((a, b) => a.date.localeCompare(b.date))
+  if (pts.length < 2) return null
+  const first = pts[0], last = pts[pts.length - 1]
+  const x = (d: string) => daysBetween(first.date, d)
+  const est = pts.map((p) => ({ x: x(p.date), y: p.est }))
+  const pct = Math.round((last.est / first.est - 1) * 100)
+  return (
+    <>
+      <h3>進步趨勢</h3>
+      <LineChart
+        xLabels={[first.date.slice(5), last.date.slice(5)]}
+        series={[
+          { color: 'var(--accent)', points: est },
+          { color: 'var(--accent)', dots: true, points: est },
+          { color: 'var(--muted)', dots: true, points: pts.map((p) => ({ x: x(p.date), y: p.top })) },
+        ]}
+      />
+      <div className="legend">
+        <span><i style={{ background: 'var(--accent)' }} />估計最大肌力</span>
+        <span><i style={{ background: 'var(--muted)' }} />當次最重的一組</span>
+      </div>
+      <p className="muted" style={{ marginTop: 8 }}>
+        {pts.length} 次訓練：最重 {first.top} → {last.top} kg，估計最大肌力 {r1(first.est)} → {r1(last.est)} kg（{pct > 0 ? '+' : ''}{pct}%）
+      </p>
+      <p className="note">估計最大肌力由重量和次數推算，同樣重量多做幾下也會上升。只用來看這個動作自己的走向。</p>
+    </>
+  )
 }
 
 /** 肌群識別色：只用來分辨肌群，和肌群熱圖的訓練量深淺無關 */
@@ -272,6 +306,8 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
           ) : (
             <p className="muted">還沒有訓練紀錄。</p>
           )}
+
+          <Progress past={openedPast} />
 
           {openedInfo && <LibInfo e={openedInfo} />}
 

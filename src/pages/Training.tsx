@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon, NumInput, PageTitle, Seg } from '../components'
 import Cardio from './Cardio'
 import Library from './Library'
@@ -8,7 +8,7 @@ import MuscleMap from '../MuscleMap'
 import { db, type Exercise, type WorkoutSession } from '../db'
 import ExercisePicker from '../ExercisePicker'
 import { addDays, formatDate, ymd } from '../nutrition'
-import { planFromSession, templatePlan, TEMPLATES } from '../workout'
+import { planFromSession, setsByExercise, setsText, templatePlan, TEMPLATES } from '../workout'
 import WorkoutPlayer from '../WorkoutPlayer'
 
 export default function Training() {
@@ -41,21 +41,48 @@ export default function Training() {
 
   // 近期訓練按日期合併：同一天的多筆紀錄收在同一張日期卡底下（資料仍是各自一筆）
   const [openDate, setOpenDate] = useState<string | null>(null)
+  // 一組都沒做的紀錄不顯示（正在編輯或訓練中的那一筆除外）
+  const isEmpty = (s: WorkoutSession) => s.sets.length === 0 && !s.note
+  const visible = sessions.filter((s) => !isEmpty(s) || s.id === openId || s.id === playId)
   const days: [string, WorkoutSession[]][] = []
-  for (const s of sessions) {
+  for (const s of visible) {
     const last = days[days.length - 1]
     if (last && last[0] === s.date) last[1].push(s)
     else days.push([s.date, [s]])
   }
-  const namesOf = (sets: WorkoutSession['sets']) => [...new Set(sets.map((x) => emap.get(x.exerciseId)?.name ?? '？'))].join('、')
+  /** 卡片內容：每個動作一行，名稱加上重量 × 次數 × 組數 */
+  const lines = (sets: WorkoutSession['sets']) =>
+    sets.length ? (
+      <span className="session-lines">
+        {setsByExercise(sets).map(([id, list]) => (
+          <span key={id}><b>{emap.get(id)?.name ?? '？'}</b><span className="num">{setsText(list)}</span></span>
+        ))}
+      </span>
+    ) : (
+      <span className="muted">尚未加入動作</span>
+    )
+
+  /** 關閉編輯或結束訓練時，一組都沒做的紀錄直接不留 */
+  async function discardIfEmpty(id: number) {
+    const s = await db.sessions.get(id)
+    if (s && isEmpty(s)) {
+      await db.sessions.delete(id)
+      setOpenId((cur) => (cur === id ? null : cur))
+    }
+  }
+  // 之前留下來的空白紀錄（例如開始訓練後直接關掉 App）：過了當天就清掉
+  const staleEmpty = sessions.filter((s) => isEmpty(s) && s.date < today && s.id !== openId && s.id !== playId).map((s) => s.id).join(',')
+  useEffect(() => {
+    if (staleEmpty) db.sessions.bulkDelete(staleEmpty.split(',').map(Number))
+  }, [staleEmpty])
   const sessionCard = (s: WorkoutSession, label: string) =>
     s.id === openId ? (
-      <SessionEditor key={s.id} session={s} sessions={sessions} exercises={exercises} emap={emap} onClose={() => setOpenId(null)} onPlay={() => setPlayId(s.id)} />
+      <SessionEditor key={s.id} session={s} sessions={sessions} exercises={exercises} emap={emap} onClose={() => { setOpenId(null); discardIfEmpty(s.id) }} onPlay={() => setPlayId(s.id)} />
     ) : (
       <button key={s.id} className="card row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpenId(s.id)}>
         <div className="grow">
           <strong>{label}{s.title && ` · ${s.title}`}</strong>
-          <div className="muted">{namesOf(s.sets) || '尚未加入動作'}</div>
+          {lines(s.sets)}
           {s.note && <div className="muted session-note">備註：{s.note}</div>}
         </div>
         <span className="pill">{s.sets.length} 組</span>
@@ -140,8 +167,8 @@ export default function Training() {
 
       <details className="card"><summary>近 7 天肌群分布 · {totalSets} 組</summary><MuscleMap weekly={weekly} /></details>
       <h2>近期訓練</h2>
-      {!sessions.length && <p className="muted">完成第一組後，就能在這裡回顧訓練。</p>}
-      {playing && <WorkoutPlayer session={playing} sessions={sessions} exercises={exercises} onClose={() => setPlayId(null)} />}
+      {!visible.length && <p className="muted">完成第一組後，就能在這裡回顧訓練。</p>}
+      {playing && <WorkoutPlayer session={playing} sessions={sessions} exercises={exercises} onClose={() => { setPlayId(null); discardIfEmpty(playing.id) }} />}
 
       {days.map(([date, list]) => {
         // 一天只有一筆（絕大多數情況）：直接是一張卡，點一下就編輯
@@ -154,7 +181,7 @@ export default function Training() {
             <button key={date} className="card row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpenDate(date)}>
               <div className="grow">
                 <strong>{formatDate(date)} · {list.length} 筆紀錄</strong>
-                <div className="muted">{namesOf(list.flatMap((s) => s.sets)) || '尚未加入動作'}</div>
+                {lines(list.flatMap((s) => s.sets))}
               </div>
               <span className="pill">{totalSetsOfDay} 組</span>
             </button>

@@ -846,3 +846,9 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .import-rows .sub { font-size: 12px; color: var(--muted); }
 .import-rows select { font-size: 14px; }
 .import-rows input[type='checkbox'] { flex: none; width: 22px; height: 22px; }
+
+/* 近期訓練卡片：每個動作一行，名稱在左、重量與組數在右 */
+.session-lines { display: grid; gap: 3px; margin-top: 6px; }
+.session-lines > span { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.session-lines b { font-weight: 600; min-width: 0; }
+.session-lines .num { color: var(--muted); text-align: right; flex: none; max-width: 62%; }
