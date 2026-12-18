@@ -1,0 +1,28 @@
+[
+  {
+    "id": "Machine_Lateral_Raise",
+    "name": "Machine Lateral Raise",
+    "zh": "機械式側平舉",
+    "force": "push",
+    "level": "beginner",
+    "mechanic": "isolation",
+    "equipment": "machine",
+    "primaryMuscles": ["shoulders"],
+    "secondaryMuscles": [],
+    "instructions": [
+      "Adjust the seat so your shoulders line up with the machine's pivot points, then sit with your back against the pad and your arms resting inside the arm pads.",
+      "Keeping your torso still and your shoulders down, raise your arms out to the sides until your upper arms are about parallel to the floor. Lead with the elbows and exhale as you lift.",
+      "Pause briefly at the top, then lower the pads slowly back to the starting position as you inhale.",
+      "Repeat for the recommended number of repetitions. Choose a weight you can lift without shrugging or leaning."
+    ],
+    "category": "strength",
+    "images": ["Machine_Lateral_Raise/0.jpg", "Machine_Lateral_Raise/1.jpg"],
+    "credit": {
+      "author": "Goulart",
+      "source": "wger",
+      "url": "https://wger.de/en/exercise/1744/view/",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+    }
+  }
+]

@@ -69,11 +69,17 @@ function LibInfo({ e }: { e: LibExercise }) {
       {NON_STRENGTH.has(e.id) && <p className="note">這是{CATEGORY_ZH[e.category]}類動作，不會被排進重訓的推薦課表。</p>}
       {e.instructions.length > 0 && (
         <details style={{ marginTop: 8 }}>
-          <summary>操作說明（原始英文）</summary>
+          <summary>{e.credit ? '操作說明（英文）' : '操作說明（原始英文）'}</summary>
           <ol className="lib-steps" lang="en" style={{ marginTop: 8 }}>
             {e.instructions.map((s, i) => <li key={i}>{s}</li>)}
           </ol>
         </details>
+      )}
+      {e.credit && (
+        <p className="note">
+          示範圖片擷取自 <a href={e.credit.url} target="_blank" rel="noreferrer">{e.credit.source}</a> 的影片，作者 {e.credit.author}，
+          <a href={e.credit.licenseUrl} target="_blank" rel="noreferrer">{e.credit.license}</a>（已裁切）。
+        </p>
       )}
     </>
   )
@@ -428,7 +434,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
         >
           <ExercisePreview exercise={{ name: nameOf(opened), nameEn: opened.name, media: opened.id }} />
           <LibInfo e={opened} />
-          {!CURATED[opened.id] && <p className="note">中文名稱依英文原名翻譯，未逐一校對；大圖需要連上網路才會顯示。</p>}
+          {!CURATED[opened.id] && !opened.credit && <p className="note">中文名稱依英文原名翻譯，未逐一校對；大圖需要連上網路才會顯示。</p>}
         </Sheet>
       )}
     </>

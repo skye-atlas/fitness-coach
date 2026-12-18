@@ -1,4 +1,5 @@
 import curated from './curated.json'
+import extra from './extra.json'
 import names from './names.json'
 import nonStrength from './nonStrength.json'
 
@@ -15,6 +16,8 @@ export interface LibExercise {
   instructions: string[]
   category: string
   images: string[]
+  /** 補充動作的圖片出處（來源資料庫沒有、另外補進來的動作才有） */
+  credit?: { author: string; source: string; url: string; license: string; licenseUrl: string }
 }
 
 export const SOURCE = {
@@ -30,8 +33,12 @@ export const CURATED: Record<string, string> = curated
 /** 其餘動作的中文名稱：依英文原名翻譯、未逐一人工校對，所以介面上一律同時顯示英文原名 */
 const NAMES: Record<string, string> = names
 
+/** 來源資料庫沒有、另外補進來的動作（圖片已放在 public/exercises/，出處見各筆的 credit 與 SOURCE.md） */
+const EXTRA = extra as (LibExercise & { zh: string })[]
+const EXTRA_NAMES: Record<string, string> = Object.fromEntries(EXTRA.map((e) => [e.id, e.zh]))
+
 /** 動作的中文名稱；查不到時回傳 undefined */
-export const zhName = (id: string): string | undefined => CURATED[id] ?? NAMES[id]
+export const zhName = (id: string): string | undefined => CURATED[id] ?? NAMES[id] ?? EXTRA_NAMES[id]
 
 /** 伸展與有氧類動作：可以加入、可以記錄，但不會被排進重訓的推薦課表 */
 export const NON_STRENGTH: ReadonlySet<string> = new Set(nonStrength)
@@ -102,7 +109,7 @@ export function loadLibrary(): Promise<LibExercise[]> {
   cache ??= fetch(`${import.meta.env.BASE_URL}exercises/exercises.json`).then((r) => {
     if (!r.ok) throw new Error(`載入動作資料失敗（${r.status}）`)
     return r.json() as Promise<LibExercise[]>
-  })
+  }).then((list) => [...list, ...EXTRA])
   cache.catch(() => { cache = null })
   return cache
 }
