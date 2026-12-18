@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import coachSticker from '../sprout-sticker.svg?inline'
 import { Bar, Icon, MacroStats } from '../components'
 import { isCardio } from '../cardio'
 import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
@@ -159,7 +160,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
         <h1 id="coach-title">{logs.length ? (trainedToday ? '今天的紀錄' : '今天想動一動嗎？') : '先記下今天的一餐'}</h1>
         <p key={showExtraTip ? 'tip' : 'message'} className="home-sticker-message coach-message" aria-live="polite">{showExtraTip ? coach.tip : coach.message}</p>
         <button className="home-sticker-character" type="button" onClick={() => setShowExtraTip((value) => !value)} aria-label={showExtraTip ? '點小芽，返回今日提示' : '點小芽，聽另一個提示'}>
-          <img src={`${import.meta.env.BASE_URL}sprout-sticker.svg`} alt="" width="320" height="350" />
+          <img src={coachSticker} alt="" width="320" height="350" />
         </button>
         <button className="home-sticker-cta" type="button" onClick={coachGo}>{coach.action}<span aria-hidden="true">↗</span></button>
       </section>
