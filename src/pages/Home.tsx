@@ -155,7 +155,10 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     <div className="home-sticker">
       <header className="home-sticker-top"><span>{formatDate(today)}</span><span>小芽的健康俱樂部</span></header>
       <section className="home-sticker-hero" aria-labelledby="coach-title">
-        <span className="home-sticker-spark" aria-hidden="true">✳</span>
+        {/* 用 SVG 畫星芒：「✳」這個字在 iOS 會被換成綠色方塊的表情符號 */}
+        <span className="home-sticker-spark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 1.5c.9 6.3 4.2 9.6 10.5 10.5-6.3.9-9.6 4.2-10.5 10.5C11.1 16.2 7.8 12.9 1.5 12 7.8 11.1 11.1 7.8 12 1.5Z" fill="#ffd84a" stroke="#243329" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+        </span>
         <span className="home-sticker-eyebrow">小芽教練</span>
         <h1 id="coach-title">{logs.length ? (trainedToday ? '今天的紀錄' : '今天想動一動嗎？') : '先記下今天的一餐'}</h1>
         <p key={showExtraTip ? 'tip' : 'message'} className="home-sticker-message coach-message" aria-live="polite">{showExtraTip ? coach.tip : coach.message}</p>
