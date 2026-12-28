@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Icon } from './components'
+import { Icon, NumInput } from './components'
 import { db, type Exercise, type PlanItem, type WorkoutSession } from './db'
 import ExercisePicker from './ExercisePicker'
 import { localImage, remoteImage, SINGLE_FRAME } from './data/exerciseLib'
@@ -360,13 +360,7 @@ function Stepper(props: { label: string; value: number; step: number; onChange: 
       <small>{label}</small>
       <div>
         <button onClick={() => set(value - step)} aria-label={`${label} 減少`}>−</button>
-        <input
-          type="number"
-          inputMode="decimal"
-          aria-label={label}
-          value={value}
-          onChange={(e) => set(parseFloat(e.target.value) || 0)}
-        />
+        <NumInput ariaLabel={label} value={value} onChange={set} />
         <button onClick={() => set(value + step)} aria-label={`${label} 增加`}>＋</button>
       </div>
     </div>

@@ -46,6 +46,10 @@ export function NumInput(props: {
       step={step}
       min={min}
       value={text}
+      // 欄位是 0 時點進去先清空：不然很容易接著打成「025」，或忘了刪掉 0
+      onFocus={() => { if (Number(text) === 0) setText('') }}
+      // 沒填就離開：顯示回目前的數值
+      onBlur={() => { if (text.trim() === '') setText(String(value)) }}
       onChange={(e) => {
         setText(e.target.value)
         const n = parseFloat(e.target.value)
