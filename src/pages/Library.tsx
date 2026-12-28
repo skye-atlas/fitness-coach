@@ -8,6 +8,7 @@ import { ExercisePreview } from '../WorkoutPlayer'
 import { LineChart } from '../components'
 import { daysBetween, r1 } from '../nutrition'
 import { e1rm, setsText } from '../workout'
+import { useBackClose } from '../back'
 
 const PAGE = 40
 
@@ -138,6 +139,7 @@ function LibInfo({ e }: { e: LibExercise }) {
 
 /** 從畫面下方滑出的面板：看完關掉就回到原本的清單位置 */
 function Sheet({ title, sub, onClose, children, footer }: { title: string; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useBackClose(true, onClose)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     document.addEventListener('keydown', onKey)

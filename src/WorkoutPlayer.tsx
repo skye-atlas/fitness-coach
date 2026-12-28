@@ -4,6 +4,7 @@ import { db, type Exercise, type PlanItem, type WorkoutSession } from './db'
 import ExercisePicker from './ExercisePicker'
 import { localImage, remoteImage, SINGLE_FRAME } from './data/exerciseLib'
 import { oneSet, previousRecord, progressionHint } from './workout'
+import { useBackClose } from './back'
 
 const REST_SECONDS = 90
 
@@ -63,6 +64,7 @@ export default function WorkoutPlayer(props: {
   onClose: () => void
 }) {
   const { session, sessions, exercises, onClose } = props
+  useBackClose(true, onClose)
   const plan = session.plan ?? []
   const [idx, setIdx] = useState(() => {
     // 從第一個還沒做完的動作開始

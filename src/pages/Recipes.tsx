@@ -5,6 +5,7 @@ import { db, type Food, type Recipe } from '../db'
 import { foodMacros, r0, r1, recipeDetail, recipeMacros, unitOf } from '../nutrition'
 import { FoodPicker } from './Foods'
 import RecipeImport from './RecipeImport'
+import { useBackClose } from '../back'
 
 interface Shared {
   foods: Food[]
@@ -188,6 +189,7 @@ export function PlanCalendar({ recipes, fmap, onEdit }: { recipes: Recipe[]; fma
 
 function RecipeEditor(props: { recipe: Recipe; foods: Food[]; fmap: Map<number, Food>; plannedIds: number[]; onClose: () => void }) {
   const { recipe, foods, fmap, plannedIds, onClose } = props
+  useBackClose(true, onClose)
   const [picking, setPicking] = useState(false)
   const [notes, setNotes] = useState(recipe.notes ?? '')
   const [msg, setMsg] = useState('')

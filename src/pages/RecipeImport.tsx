@@ -4,6 +4,7 @@ import { MacroStats } from '../components'
 import { db, type Food } from '../db'
 import { r0, r1, sumMacros, type Macros } from '../nutrition'
 import { PromptAndPaste } from './AiImport'
+import { useBackClose } from '../back'
 
 interface Row extends ImportedRecipeItem {
   include: boolean
@@ -21,6 +22,7 @@ const norm = (s: string) => s.replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/
  * 食材庫已有的一律用自己的數值；AI 給的只用在新食材上，並標示為估算。
  */
 export default function RecipeImport({ foods, onDone, onCancel }: { foods: Food[]; onDone: (recipeId: number) => void; onCancel: () => void }) {
+  useBackClose(true, onCancel)
   const [text, setText] = useState('')
   const [name, setName] = useState('')
   const [rows, setRows] = useState<Row[]>([])

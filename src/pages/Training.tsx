@@ -10,6 +10,7 @@ import ExercisePicker from '../ExercisePicker'
 import { addDays, formatDate, ymd } from '../nutrition'
 import { oneSet, planFromSession, sessionFor, setsByExercise, setsText, templatePlan, TEMPLATES } from '../workout'
 import WorkoutPlayer from '../WorkoutPlayer'
+import { useBackClose } from '../back'
 
 export default function Training() {
   const today = ymd(new Date())
@@ -208,6 +209,7 @@ function SessionEditor(props: {
   onPlay: () => void
 }) {
   const { session, sessions, exercises, emap, onClose, onPlay } = props
+  useBackClose(true, onClose)
   // 預設接著上一組的動作；還沒有任何一組時先選動作
   const [exerciseId, setExerciseId] = useState(() => session.sets[session.sets.length - 1]?.exerciseId ?? 0)
   const [picking, setPicking] = useState(false)

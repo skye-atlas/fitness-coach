@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Icon, MacroStats, NumInput, PageTitle, Seg } from '../components'
 import { BREAKFAST_GROUPS, db, type Food, type MealType, type Recipe } from '../db'
 import { goalsOn } from '../goals'
+import { useBackClose } from '../back'
 import { useFoods, useSettings } from '../hooks'
 import {
   addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros, isCompleteDay, unitOf } from '../nutrition'
@@ -57,6 +58,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const settings = useSettings()
   const goalHistory = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
   const [adding, setAdding] = useState(false)
+  useBackClose(adding, () => setAdding(false))
   const [feedback, setFeedback] = useState('')
   const [date, setDate] = useState(ymd(new Date()))
   const logs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date]) ?? []

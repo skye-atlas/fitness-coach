@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { detachLayers, hasLayers, setRootHandler } from './back'
 import Home from './pages/Home'
 import Diet from './pages/Diet'
 import Training from './pages/Training'
@@ -18,7 +19,26 @@ type TabKey = (typeof TABS)[number]['key']
 
 export default function App() {
   const [tab, setTab] = useState<TabKey>('home')
+  // 分頁切換記進瀏覽紀錄：系統的返回手勢／返回鍵會回到上一個分頁
+  useEffect(() => {
+    history.replaceState({ tab: 'home' }, '')
+    setRootHandler((state) => {
+      const t = (state as { tab?: TabKey } | null)?.tab
+      setTab(TABS.some((x) => x.key === t) ? t! : 'home')
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    })
+    return () => setRootHandler(null)
+  }, [])
   const navigate = (next: TabKey) => {
+    if (next !== tab) {
+      // 還有子畫面開著（例如新增餐點）就直接取代它那一格，避免返回時回到已經不存在的畫面
+      if (hasLayers()) {
+        detachLayers()
+        history.replaceState({ tab: next }, '')
+      } else {
+        history.pushState({ tab: next }, '')
+      }
+    }
     setTab(next)
     window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
   }
