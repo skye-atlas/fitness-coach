@@ -266,6 +266,7 @@ export function recommend(
 
 /** 核心動作的目標依動作而定：撐體類計時，其餘計次 */
 export function repsFor(e: Exercise, slot: Slot): string {
+  if (e.timed) return '20–30 秒'
   if (e.muscle !== '核心') return slot.reps
   return /棒式|plank|bridge/i.test(`${e.name} ${e.nameEn ?? ''}`) ? '30 秒' : '12–15'
 }

@@ -7,7 +7,9 @@
     "level": "beginner",
     "mechanic": "isolation",
     "equipment": "machine",
-    "primaryMuscles": ["shoulders"],
+    "primaryMuscles": [
+      "shoulders"
+    ],
     "secondaryMuscles": [],
     "instructions": [
       "Adjust the seat so your shoulders line up with the machine's pivot points, then sit with your back against the pad and your arms resting inside the arm pads.",
@@ -16,7 +18,10 @@
       "Repeat for the recommended number of repetitions. Choose a weight you can lift without shrugging or leaning."
     ],
     "category": "strength",
-    "images": ["Machine_Lateral_Raise/0.jpg", "Machine_Lateral_Raise/1.jpg"],
+    "images": [
+      "Machine_Lateral_Raise/0.jpg",
+      "Machine_Lateral_Raise/1.jpg"
+    ],
     "credit": {
       "author": "Goulart",
       "source": "wger",
@@ -24,5 +29,59 @@
       "license": "CC BY-SA 4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
     }
+  },
+  {
+    "id": "Machine_Hip_Thrust",
+    "name": "Machine Hip Thrust",
+    "zh": "器械臀推",
+    "force": "push",
+    "level": "beginner",
+    "mechanic": "compound",
+    "equipment": "machine",
+    "primaryMuscles": [
+      "glutes"
+    ],
+    "secondaryMuscles": [
+      "hamstrings",
+      "quadriceps"
+    ],
+    "instructions": [
+      "Sit on the machine with your upper back against the back pad, feet flat on the platform about shoulder-width apart, and fasten the belt or pad across your hips.",
+      "Brace your core, then drive through your heels to push your hips up until your torso and thighs form a straight line. Squeeze your glutes at the top.",
+      "Lower your hips under control back to the starting position without letting the weight rest.",
+      "Keep your chin slightly tucked and avoid arching your lower back at the top."
+    ],
+    "category": "strength",
+    "images": [
+      "Machine_Hip_Thrust/0.jpg",
+      "Machine_Hip_Thrust/1.jpg"
+    ],
+    "imageNote": "示範圖為槓鈴臀推：髖部動作相同，差別在器材。"
+  },
+  {
+    "id": "Leg_Raise_Hold",
+    "name": "Lying Leg Raise Hold",
+    "zh": "仰臥靜態抬腿",
+    "force": "static",
+    "level": "beginner",
+    "mechanic": "isolation",
+    "equipment": "body only",
+    "primaryMuscles": [
+      "abdominals"
+    ],
+    "secondaryMuscles": [],
+    "instructions": [
+      "Lie on your back on a bench or decline board and hold the top of the bench or the handles behind your head.",
+      "Keeping your legs straight and together, raise them off the bench and hold them still at the chosen angle.",
+      "Keep your abs tight and your lower back pressed down; breathe normally for the whole hold.",
+      "The closer your legs are to parallel with the floor, the harder the hold. Stop when your lower back starts to arch."
+    ],
+    "category": "strength",
+    "images": [
+      "Leg_Raise_Hold/0.jpg"
+    ],
+    "timed": true,
+    "singleFrame": true,
+    "imageNote": "示範圖取自仰臥舉腿的抬起姿勢；實際角度依你停住的位置。"
   }
 ]

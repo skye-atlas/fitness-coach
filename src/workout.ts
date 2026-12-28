@@ -78,7 +78,7 @@ export function progressionHint(prevSets: WorkoutSet[], reps: string): string {
  * 一次訓練中某個動作的組數摘要。連續相同的組合併：
  * 全部相同寫成「40 kg × 12 次 × 3 組」；有變化時逐段列出，例如「12 kg × 8、12 kg × 10 × 2 組」。
  */
-export function setsText(sets: WorkoutSet[]): string {
+export function setsText(sets: WorkoutSet[], timed = false): string {
   const runs: { weight: number; reps: number; n: number }[] = []
   for (const s of sets) {
     const last = runs[runs.length - 1]
@@ -86,9 +86,13 @@ export function setsText(sets: WorkoutSet[]): string {
     else runs.push({ weight: s.weight, reps: s.reps, n: 1 })
   }
   if (!runs.length) return ''
+  if (timed) return runs.map((r) => `${r.reps} 秒${runs.length === 1 || r.n > 1 ? ` × ${r.n} 組` : ''}`).join('、')
   if (runs.length === 1) return `${runs[0].weight} kg × ${runs[0].reps} 次 × ${runs[0].n} 組`
   return runs.map((r) => `${r.weight} kg × ${r.reps}${r.n > 1 ? ` × ${r.n} 組` : ''}`).join('、')
 }
+
+/** 單一組的文字：計時動作是「20 秒」，其餘是「40 kg × 12」 */
+export const oneSet = (s: WorkoutSet, timed = false) => (timed ? `${s.reps} 秒` : `${s.weight} kg × ${s.reps}`)
 
 /** 把一串組數依動作分組，保留第一次出現的順序 */
 export function setsByExercise(sets: WorkoutSet[]): [exerciseId: number, sets: WorkoutSet[]][] {

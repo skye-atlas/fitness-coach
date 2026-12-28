@@ -12,7 +12,23 @@ import { e1rm, setsText } from '../workout'
 const PAGE = 40
 
 /** 動作的進步趨勢：每次訓練取最重的一組和估計最大肌力（由重量與次數推算），至少兩次有重量的紀錄才畫 */
-function Progress({ past }: { past: { date: string; sets: WorkoutSet[] }[] }) {
+function Progress({ past, timed }: { past: { date: string; sets: WorkoutSet[] }[]; timed?: boolean }) {
+  // 計時動作：看每次訓練撐最久的那一組
+  if (timed) {
+    const best = new Map<string, number>()
+    for (const p of past) for (const s of p.sets) if (s.reps > 0) best.set(p.date, Math.max(best.get(p.date) ?? 0, s.reps))
+    const pts = [...best].map(([date, sec]) => ({ date, sec })).sort((a, b) => a.date.localeCompare(b.date))
+    if (pts.length < 2) return null
+    const first = pts[0], last = pts[pts.length - 1]
+    const line = pts.map((p) => ({ x: daysBetween(first.date, p.date), y: p.sec }))
+    return (
+      <>
+        <h3>進步趨勢</h3>
+        <LineChart xLabels={[first.date.slice(5), last.date.slice(5)]} series={[{ color: 'var(--accent)', points: line }, { color: 'var(--accent)', dots: true, points: line }]} />
+        <p className="muted" style={{ marginTop: 8 }}>{pts.length} 次訓練：單組最久 {first.sec} → {last.sec} 秒</p>
+      </>
+    )
+  }
   // past 是新到舊；同一天多筆合併成一點
   const byDate = new Map<string, { top: number; est: number }>()
   for (const p of past) {
@@ -103,12 +119,13 @@ function LibInfo({ e }: { e: LibExercise }) {
       {NON_STRENGTH.has(e.id) && <p className="note">這是{CATEGORY_ZH[e.category]}類動作，不會被排進重訓的推薦課表。</p>}
       {e.instructions.length > 0 && (
         <details style={{ marginTop: 8 }}>
-          <summary>{e.credit ? '操作說明（英文）' : '操作說明（原始英文）'}</summary>
+          <summary>{e.credit || e.imageNote ? '操作說明（英文）' : '操作說明（原始英文）'}</summary>
           <ol className="lib-steps" lang="en" style={{ marginTop: 8 }}>
             {e.instructions.map((s, i) => <li key={i}>{s}</li>)}
           </ol>
         </details>
       )}
+      {e.imageNote && <p className="note">{e.imageNote}</p>}
       {e.credit && (
         <p className="note">
           示範圖片擷取自 <a href={e.credit.url} target="_blank" rel="noreferrer">{e.credit.source}</a> 的影片，作者 {e.credit.author}，
@@ -246,7 +263,7 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
                     {e.noAuto && <span className="sub">不自動排入</span>}
                   </span>
                   <span className={past.length ? 'lib-last' : 'sub'}>
-                    {past.length ? `${past[0].date.slice(5)}　${setsText(past[0].sets)}` : '尚未訓練'}
+                    {past.length ? `${past[0].date.slice(5)}　${setsText(past[0].sets, e.timed)}` : '尚未訓練'}
                   </span>
                 </span>
                 <span className="lib-chevron" aria-hidden="true">›</span>
@@ -299,7 +316,7 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
               {openedPast.slice(0, 3).map((p, i) => (
                 <li key={i}>
                   <span className="num muted" style={{ flex: 'none' }}>{p.date.slice(5)}</span>
-                  <span className="grow">{setsText(p.sets)}</span>
+                  <span className="grow">{setsText(p.sets, opened.timed)}</span>
                 </li>
               ))}
             </ul>
@@ -307,10 +324,14 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
             <p className="muted">還沒有訓練紀錄。</p>
           )}
 
-          <Progress past={openedPast} />
+          <Progress past={openedPast} timed={opened.timed} />
 
           {openedInfo && <LibInfo e={openedInfo} />}
 
+          <label className="row" style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={!!opened.timed} onChange={(ev) => db.exercises.update(opened.id, { timed: ev.target.checked || undefined })} />
+            <span>計時動作（每組記秒數，不記重量）</span>
+          </label>
           <label className="row" style={{ marginTop: 12 }}>
             <input type="checkbox" checked={!!opened.noAuto} onChange={(ev) => db.exercises.update(opened.id, { noAuto: ev.target.checked || undefined })} />
             <span>不自動排入課表（仍可手動選用）</span>
@@ -374,7 +395,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
         const matches = db.exercises.filter((item) => item.media === e.id)
         // 以前加入過又移除的動作：恢復原本那一筆，紀錄與備註都接得回來
         if (await matches.first()) await matches.modify({ archived: false })
-        else await db.exercises.add({ name, nameEn: e.name, muscle: muscleOf(e), media: e.id })
+        else await db.exercises.add({ name, nameEn: e.name, muscle: muscleOf(e), media: e.id, ...(e.timed ? { timed: true } : {}) })
       })
       setFeedback(`已把「${name}」加入我的動作。`)
     } catch {
@@ -470,7 +491,7 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
         >
           <ExercisePreview exercise={{ name: nameOf(opened), nameEn: opened.name, media: opened.id }} />
           <LibInfo e={opened} />
-          {!CURATED[opened.id] && !opened.credit && <p className="note">中文名稱依英文原名翻譯，未逐一校對；大圖需要連上網路才會顯示。</p>}
+          {!CURATED[opened.id] && !opened.credit && !opened.imageNote && <p className="note">中文名稱依英文原名翻譯，未逐一校對；大圖需要連上網路才會顯示。</p>}
         </Sheet>
       )}
     </>

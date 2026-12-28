@@ -69,6 +69,8 @@ export interface Exercise {
   muscle: string
   /** 動作備註（例如座椅位置、握法、要注意的地方），訓練模式做到這個動作時顯示 */
   cue?: string
+  /** 計時動作（靜態撐住的動作）：每組記秒數、不記重量。秒數存在 WorkoutSet.reps，weight 固定為 0 */
+  timed?: boolean
   /** 不自動排入推薦課表；手動選用與紀錄不受影響 */
   noAuto?: boolean
   /** 示範素材資料夾：public/exercises/<media>/0.jpg（起始）與 1.jpg（結束）；未設定時顯示替代畫面 */

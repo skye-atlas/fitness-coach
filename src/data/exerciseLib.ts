@@ -17,6 +17,12 @@ export interface LibExercise {
   category: string
   images: string[]
   /** 補充動作的圖片出處（來源資料庫沒有、另外補進來的動作才有） */
+  /** 計時動作：每組記秒數、不記重量 */
+  timed?: boolean
+  /** 示範圖只有一張（靜態動作），不輪播 */
+  singleFrame?: boolean
+  /** 示範圖的補充說明（例如借用相近動作的照片） */
+  imageNote?: string
   credit?: { author: string; source: string; url: string; license: string; licenseUrl: string }
 }
 
@@ -35,6 +41,8 @@ const NAMES: Record<string, string> = names
 
 /** 來源資料庫沒有、另外補進來的動作（圖片已放在 public/exercises/，出處見各筆的 credit 與 SOURCE.md） */
 const EXTRA = extra as (LibExercise & { zh: string })[]
+/** 示範圖只有一張的動作 */
+export const SINGLE_FRAME = new Set(EXTRA.filter((e) => e.singleFrame).map((e) => e.id))
 const EXTRA_NAMES: Record<string, string> = Object.fromEntries(EXTRA.map((e) => [e.id, e.zh]))
 
 /** 動作的中文名稱；查不到時回傳 undefined */

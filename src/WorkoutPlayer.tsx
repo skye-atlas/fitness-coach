@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { Icon } from './components'
 import { db, type Exercise, type PlanItem, type WorkoutSession } from './db'
 import ExercisePicker from './ExercisePicker'
-import { localImage, remoteImage } from './data/exerciseLib'
-import { previousRecord, progressionHint } from './workout'
+import { localImage, remoteImage, SINGLE_FRAME } from './data/exerciseLib'
+import { oneSet, previousRecord, progressionHint } from './workout'
 
 const REST_SECONDS = 90
 
@@ -18,7 +18,7 @@ export function ExercisePreview({ exercise }: { exercise: Pick<Exercise, 'name' 
   useEffect(() => {
     setStage(0)
     setFrame(0)
-    if (!media || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!media || SINGLE_FRAME.has(media) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const t = setInterval(() => setFrame((f) => 1 - f), 1400)
     return () => clearInterval(t)
   }, [media])
@@ -29,6 +29,14 @@ export function ExercisePreview({ exercise }: { exercise: Pick<Exercise, 'name' 
         <Icon name="training" size={56} />
         <span>{exercise.nameEn ?? exercise.name}</span>
         <small>尚無示範圖片</small>
+      </div>
+    )
+  }
+  // 靜態動作只有一張圖：不輪播、不能切換
+  if (SINGLE_FRAME.has(media)) {
+    return (
+      <div className="wp-preview">
+        <img src={stage === 0 ? localImage(media, 0) : remoteImage(media, 0)} alt={`${exercise.name}的姿勢`} onError={() => setStage(2)} />
       </div>
     )
   }
@@ -75,6 +83,8 @@ export default function WorkoutPlayer(props: {
 
   const item: PlanItem | undefined = plan[idx]
   const exercise = item ? exercises.find((e) => e.id === item.exerciseId) : undefined
+  // 計時動作：每組記秒數、不記重量
+  const timed = !!exercise?.timed
   const done = item ? session.sets.filter((s) => s.exerciseId === item.exerciseId) : []
   const prev = item ? previousRecord(sessions, session, item.exerciseId) : null
   const resting = restEnd > now
@@ -121,8 +131,8 @@ export default function WorkoutPlayer(props: {
   useEffect(() => {
     if (exerciseId == null) return
     const last = done[done.length - 1] ?? prev?.sets[0]
-    setWeight(last?.weight ?? 0)
-    setReps(last?.reps ?? 10)
+    setWeight(timed ? 0 : last?.weight ?? 0)
+    setReps(last?.reps ?? (timed ? 20 : 10))
     setRir(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exerciseId])
@@ -130,7 +140,7 @@ export default function WorkoutPlayer(props: {
   async function completeSet() {
     if (!item) return
     await db.sessions.update(session.id, {
-      sets: [...session.sets, { exerciseId: item.exerciseId, weight, reps, rir: rir ?? undefined }],
+      sets: [...session.sets, { exerciseId: item.exerciseId, weight: timed ? 0 : weight, reps, rir: timed ? undefined : rir ?? undefined }],
     })
     setRir(null)
     const finishedAll = isLast && done.length + 1 >= item.sets
@@ -182,7 +192,7 @@ export default function WorkoutPlayer(props: {
     go(next.length - 1)
   }
 
-  const hint = item && prev ? progressionHint(prev.sets, item.reps) : ''
+  const hint = item && prev && !timed ? progressionHint(prev.sets, item.reps) : ''
 
   return (
     <div className="wp" role="dialog" aria-modal="true" aria-label="訓練模式">
@@ -228,8 +238,10 @@ export default function WorkoutPlayer(props: {
               </p>
               <p className="wp-prev">
                 {prev
-                  ? `上次（${prev.date.slice(5)}）：${prev.sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')}`
-                  : '這個動作還沒有紀錄，先從輕的重量開始，找到能完成目標次數的重量。'}
+                  ? `上次（${prev.date.slice(5)}）：${prev.sets.map((s) => oneSet(s, timed)).join('、')}`
+                  : timed
+                    ? '這個動作還沒有紀錄，撐到姿勢開始跑掉就停，記下秒數。'
+                    : '這個動作還沒有紀錄，先從輕的重量開始，找到能完成目標次數的重量。'}
               </p>
               {cueDraft != null ? (
                 <div className="wp-cue-edit">
@@ -290,10 +302,10 @@ export default function WorkoutPlayer(props: {
             ) : (
               <section className="wp-panel">
                 <div className="wp-steppers">
-                  <Stepper label="重量 kg" value={weight} step={2.5} onChange={setWeight} />
-                  <Stepper label="次數" value={reps} step={1} onChange={setReps} />
+                  {!timed && <Stepper label="重量 kg" value={weight} step={2.5} onChange={setWeight} />}
+                  <Stepper label={timed ? '撐住秒數' : '次數'} value={reps} step={timed ? 5 : 1} onChange={setReps} />
                 </div>
-                <div className="wp-rir" role="group" aria-label="這一組剩餘可完成次數（RIR，選填）">
+                <div className="wp-rir" role="group" hidden={timed} aria-label="這一組剩餘可完成次數（RIR，選填）">
                   <small>還能再做幾下（選填）</small>
                   <div>
                     {[0, 1, 2, 3, 4].map((n) => (
@@ -316,7 +328,7 @@ export default function WorkoutPlayer(props: {
                   <li key={i} className={s ? 'done' : i === done.length ? 'current' : ''}>
                     <span className="wp-set-no">{s ? '✓' : i + 1}</span>
                     <span className="grow">第 {i + 1} 組</span>
-                    <span>{s ? `${s.weight} kg × ${s.reps}${s.rir != null ? ` · RIR ${s.rir}` : ''}` : i === done.length ? '進行中' : '待完成'}</span>
+                    <span>{s ? `${oneSet(s, timed)}${s.rir != null ? ` · RIR ${s.rir}` : ''}` : i === done.length ? '進行中' : '待完成'}</span>
                   </li>
                 )
               })}

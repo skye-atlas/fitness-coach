@@ -68,7 +68,7 @@ export default function ExercisePicker(props: {
           await db.exercises.update(old.id, { archived: false })
           return old.id
         }
-        return db.exercises.add({ name: zhName(e.id) ?? e.name, nameEn: e.name, muscle: muscleOf(e), media: e.id })
+        return db.exercises.add({ name: zhName(e.id) ?? e.name, nameEn: e.name, muscle: muscleOf(e), media: e.id, ...(e.timed ? { timed: true } : {}) })
       })
       props.onPick(id)
     } finally {
