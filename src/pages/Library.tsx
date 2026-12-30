@@ -127,7 +127,12 @@ function LibInfo({ e }: { e: LibExercise }) {
         </details>
       )}
       {e.imageNote && <p className="note">{e.imageNote}</p>}
-      {e.credit && (
+      {e.credit?.permission && (
+        <p className="note">
+          示範照片來自 <a href={e.credit.url} target="_blank" rel="noreferrer">{e.credit.source}</a>，著作權屬原權利人，經授權使用（已裁切）。
+        </p>
+      )}
+      {e.credit && !e.credit.permission && (
         <p className="note">
           示範圖片擷取自 <a href={e.credit.url} target="_blank" rel="noreferrer">{e.credit.source}</a> 的影片，作者 {e.credit.author}，
           <a href={e.credit.licenseUrl} target="_blank" rel="noreferrer">{e.credit.license}</a>（已裁切）。

@@ -24,7 +24,8 @@ export interface LibExercise {
   singleFrame?: boolean
   /** 示範圖的補充說明（例如借用相近動作的照片） */
   imageNote?: string
-  credit?: { author: string; source: string; url: string; license: string; licenseUrl: string }
+  /** credit.permission 為 true：不是開放授權，是經權利人同意使用的照片 */
+  credit?: { source: string; url: string; author?: string; license?: string; licenseUrl?: string; permission?: boolean }
 }
 
 export const SOURCE = {

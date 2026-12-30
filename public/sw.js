@@ -4,7 +4,8 @@ const VERSION = '__VERSION__'
 const PRECACHE = /*__PRECACHE__*/ []
 
 const APP_CACHE = `app-${VERSION}`
-const MEDIA_CACHE = 'media-v1' // 動作示範圖：用到才快取，跨版本保留
+// 動作示範圖：用到才快取，跨版本保留。換掉既有動作的圖片時（同一個網址、不同內容）要把編號加一，舊圖才會被清掉重抓
+const MEDIA_CACHE = 'media-v2'
 // 伺服器若回應 Vary: Origin，帶 crossorigin 的程式與樣式請求會比對不到預先快取的版本，所以一律忽略 Vary
 const MATCH = { ignoreVary: true }
 // 安裝設定的網址帶有版本參數，離線時比對要忽略它
@@ -26,7 +27,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('app-') && k !== APP_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('app-') && k !== APP_CACHE) || (k.startsWith('media-') && k !== MEDIA_CACHE)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })

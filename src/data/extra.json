@@ -141,9 +141,13 @@
     ],
     "category": "strength",
     "images": [
-      "Swiss_Ball_Plank_Leg_Lift/0.jpg"
+      "Swiss_Ball_Plank_Leg_Lift/0.jpg",
+      "Swiss_Ball_Plank_Leg_Lift/1.jpg"
     ],
-    "singleFrame": true,
-    "imageNote": "示範圖為一般棒式。實際做法是手肘撐在球上，雙腳輪流往後上方抬起。"
+    "credit": {
+      "source": "Muscle & Fitness",
+      "url": "https://www.muscleandfitness.com/exercise/workouts/abs-and-core-exercises/swiss-ball-plank-leg-lift/",
+      "permission": true
+    }
   }
 ]
