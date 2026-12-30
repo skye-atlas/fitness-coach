@@ -1,3 +1,4 @@
+import aliases from './aliases.json'
 import curated from './curated.json'
 import extra from './extra.json'
 import names from './names.json'
@@ -44,6 +45,27 @@ const EXTRA = extra as (LibExercise & { zh: string })[]
 /** 示範圖只有一張的動作 */
 export const SINGLE_FRAME = new Set(EXTRA.filter((e) => e.singleFrame).map((e) => e.id))
 const EXTRA_NAMES: Record<string, string> = Object.fromEntries(EXTRA.map((e) => [e.id, e.zh]))
+
+/** 搜尋用的別名：健身房或其他來源常用、但和動作庫名稱不同的說法 */
+const ALIASES: Record<string, string[]> = aliases
+/** 同義詞：文字裡出現左邊任一個詞，就當成也寫了其他幾個 */
+const SYNONYMS: string[][] = [
+  ['抗力球', '瑜珈球', '瑜伽球'],
+  ['機械式', '器械', '機器'],
+  ['槓片式', '槓桿式'],
+  ['棒式', '平板支撐'],
+  ['舉腿', '抬腿'],
+]
+
+/**
+ * 組出搜尋要比對的文字：名稱以外，加上別名和同義詞（全部轉小寫）。
+ * @param media 動作庫的動作 id（我的動作存的是 media）
+ */
+export function searchText(media: string | undefined, ...texts: (string | undefined)[]): string {
+  let s = [...texts, ...(media ? (ALIASES[media] ?? []) : [])].filter(Boolean).join(' ').toLowerCase()
+  for (const group of SYNONYMS) if (group.some((w) => s.includes(w))) s += ' ' + group.join(' ')
+  return s
+}
 
 /** 動作的中文名稱；查不到時回傳 undefined */
 export const zhName = (id: string): string | undefined => CURATED[id] ?? NAMES[id] ?? EXTRA_NAMES[id]

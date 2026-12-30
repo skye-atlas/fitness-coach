@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CURATED, loadLibrary, muscleOf, thumbImage, zhName, type LibExercise } from './data/exerciseLib'
+import { CURATED, loadLibrary, muscleOf, searchText, thumbImage, zhName, type LibExercise } from './data/exerciseLib'
 import { db, type Exercise, type WorkoutSession } from './db'
 
 const LIB_LIMIT = 12
@@ -45,15 +45,15 @@ export default function ExercisePicker(props: {
   }, [sessions])
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w))
+  const hit = (text: string) => words.every((w) => text.includes(w))
   // 我的動作：最近練過的排前面；肌群不在預設分類裡的也照樣列出
   const mine = exercises
-    .filter((e) => !e.archived && hit(`${e.name} ${e.nameEn ?? ''} ${e.muscle}`))
+    .filter((e) => !e.archived && hit(searchText(e.media, e.name, e.nameEn, e.muscle)))
     .sort((a, b) => (lastDate.get(b.id) ?? '').localeCompare(lastDate.get(a.id) ?? '') || a.name.localeCompare(b.name, 'zh-Hant'))
   const mineMedia = new Set(exercises.filter((e) => !e.archived && e.media).map((e) => e.media))
   const fromLib = searching && lib
     ? lib
-        .filter((e) => !mineMedia.has(e.id) && hit(`${zhName(e.id) ?? ''} ${e.name}`))
+        .filter((e) => !mineMedia.has(e.id) && hit(searchText(e.id, zhName(e.id), e.name)))
         .sort((a, b) => Number(!!CURATED[b.id]) - Number(!!CURATED[a.id]) || a.name.localeCompare(b.name))
     : []
 

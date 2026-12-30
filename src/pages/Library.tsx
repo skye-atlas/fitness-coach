@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { db, MUSCLES, type Exercise, type WorkoutSession, type WorkoutSet } from '../db'
 import {
-  CATEGORY_ZH, CURATED, EQUIPMENT_ZH, equipmentOf, LEVEL_ZH, loadLibrary, MUSCLE_ZH, muscleOf, NON_STRENGTH, SOURCE, thumbImage, zhName,
+  CATEGORY_ZH, CURATED, EQUIPMENT_ZH, equipmentOf, LEVEL_ZH, loadLibrary, MUSCLE_ZH, muscleOf, NON_STRENGTH, searchText, SOURCE, thumbImage, zhName,
   type LibExercise,
 } from '../data/exerciseLib'
 import { ExercisePreview } from '../WorkoutPlayer'
@@ -230,7 +230,7 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const list = exercises
     .filter((e) => !e.archived && (!muscle || e.muscle === muscle))
-    .filter((e) => words.every((w) => `${e.name} ${e.nameEn ?? ''}`.toLowerCase().includes(w)))
+    .filter((e) => { const hay = searchText(e.media, e.name, e.nameEn); return words.every((w) => hay.includes(w)) })
     // 最近練過的排前面，沒練過的依名稱
     .sort((a, b) => lastDate(b).localeCompare(lastDate(a)) || a.name.localeCompare(b.name, 'zh-Hant'))
   const removed = exercises.filter((e) => e.archived)
@@ -379,8 +379,8 @@ function Explore({ exercises, lib, error, feedback, setFeedback }: {
         if (category && e.category !== category) return false
         if (muscle && muscleOf(e) !== muscle) return false
         if (equipment && (e.equipment ?? '') !== equipment) return false
-        // 中文名稱與英文原名都能搜尋
-        const hay = `${zhName(e.id) ?? ''} ${e.name}`.toLowerCase()
+        // 中文名稱、英文原名、別名與同義詞都能搜尋
+        const hay = searchText(e.id, zhName(e.id), e.name)
         return words.every((w) => hay.includes(w))
       })
       // 精選動作排前面，其餘依英文名稱

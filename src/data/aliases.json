@@ -1,0 +1,89 @@
+{
+  "Leverage_High_Row": [
+    "槓桿式高位划船機",
+    "Iso-Lateral High Row",
+    "Hammer Strength",
+    "獨立式高位划船",
+    "機械式高位划船"
+  ],
+  "Leverage_Iso_Row": [
+    "槓桿式單邊划船機",
+    "Iso-Lateral Row",
+    "Hammer Strength",
+    "機械式划船"
+  ],
+  "Leverage_Chest_Press": [
+    "槓桿式胸推機",
+    "Iso-Lateral Chest Press",
+    "Hammer Strength"
+  ],
+  "Leverage_Decline_Chest_Press": [
+    "槓桿式下斜胸推機",
+    "Hammer Strength"
+  ],
+  "Leverage_Incline_Chest_Press": [
+    "槓片式上斜胸推",
+    "Hammer Strength",
+    "Iso-Lateral Incline Press"
+  ],
+  "Leverage_Shoulder_Press": [
+    "槓桿式肩推機",
+    "Hammer Strength",
+    "Iso-Lateral Shoulder Press"
+  ],
+  "Leverage_Shrug": [
+    "槓桿式聳肩機",
+    "Hammer Strength"
+  ],
+  "Leverage_Deadlift": [
+    "槓桿式硬舉機",
+    "Hammer Strength"
+  ],
+  "Plate_Loaded_Lat_Pulldown": [
+    "Iso-Lateral Lat Pulldown",
+    "Hammer Strength",
+    "獨立式高位下拉",
+    "機械式下拉",
+    "槓桿式高位下拉"
+  ],
+  "Machine_Hip_Thrust": [
+    "Glute Drive",
+    "臀推機",
+    "機械式臀推",
+    "Hip Thrust Machine"
+  ],
+  "Machine_Lateral_Raise": [
+    "器械側平舉",
+    "側平舉機",
+    "Lateral Raise Machine"
+  ],
+  "Band_Assisted_Pull-Up": [
+    "輔助引體向上",
+    "Assisted Pull-Up",
+    "輔助繩",
+    "輔助帶"
+  ],
+  "Swiss_Ball_Plank_Leg_Lift": [
+    "Stability Ball",
+    "抗力球",
+    "瑜伽球",
+    "棒式抬腿",
+    "平板支撐抬腿",
+    "Plank Leg Raise"
+  ],
+  "Leg_Raise_Hold": [
+    "靜態舉腿",
+    "抬腿撐住",
+    "Leg Raise Hold",
+    "下斜抬腿"
+  ],
+  "Plank": [
+    "平板支撐"
+  ],
+  "Wide-Grip_Lat_Pulldown": [
+    "高位下拉"
+  ],
+  "Barbell_Hip_Thrust": [
+    "臀推"
+  ]
+}

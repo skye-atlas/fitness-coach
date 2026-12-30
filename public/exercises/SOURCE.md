@@ -9,4 +9,6 @@
 - 補充動作（來源資料庫沒有的）：資料放在 `src/data/extra.json`，不寫回 `exercises.json`。
   - `Machine_Lateral_Raise/0.jpg`、`1.jpg` 與對應縮圖：擷取自 wger（https://wger.de/en/exercise/1744/view/）的示範影片，作者 Goulart，授權 CC BY-SA 4.0（https://creativecommons.org/licenses/by-sa/4.0/）。修改：擷取第 1.5 秒與第 2.5 秒的畫面，裁切並縮小為 850×567。這三個圖檔依相同授權（CC BY-SA 4.0）提供。
   - `Machine_Hip_Thrust/`：沿用來源的 `Barbell_Hip_Thrust` 照片（未修改）。`Leg_Raise_Hold/0.jpg`：沿用來源的 `Flat_Bench_Lying_Leg_Raise/1.jpg`（未修改）。
+  - `Plate_Loaded_Lat_Pulldown/0.jpg`、`1.jpg` 與對應縮圖：擷取自 wger（https://wger.de/en/exercise/2623/view/）的示範影片，作者 Goulart，授權 CC BY-SA 4.0。修改：擷取第 1.5 秒與第 3.0 秒的畫面，裁切並縮小為 850×567。這三個圖檔依相同授權（CC BY-SA 4.0）提供。
+  - `Swiss_Ball_Plank_Leg_Lift/0.jpg`：沿用來源的 `Plank/0.jpg`（未修改）。
 - 中文名稱、肌群對應等補充資料放在 `src/data/`，不寫回原始資料。

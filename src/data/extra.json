@@ -83,5 +83,67 @@
     "timed": true,
     "singleFrame": true,
     "imageNote": "示範圖取自仰臥舉腿的抬起姿勢；實際角度依你停住的位置。"
+  },
+  {
+    "id": "Plate_Loaded_Lat_Pulldown",
+    "name": "Plate-Loaded Lat Pulldown",
+    "zh": "槓片式高位下拉",
+    "force": "pull",
+    "level": "beginner",
+    "mechanic": "compound",
+    "equipment": "machine",
+    "primaryMuscles": [
+      "lats"
+    ],
+    "secondaryMuscles": [
+      "biceps",
+      "middle back"
+    ],
+    "instructions": [
+      "Adjust the seat so the thigh pads hold your legs firmly, then sit down and grip both handles overhead.",
+      "Keeping your chest up, pull the handles down toward your shoulders by driving your elbows down and back. Exhale as you pull.",
+      "Squeeze your back briefly at the bottom, then let the handles rise under control until your arms are straight again.",
+      "Each side moves independently, so keep both arms moving at the same speed and avoid leaning back to swing the weight."
+    ],
+    "category": "strength",
+    "images": [
+      "Plate_Loaded_Lat_Pulldown/0.jpg",
+      "Plate_Loaded_Lat_Pulldown/1.jpg"
+    ],
+    "credit": {
+      "author": "Goulart",
+      "source": "wger",
+      "url": "https://wger.de/en/exercise/2623/view/",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+    }
+  },
+  {
+    "id": "Swiss_Ball_Plank_Leg_Lift",
+    "name": "Swiss Ball Forearm Plank with Leg Lift",
+    "zh": "瑜珈球前臂棒式抬腿",
+    "force": "static",
+    "level": "intermediate",
+    "mechanic": "compound",
+    "equipment": "exercise ball",
+    "primaryMuscles": [
+      "abdominals"
+    ],
+    "secondaryMuscles": [
+      "glutes",
+      "shoulders"
+    ],
+    "instructions": [
+      "Place your forearms on a stability ball and step your feet back until your body forms a straight line from head to heels.",
+      "Brace your abs and keep the ball still, then lift one leg straight up behind you without letting your hips rotate or sag.",
+      "Lower the leg under control and repeat with the other leg. Count each lift as one repetition.",
+      "Stop the set when your lower back starts to sag or the ball begins to wobble."
+    ],
+    "category": "strength",
+    "images": [
+      "Swiss_Ball_Plank_Leg_Lift/0.jpg"
+    ],
+    "singleFrame": true,
+    "imageNote": "示範圖為一般棒式。實際做法是手肘撐在球上，雙腳輪流往後上方抬起。"
   }
 ]

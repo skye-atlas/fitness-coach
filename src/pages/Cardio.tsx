@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Bar, Icon, NumInput, Stat } from '../components'
-import { db, type CardioLog, type Exercise, type WorkoutSession } from '../db'
+import { db, type Exercise, type WorkoutSession } from '../db'
 import {
   activityOf, CARDIO_ACTIVITIES, cardioAdvice, distanceOf, distanceText, estimateKcal, gaitOf, hasActualDistance, isCardio, paceOf,
   recentLowerBodySets, sessionLoad, settingText, speed,
@@ -61,8 +61,6 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   const otherActivities = CARDIO_ACTIVITIES.filter((a) => !recentKeys.includes(a.key))
   const { prev: sameSetting, advice } = cardioAdvice(logs, draft)
 
-  // 同一項目最近一次的紀錄，供「沿用上次」
-  const lastOfActivity = logs.find((l) => l.activity === activity)
 
   // 最近 7 天（含今天）的統計，和首頁、每週回顧用同一個範圍
   const monday = addDays(today, -6)
@@ -91,16 +89,6 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
     setFeedback('')
   }
 
-  /** 帶入上次同項目的設定與時間；心率和主觀強度每次不同，不帶 */
-  function reuseLast(l: CardioLog) {
-    setMinutes(l.minutes)
-    setSpeedText(l.speedKmh != null ? String(l.speedKmh) : '')
-    setIncline(l.inclinePct != null ? String(l.inclinePct) : '')
-    setLevel(l.level != null ? String(l.level) : '')
-    // 有速度的項目，距離由速度 × 時間帶出，不沿用上次存下來的估算值
-    setDistance(l.speedKmh == null && l.distanceKm != null ? String(activityOf(l.activity).meters ? Math.round(l.distanceKm * 1000) : l.distanceKm) : '')
-    setFeedback('')
-  }
 
   async function save() {
     if (!date || minutes <= 0) return
@@ -175,11 +163,6 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           </label>
         </div>
 
-        {lastOfActivity && (
-          <button className="btn block" style={{ marginTop: 10 }} onClick={() => reuseLast(lastOfActivity)}>
-            沿用上次（{lastOfActivity.date.slice(5)}：{[settingText(lastOfActivity), `${lastOfActivity.minutes} 分鐘`].filter(Boolean).join(' · ')}）
-          </button>
-        )}
 
         <div className="grid2" style={{ marginTop: 10 }}>
           {has('speed') && (
