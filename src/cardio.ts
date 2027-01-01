@@ -185,6 +185,31 @@ const settingKey = (e: Entry) => [e.activity, e.speedKmh ?? '', e.inclinePct ?? 
 /** 時長相差在這個範圍內才拿來比較：15 分鐘覺得輕鬆，不代表同樣設定做 30 分鐘也輕鬆 */
 const SAME_MINUTES = 5
 
+// 跑步機可能中途調速。除機台設定外，還需核對實際均速，避免把強度不同的紀錄當成相同表現。
+function comparableEffort(a: Entry, b: Entry) {
+  if (settingKey(a) !== settingKey(b) || Math.abs(a.minutes - b.minutes) > SAME_MINUTES) return false
+  const { fields } = activityOf(a.activity)
+  if (fields.includes('level') && a.level == null) return false
+  if (!fields.includes('distance')) return true
+  const x = speed(a), y = speed(b)
+  if (x == null || y == null) return a.level != null && x === y
+  return x.toFixed(1) === y.toFixed(1)
+}
+
+/** 以最新一筆為基準。心率與主觀強度看相近負荷，距離只比較相同時長且有實測值的紀錄。 */
+export function cardioComparison(logs: CardioLog[], activity: string, today: string) {
+  const list = logs.filter(l => l.activity === activity && l.date <= today && l.minutes > 0)
+  const latest = list[0]
+  if (!latest || !isCardio(activity)) return null
+  const earlier = list.filter(l => l.date < latest.date)
+  const similar = earlier.filter(l => comparableEffort(l, latest))
+  const heart = latest.avgHr ? similar.find(l => l.avgHr) : undefined
+  const effort = latest.rpe ? similar.find(l => l.rpe) : undefined
+  const distance = hasActualDistance(latest) ? earlier.find(l => l.minutes === latest.minutes
+    && settingKey(l) === settingKey(latest) && hasActualDistance(l)) : undefined
+  return { latest, heart, effort, distance }
+}
+
 export interface CardioAdvice {
   /** 上一次同樣設定的紀錄 */
   prev: CardioLog | null
@@ -200,10 +225,9 @@ export interface CardioAdvice {
  * @param logs 依日期新到舊排序
  */
 export function cardioAdvice(logs: CardioLog[], draft: Entry, date: string): CardioAdvice {
-  const key = settingKey(draft)
   // 日誌只存日期，無法確立同日先後。補登也只比較早於所選日期的有效紀錄。
   const same = logs.filter((l) => l.date < date && Number.isFinite(l.minutes) && l.minutes > 0
-    && settingKey(l) === key && Math.abs(l.minutes - draft.minutes) <= SAME_MINUTES)
+    && comparableEffort(draft, l))
   const prev = same[0] ?? null
   let advice = ''
   if (prev?.rpe != null) {

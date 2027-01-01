@@ -1,6 +1,6 @@
 import { expect, navigate, test } from './fixtures'
 
-test('最近吃過只帶入指定餐點，不繼承確認或複製整天，重複紀錄出現在常吃餐點', async ({ page }) => {
+test('簡化新增入口，手動輸入可用名稱帶入舊紀錄，保留未知營養素', async ({ page }) => {
   const btn = (name: string) => page.getByRole('button', { name, exact: true })
   await navigate(page, '飲食')
   await btn('前一天').tap()
@@ -15,8 +15,11 @@ test('最近吃過只帶入指定餐點，不繼承確認或複製整天，重�
   await expect(page.getByRole('button', { name: /已記完/ })).toHaveCount(0)
   await btn('後一天').tap()
   await btn('新增午餐').tap()
-  await page.getByText('最近吃過', { exact: true }).tap()
-  await page.getByRole('button', { name: /雜糧飯盒.*昨天/ }).tap()
+  await expect(page.getByRole('tab')).toHaveText(['AI 匯入', '從食譜', '手動輸入'])
+  await expect(page.getByRole('button', { name: '從剪貼簿貼上 AI 回覆' })).toBeVisible()
+  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByLabel('名稱', { exact: true }).fill('雜糧')
+  await page.getByRole('button', { name: /雜糧飯盒.*500 kcal/ }).tap()
   await expect(page.getByLabel(/熱量 kcal/)).toHaveValue('500')
   await expect(page.getByLabel('蛋白質 g')).toHaveValue('')
   await btn('加入午餐').tap()
@@ -27,7 +30,7 @@ test('最近吃過只帶入指定餐點，不繼承確認或複製整天，重�
   await expect(btn('標記今天已記完')).toBeVisible()
   await expect(page.getByText('複製昨天的飲食')).toHaveCount(0)
   await btn('新增午餐').tap()
-  await page.getByRole('tab', { name: '最近吃過' }).tap()
-  await btn('常吃的午餐').tap()
-  await expect(page.getByRole('button', { name: /雜糧飯盒.*2 次/ })).toBeVisible()
+  await expect(page.getByText(/最近吃過|常吃的午餐/)).toHaveCount(0)
+  await btn('返回日誌').tap()
+  await expect(page.getByRole('tab')).toHaveText(['飲食日誌', '我的食譜', '飲食計畫'])
 })

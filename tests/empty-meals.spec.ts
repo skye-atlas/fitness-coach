@@ -41,11 +41,11 @@ test('只記午餐後，空白餐次不產生紀錄，也不會收到早餐或�
   await expect(daily).not.toContainText(/早餐|晚餐|點心|未食用|待補/)
   await expect(button(page, '固定早餐')).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('#coach-title')).toHaveText('今天想動一動嗎？')
-  const next = page.locator('.coach-next')
-  const count = Number((await next.innerText()).split('/')[1].match(/\d+/)?.[0])
-  for (let i = 0; i < count; i++) {
-    await expect(page.locator('.home-sticker-hero')).not.toContainText(/早餐|平均各|接下來是|記錄晚餐|kcal/)
-    await next.tap()
+  await expect(page.locator('.home-sticker-hero')).not.toContainText(/早餐|平均各|接下來是|記錄晚餐|kcal/)
+  const other = page.getByRole('button', { name: /其他建議/ })
+  if (await other.count()) {
+    await other.tap()
+    await expect(page.locator('#other-tips')).not.toContainText(/早餐|平均各|接下來是|記錄晚餐|kcal/)
   }
   await navigate(page, '飲食')
   await button(page, '標記今天已記完').tap()

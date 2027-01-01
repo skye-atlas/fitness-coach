@@ -132,8 +132,89 @@ test('有效校正可取消，確認才改目標和來源，保留校正前的�
   expect(after.settings).toMatchObject({ tdee: 1850, kcalGoal: 1600, tdeeSource: 'calibrated' })
   expect(after.history).toMatchObject([{ source: 'baseline', kcalGoal: 1500 }, { source: 'calibrated', kcalGoal: 1600 }])
   await navigate(page, '設定')
+  await page.getByText('查看計畫詳情').tap()
   await expect(page.getByText(/數值來源：依紀錄校正/)).toBeVisible()
   await expect(page.getByText(/目前用的是預設數值/)).toHaveCount(0)
+})
+
+test('設定頁將攝取和消耗並排，現行目標與規劃預覽互相獨立', async ({ page }) => {
+  await loadTimeline(page, weights(() => 64), 1800)
+  await navigate(page, '設定')
+  const current = page.getByRole('region', { name: '目前計畫' })
+  const daily = current.locator(':scope > .plan-numbers .plan-energy .stat-value')
+  await expect(daily).toHaveText(['1800 kcal', '2000 kcal'])
+  await expect(current.locator('.plan-macros .stat-value')).toHaveText(['115 g', '211 g', '55 g'])
+  await expect(current.locator('.plan-training .stat-value')).toHaveText(['2 天', '60 分鐘'])
+  const details = current.getByText('查看計畫詳情')
+  const start = current.getByText(/本階段從 2026-01-01 開始/)
+  await expect(start).toBeHidden()
+  await details.tap()
+  await expect(start).toBeVisible()
+  await expect(current.getByText(/理論達成時間約 22 週/)).toBeVisible()
+  await details.tap()
+  await current.getByRole('button', { name: '重新規劃目標' }).tap()
+  await page.getByRole('tab', { name: '維持體重' }).tap()
+  await expect(current.locator('.planner-result .plan-energy .stat-value')).toHaveText(['2000 kcal', '2000 kcal'])
+  await expect(daily).toHaveText(['1800 kcal', '2000 kcal'])
+  expect(await current.locator('.plan-energy .stat-value').evaluateAll(els => els.every(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return el.scrollWidth <= el.clientWidth && range.getBoundingClientRect().height <= el.clientHeight
+  }))).toBe(true)
+})
+
+test('體態標示跨日量測，估算只用同日配對，體脂率目標與體重里程碑分開呈現', async ({ page }) => {
+  await seedTimeline(page, {
+    bodyLogs: [
+      { date: '2025-12-14', weight: 63, bodyFat: 33, waist: 85 },
+      { date: day(3), weight: 61.2, bodyFat: 32.7, waist: 82 },
+      { date: day(0), weight: 59.2 },
+    ],
+    settings: [{
+      id: 'main', kcalGoal: 1590, tdee: 1770, proteinGoal: 105, carbGoal: 180, fatGoal: 50,
+      weeklyWorkoutGoal: 2, weeklyCardioMinutes: 60, goalType: 'bodyFat', targetBodyFat: 27,
+      targetWeight: 55, phase: 'cut', planStartDate: '2026-01-01', planStartWeight: 63,
+    }],
+  })
+  await navigate(page, '設定')
+  await expect(page.getByText('目標體脂率 27%')).toBeVisible()
+  await navigate(page, '體態')
+  const hero = page.getByRole('region', { name: '最近一次測量' })
+  await expect(hero.locator('.body-measures .stat-value')).toHaveText(['59.2 kg', '32.7 %', '82.0 cm'])
+  await expect(hero.locator('time')).toHaveText([day(3), day(3)])
+  await expect(hero.getByText(/估算採用 2026-02-27/)).toBeVisible()
+  await expect(hero.locator('.body-composition .stat-value')).toHaveText(['20.0 kg', '41.2 kg'])
+  await expect(hero.locator('.body-composition .num')).toHaveText(['-0.8 kg', '-1.0 kg'])
+  await expect(hero.getByText(/脂肪量以同一天/)).toBeHidden()
+  await hero.getByText(/查看估算說明/).tap()
+  await expect(hero.getByText(/脂肪量以同一天/)).toBeVisible()
+  const progress = page.getByRole('region', { name: '目標進度' })
+  await expect(progress).toContainText('目標體脂率 27%')
+  await expect(progress).toContainText('2026-02-27 測得 32.7%')
+  await expect(progress.locator('.body-steps .stat-value')).toHaveText(['60.2 kg', '60.0 kg', '55.0 kg'])
+  await expect(progress.locator('.milestones')).toBeHidden()
+  await progress.getByText('查看全部里程碑').tap()
+  await expect(progress.locator('.milestones li.next')).toContainText('60 kg')
+  await expect(progress.locator('.milestones li.reached')).toHaveCount(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('缺少近期體重時不標示里程碑已達成，單項量測不能湊出脂肪量', async ({ page }) => {
+  await seedTimeline(page, {
+    bodyLogs: [{ date: day(10), weight: 55 }, { date: day(0), bodyFat: 29 }],
+    settings: [{
+      id: 'main', kcalGoal: 1590, tdee: 1770, proteinGoal: 105, carbGoal: 180, fatGoal: 50,
+      weeklyWorkoutGoal: 2, goalType: 'weight', targetBodyFat: 27,
+      targetWeight: 55, phase: 'cut', planStartDate: '2026-01-01', planStartWeight: 63,
+    }],
+  })
+  await navigate(page, '體態')
+  const progress = page.getByRole('region', { name: '目標進度' })
+  await expect(progress.locator('.body-steps .stat-value')).toHaveText(['待量測', '55.0 kg'])
+  await expect(progress.getByText(/目標體脂率/)).toHaveCount(0)
+  await expect(page.getByText('估計脂肪量')).toHaveCount(0)
+  await progress.getByText('查看全部里程碑').tap()
+  await expect(progress.locator('.milestones li.next, .milestones li.reached')).toHaveCount(0)
 })
 
 test('近期沒有量測時，舊紀錄不可觸發達標或轉為維持', async ({ page }) => {

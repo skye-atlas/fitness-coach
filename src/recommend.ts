@@ -8,7 +8,7 @@ import { repTarget } from './workout'
  * 規則式課表推薦。原則：
  * 1. 先決定今天的方向（全身／上半身／下半身），依據是近兩天與近 7 天的肌群組數。
  * 2. 課表由「動作模式」組成，每個模式從「我的動作」裡挑，不推薦你沒加入過、或設成「不自動排入課表」的動作；伸展與有氧類動作也不排。
- * 3. 同一模式優先選最近做過的動作，讓核心動作保持穩定、方便比較進步。
+ * 3. 同一模式優先選熟悉的動作，今天或昨天做過的排在其他候選之後。
  * 4. 不指定重量；重量由上次紀錄與雙重漸進法提示。
  */
 
@@ -95,6 +95,7 @@ export interface Recommendation {
   focus: Focus
   reason: string
   slots: Slot[]
+  lastUsed: Map<number, string>
   /** 因為「我的動作」裡沒有對應動作而略過的項目 */
   skipped: string[]
   /** 減量課表：每個動作少一組、少排一個動作，重量不加 */
@@ -197,10 +198,16 @@ export function recommend(
       if (s.date > (lastUsed.get(set.exerciseId) ?? '')) lastUsed.set(set.exerciseId, s.date)
     }
   }
-  // 最近做過的排前面；都沒做過則依預設優先順序（容易上手的在前）
+  // 最近兩天練過的動作仍可手動選回，沒有其他選擇時保留。
+  const yesterday = addDays(today, -1)
+  const repeated = (e: Exercise) => (lastUsed.get(e.id) ?? '') >= yesterday
   const rank = (e: Exercise) => DEFAULT_ORDER.get(e.media ?? '') ?? 999
   const byRecency = (list: Exercise[]) =>
-    [...list].sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || rank(a) - rank(b))
+    [...list].sort((a, b) => {
+      const recent = Number(repeated(a)) - Number(repeated(b))
+      const newer = (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '')
+      return recent || (repeated(a) ? -newer : newer) || rank(a) - rank(b)
+    })
   const ofPattern = (p: Pattern) => byRecency(exercises.filter((e) => !e.archived && !e.noAuto && !NON_STRENGTH.has(e.media ?? '') && patternOf(e) === p))
   const patternSets = (p: Pattern) => {
     let n = 0
@@ -231,14 +238,13 @@ export function recommend(
       const second: Pattern = first === 'hpull' ? 'vpull' : 'hpull'
       label = '拉（背部）'
       candidates = [...ofPattern(first), ...ofPattern(second)]
-      why = `近 7 天划船 ${h} 組、下拉 ${v} 組，先排${first === 'hpull' ? '划船' : '下拉'}。`
+      why = `近 7 天划船 ${h} 組、下拉 ${v} 組。`
     } else if (spec.kind === 'accessory') {
       const order = [...spec.muscles].sort((a, b) => (week.get(a) ?? 0) - (week.get(b) ?? 0))
       const pool = ofPattern('accessory')
       candidates = order.flatMap((m) => pool.filter((e) => e.muscle === m))
       label = `輔助動作（${spec.muscles.join('、')}）`
-      const target = candidates.find((e) => !used.has(e.id))?.muscle ?? order[0]
-      why = `近 7 天${target}只有 ${week.get(target) ?? 0} 組，用輔助動作補一點。`
+      why = ''
       sets = 2
       reps = '12–15'
     } else {
@@ -248,18 +254,23 @@ export function recommend(
       if (spec.pattern === 'core') sets = 2
     }
 
-    candidates = candidates.filter((e) => !used.has(e.id))
+    candidates = candidates.filter((e) => !used.has(e.id)).sort((a, b) => Number(repeated(a)) - Number(repeated(b)))
     if (!candidates.length) {
       if (!skipped.includes(label)) skipped.push(label)
       continue
     }
     if (light) sets = Math.max(2, sets - 1)
     const pick = candidates[0]
+    if (spec.kind === 'accessory') why = `近 7 天${pick.muscle} ${week.get(pick.muscle) ?? 0} 組。`
+    const alternate = candidates.find(repeated)
+    if (!repeated(pick) && alternate) {
+      why += `${lastUsed.get(alternate.id) === today ? '今天' : '昨天'}練過${alternate.name}，這次先排${pick.name}。`
+    }
     used.add(pick.id)
     slots.push({ label, sets, reps, candidates, why })
   }
 
-  return { focus, reason, slots, skipped, light }
+  return { focus, reason, slots, skipped, light, lastUsed }
 }
 
 /** 核心動作的目標依動作而定：撐體類計時，其餘計次 */

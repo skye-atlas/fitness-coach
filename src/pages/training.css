@@ -1,0 +1,65 @@
+/* 訓練頁的展開內容沿用黃色與墨綠，主操作保留原有深綠按鈕。 */
+.session-lines .trend-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.trend-toggle > span:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.trend-toggle > span:last-child { flex: none; font-size: 13px; color: var(--accent); font-weight: 700; }
+.trend-toggle:focus-visible { outline-offset: 2px; }
+.exercise-analysis {
+  margin-top: 6px;
+  padding: 12px;
+  background: #fff4cf;
+  border-radius: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.exercise-analysis .row { flex-wrap: wrap; }
+.exercise-analysis p { margin: 6px 0 0; }
+.exercise-analysis .trend-change { color: var(--accent); font-weight: 700; }
+.exercise-analysis .trend-caption { display: block; border-top: 1px solid #e4d5a5; padding-top: 8px; margin-top: 10px; }
+.exercise-analysis dl, .cardio-performance dl { display: grid; gap: 4px; margin: 6px 0 0; }
+.exercise-analysis dl > div, .cardio-performance dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.exercise-analysis dt, .cardio-performance dt { flex: none; color: var(--muted); }
+.exercise-analysis dd, .cardio-performance dd { margin: 0; text-align: right; }
+.trend-weeks { display: grid; gap: 6px; margin-top: 6px; font-variant-numeric: tabular-nums; font-size: 12px; }
+.trend-weeks > div { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.trend-weeks > div > span:last-child { min-width: 5em; text-align: right; }
+.trend-weeks .bar { height: 7px; min-width: 0; background: #e9e1c7; }
+.trend-weeks > div:last-child .bar-fill { background: #975e04; }
+.rec-repeat { display: inline-block; margin-top: 5px; padding: 4px 9px; font-size: 13px; border-radius: 8px; background: #fff0bc; }
+main .rec-list .btn.small, main .day-body .btn.small { min-height: 44px; flex: none; }
+.rec-list .grow { min-width: 0; overflow-wrap: anywhere; }
+.cardio-week h2, .cardio-performance h2 { margin-bottom: 0; }
+.cardio-week .row > .num { color: var(--muted); font-size: 14px; }
+.cardio-week > .row { flex-wrap: wrap; }
+.cardio-tally strong { color: var(--text); font-size: 22px; }
+.cardio-week > .bar { margin-top: 6px; }
+.cardio-performance { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cardio-performance .muted { margin: 4px 0; }
+.cardio-performance small { color: var(--muted); font-size: 12px; }
+main .cardio-week summary, main .cardio-performance summary, main .cardio-extra summary {
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--accent);
+}
+.cardio-week details:not([open]), .cardio-performance details:not([open]) { margin-bottom: -9px; }
+.cardio-extra summary span { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.cardio-form .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cardio-form .field { min-width: 0; }
+.cardio-form .btn.primary { margin-top: 6px; }
+.cardio-extra > .note:last-child { margin-bottom: 0; }

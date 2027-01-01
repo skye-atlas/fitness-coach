@@ -86,9 +86,9 @@ export function coachTips(i: CoachInput): CoachTip[] {
   }
 
   const gaps = i.logs.filter(hasMacroGap)
-  const gap = gaps[0]
+  const gap = gaps.find(row => row.kind !== 'sauce') ?? gaps[0]
   const fill: CoachGo = { tab: 'diet', meal: gap ? { editId: gap.id } : undefined }
-  if (gap && !i.dayDone) {
+  if (gap && gap.kind !== 'sauce' && !i.dayDone) {
     const dish = gap.dishName && gap.dishName !== gap.name ? `「${gap.dishName}」的` : ''
     tips.push({
       key: 'gap', title: '有餐點沒填完', message: `有 ${gaps.length} 筆營養資料待補，先補${dish}「${logName(gap)}」。`,
@@ -146,6 +146,14 @@ export function coachTips(i: CoachInput): CoachTip[] {
 
   const v = VERDICT_TIPS[i.verdict]
   if (v) tips.push({ key: i.verdict, ...v, action: '看每週回顧', go: REVIEW })
+
+  // 若只有醬料缺值，保留補填入口，不搶先蓋過訓練或回顧。
+  if (!i.dayDone && gap?.kind === 'sauce') {
+    tips.push({
+      key: 'sauce', title: '醬料有待補資料', message: `「${logName(gap)}」缺少營養資料，可以稍後補填。`,
+      action: '去補填', go: fill,
+    })
+  }
 
   if (!tips.length) {
     tips.push({ key: 'rest', title: '今天的紀錄', message: '今天的紀錄都在這裡，做得很踏實。', action: '查看飲食', go: { tab: 'diet' } })

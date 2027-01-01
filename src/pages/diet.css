@@ -1,0 +1,25 @@
+.log-nutrients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; font-size: 13px; gap: 4px; }
+.log-nutrients span { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; font-weight: 700; }
+main:has(> .add-meal-card) > :is(.page-title, .seg) { display: none; }
+main > .add-meal-card { padding: 0 14px 14px; border: 1.5px solid var(--ink); }
+.entry-nav { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.entry-nav button, .food-entry {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0;
+  min-height: 44px; background: transparent; border: 0; color: var(--accent);
+  font-size: 14px; font-weight: 700;
+}
+.entry-nav button { margin-left: -4px; }
+.entry-title { display: flex; align-items: center; gap: 2px; margin: 0 0 10px; min-height: 44px; font-size: 23px; }
+.entry-title::before { content: ""; width: 6px; height: 24px; background: var(--peach); margin-right: 7px; border-radius: 5px; }
+.add-meal-card .entry-title select {
+  width: auto; min-width: 74px; background-color: transparent; border: none;
+  padding: 0 4px 0 0; border-radius: 8px; color: var(--ink); font: inherit;
+}
+.add-meal-card > .seg { background: #f9ede4; }
+.add-meal-card > .seg button { min-height: 44px; color: var(--ink); }
+.add-meal-card > .seg button.on { background: #ffc5b6; box-shadow: none; }
+.library-heading { margin-bottom: 10px; }
+.library-heading h2 { margin: 0; }
+.library-heading .btn { min-height: 44px; }
+.dish-form .meal-preview p { margin: 8px 0; }
+.dish-more > button { text-align: left; }

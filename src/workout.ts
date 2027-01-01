@@ -101,9 +101,10 @@ export function previousRecord(sessions: WorkoutSession[], current: Pick<Workout
  * 雙重漸進法：每組都做到次數上限才加重，否則維持重量先把次數做滿。
  * 次數範圍不是純次數（例如「30 秒」）時不給建議。
  */
-export function progressionHint(prevSets: WorkoutSet[], reps: string, light = false): string {
+export function progressionHint(prevSets: WorkoutSet[], reps: string, light = false, repeated = false): string {
   if (!prevSets.length || /秒|分/.test(reps)) return ''
   if (light) return '今天減量，重量維持上次即可。'
+  if (repeated) return '近期已練過，先依今天的狀態調整。'
   const nums = reps.match(/\d+/g)?.map(Number) ?? []
   if (!nums.length) return ''
   const upper = Math.max(...nums)

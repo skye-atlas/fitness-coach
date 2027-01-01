@@ -3,25 +3,35 @@
 .ai-meal summary { cursor: pointer; padding: 12px 0; color: var(--accent); font-weight: 700; font-size: 13px; }
 .ai-meal .ai-prompt { margin: 0; }
 .ai-meal .ai-prompt textarea { margin: 0 0 8px; }
-.ai-meal .ai-paste { display: block; }
-.ai-meal h3 { margin: 14px 0 0; font-size: 14px; color: var(--ink); }
-.ai-questions, .ai-dish { overflow-wrap: anywhere; }
-.ai-questions { margin-top: 12px; padding: 0 12px; border-radius: 14px; background: #ffedbc; }
-.ai-questions:not([open]) { background: var(--accent-soft); }
-.ai-questions[open] summary { color: var(--ink); }
-.ai-questions label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 0 8px; font-size: 14px; cursor: pointer; }
-.ai-questions input { flex: none; margin: 0; width: 22px; height: 22px; accent-color: var(--accent); }
-.ai-dish { padding: 10px 0 2px; }
+.ai-meal .ai-paste { display: block; margin-top: 8px; }
+.ai-meal .ai-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-top: 8px; }
+.ai-help .ai-prompt[open] { flex-basis: 100%; }
+.ai-help .ai-prompt .note { margin: 0 0 8px; }
+.ai-meal textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ai-meal .ai-replace { margin: 0 0 10px; overflow-wrap: anywhere; }
+.ai-meal .ai-batch { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; margin: 2px 0 0; padding: 10px 12px; font-size: 14px; color: var(--ink); background: #ffdfd3; border-radius: 12px; }
+.ai-batch span:last-child { font-size: 16px; }
+.ai-questions, .ai-dish, .ai-batch { min-width: 0; overflow-wrap: anywhere; }
+.ai-questions { margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; background: #ffefc5; font-size: 13px; }
+.ai-questions p { margin: 3px 0 0; }
 .ai-dish + .ai-dish { border-top: 1px solid var(--line); }
-.ai-dish > .row input { font-weight: 700; }
-.ai-dish .num { flex: none; font-size: 15px; }
-.ai-portions { display: grid; grid-template-columns: repeat(5, 1fr); background: #f4efe2; padding: 3px; margin: 8px 0 0; border-radius: 14px; }
+.ai-dish .ai-dish-toggle { padding: 8px 0; font-size: 15px; line-height: 1.4; }
+.ai-dish-toggle::after { flex: none; color: var(--accent); }
+.ai-dish-toggle small { display: block; color: var(--muted); font-size: 13px; }
+.ai-dish-toggle .num { flex: none; color: var(--ink); font-size: 14px; }
+.ai-dish-toggle[aria-expanded=true] strong { color: var(--accent); }
+.ai-dish-body { padding: 2px 0 7px; }
+.ai-control-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: baseline; font-size: 13px; }
+.ai-control-title span { color: var(--accent); font-weight: 600; }
+.ai-control-title:not(:first-child) { margin-top: 10px; }
+.ai-portions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #f4efe2; padding: 3px; margin-top: 4px; border-radius: 14px; }
 .ai-portions button, .ai-options button { padding: 0; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 11px; font-size: 14px; font-weight: 650; }
 .ai-portions button[aria-pressed=true] { color: var(--ink); border-color: var(--ink); background: #ffdfd3; }
-.ai-options { display: flex; align-items: center; justify-content: space-between; }
+.ai-options { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
 .ai-options button { display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--accent); font-size: 13px; }
-.ai-options button::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.ai-options button[aria-expanded]::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
 .ai-options button[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+.ai-options button.danger { color: var(--danger); font-weight: 500; }
 .ai-setting { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 0; font-size: 14px; }
 .ai-setting input, .ai-setting select { width: 52%; }
 .ai-dish .note { margin: 4px 0; }
@@ -30,6 +40,5 @@
 .ai-dish-items .narrow { flex: none; }
 .ai-dish-items .muted { flex: none; }
 .ai-notes { font-size: 13px; }
-.ai-dish .danger { margin: 2px 0 10px; }
 .ai-meal .meal-preview { margin-top: 4px; }
 .ai-meal .ai-reply-toggle { font-size: 13px; font-weight: 650; color: var(--accent); }

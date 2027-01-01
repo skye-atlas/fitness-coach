@@ -284,7 +284,7 @@ h2 { font-size: 17px; font-weight: 800; }
 .page-title--body { background: var(--lavender); }
 .page-title--body .page-title-icon { color: #625295; }
 .page-title--settings { background: var(--accent-soft); }
-.card { border: 1.5px solid var(--line); border-radius: 19px; padding: 17px; margin-bottom: 14px; }
+.card { border: 1.5px solid var(--line); border-radius: 19px; padding: 15px; margin-bottom: 14px; }
 .stat { border-radius: 14px; background: var(--accent-soft); padding: 9px 10px; }
 .grid4 .stat:nth-child(2) { background: var(--peach); }
 .grid4 .stat:nth-child(3) { background: var(--lavender); }
@@ -358,20 +358,10 @@ input[type='checkbox'] { width: 20px; height: 20px; flex: none; padding: 0; acce
 .nutrition-summary strong { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .nutrition-summary small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .nutrition-summary .pill { white-space: normal; }
-.streak-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px; margin-bottom: 14px; border-radius: 20px; background: var(--lime); color: #202923; }
-.streak-card > div:first-child { display: flex; flex-direction: column; min-width: 0; }
-.streak-eyebrow { font-size: 12px; font-weight: 700; }
-.streak-card strong { font-size: 23px; line-height: 1.3; letter-spacing: -0.03em; }
-.streak-note { font-size: 11px; line-height: 1.4; }
-.streak-stamps { display: flex; gap: 4px; flex: none; }
-.streak-stamps span { display: grid; place-items: center; align-content: center; width: 33px; height: 37px; border-radius: 10px; background: #ffffffa8; opacity: .55; font-size: 12px; font-weight: 800; line-height: 1; }
-.streak-stamps span.earned { opacity: 1; background: #fffdf6; animation: stamp-earned 280ms var(--ease-out) both; }
-.streak-stamps small { font-size: 9px; font-weight: 600; }
 .coach-message { animation: cue-in 180ms var(--ease-out); }
 .feedback { animation: cue-in 240ms var(--ease-out); }
 .set-feedback { margin: 8px 0 0; color: var(--accent); font-size: 13px; font-weight: 700; animation: cue-in 240ms var(--ease-out); }
 @keyframes cue-in { from { opacity: .2; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes stamp-earned { from { transform: scale(.88); } to { transform: scale(1); } }
 
 /* 本週肌群地圖 */
 .muscle-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 330px; margin: 0 auto; }
@@ -397,10 +387,9 @@ input[type='checkbox'] { width: 20px; height: 20px; flex: none; padding: 0; acce
   .nutrition-overview { gap: 10px; }
   .progress-ring { width: 108px; height: 108px; }
   .nutrition-summary strong { font-size: 20px; }
-  .streak-card { align-items: flex-start; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .coach-message, .feedback, .set-feedback, .streak-stamps span.earned { animation: none; }
+  .coach-message, .feedback, .set-feedback { animation: none; }
   .ring-value, .muscle-region path { transition: none; }
 }
 
@@ -547,22 +536,8 @@ input[type='search'] { font-size: 16px; }
 .home-sticker-macros .macro .row span { display: block; font-size: 11px; }
 .home-sticker-macros .macro .row .muted { margin-bottom: 5px; font-size: 10px; white-space: nowrap; }
 .home-sticker-macros .bar { height: 7px; background: #dce7d4; }
-.home-sticker-streak { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; padding: 13px; border: 2px solid #243329; border-radius: 22px; background: #ffb5cf; }
-.home-sticker-streak > img { width: 50px; height: 50px; flex: none; }
-.home-sticker-streak-copy { display: flex; flex-direction: column; flex: 1 1 115px; min-width: 0; }
-.home-sticker-streak-copy span { font-size: 10px; font-weight: 800; }
-.home-sticker-streak-copy strong { font-size: 22px; line-height: 1.15; white-space: nowrap; }
-.home-sticker-streak-copy small { font-size: 10px; line-height: 1.3; }
-.home-sticker-streak .streak-stamps { margin-left: auto; }
-.home-sticker-streak .streak-stamps span { border: 1.5px solid #243329; background: #fff8e8; }
-.home-sticker-streak .streak-stamps span.earned { background: #d4f54a; }
 .home-sticker-card { border: 2px solid #243329; border-radius: 20px; box-shadow: 3px 4px 0 #243329; margin-bottom: 17px; }
 .home-sticker-card h2 { font-size: 17px; font-weight: 900; }
-.home-sticker-breakfast { background: #fff0bc; }
-.home-sticker-breakfast .home-sticker-card-head { flex-wrap: wrap; justify-content: flex-start; }
-.home-sticker-breakfast .home-sticker-card-head h2 { margin: 0 auto 0 0; }
-.home-sticker-breakfast .home-sticker-card-head .muted { font-size: 11px; }
-.home-sticker-daily { background: #ffe2d5; }
 .home-sticker-weekly { background: #e1f0d1; }
 .home-sticker-weekly .week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .home-sticker-weekly .week .dot { width: min(100%, 30px); height: 30px; }
@@ -589,18 +564,29 @@ main:has(.page-title--diet){--module:var(--peach)}
 main:has(.page-title--training){--module:var(--sun)}
 main:has(.page-title--body){--module:var(--lavender)}
 main:has(.page-title--settings){--module:var(--mint)}
-main .page-title{min-height:60px;padding:7px 13px;border:2px solid var(--ink);border-radius:16px 23px 16px 16px;background:var(--module);color:var(--ink);box-shadow:3px 3px var(--ink)}
-.page-title .page-title-icon{width:40px;height:40px;background:transparent}
-main>.seg{background:#fffdf6;border:1px solid var(--ink);padding:4px;margin:14px 0}
-main>.seg button{min-height:42px;padding:5px 2px;color:var(--ink)}
-main>.seg button.on{background:var(--module);color:var(--ink);font-weight:800}
+main .page-title{min-height:49px;padding:5px 12px;gap:9px;margin-bottom:12px;border:2px solid var(--ink);border-radius:16px 23px 16px 16px;background:var(--module);color:var(--ink);box-shadow:3px 3px var(--ink)}
+.page-title .page-title-icon{width:34px;height:34px;background:transparent}
+.page-title h1 { font-size: 24px; }
+/* 一級分頁使用底線。卡片內的份量及模式選擇保留膠囊樣式。 */
+main > .seg, main > .subtabs {
+  display: flex; gap: 4px; background: transparent; padding: 0; margin: -5px 0 12px;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+}
+main > .seg button, main > .subtabs button {
+  flex: 1; min-height: 46px; padding: 6px 0; margin: 0 0 -1px;
+  border-radius: 0; font-size: 15px; font-weight: 600;
+  border: 0; border-bottom: 3px solid transparent; color: var(--muted); background: transparent;
+}
+main > .seg button.on, main > .subtabs button[aria-selected=true] {
+  color: var(--ink); background: transparent; box-shadow: none;
+  border-bottom-color: var(--ink); font-weight: 850;
+}
 main>.card{border-radius:16px;background:var(--card);color:var(--text)}
 main .btn.primary{background:#28583f;color:white;border:1px solid var(--ink);min-height:44px}
 main .btn.primary:disabled{background:#d5d9ce;color:#596457;opacity:1}
 main input:not([type=checkbox]):not([type=range]), main select{min-height:44px}
 main details>summary{cursor:pointer;padding:9px 0;font-weight:700}
 main details.card>.card{padding:10px 0 0;margin:0;border:0;box-shadow:none}
-.home-sticker .home-sticker-hero{min-height:239px}
 .home-sticker-character{width:min(43%,165px);right:0}
 .home-sticker-hero h1{max-width:67%;font-size:clamp(25px,6vw,33px)}
 .goal-summary{border-radius:14px;background:#ffdfd3;padding:14px;margin-bottom:9px}
@@ -715,9 +701,6 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .btn.small.date-nav svg { display: block; }
 
 /* ── 動作庫：次級頁籤、肌群標籤、精簡清單與圖片格 ── */
-.subtabs { display: flex; gap: 18px; margin: 0 2px 12px; border-bottom: 1.5px solid var(--line); }
-.subtabs button { min-height: 44px; padding: 0 2px; border: 0; background: none; font-size: 16px; font-weight: 700; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1.5px; }
-.subtabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 .lib-status:empty { display: none; }
 .lib-status { margin-bottom: 8px; font-size: 14px; }
 .mtag { display: inline-block; flex: none; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #243329; line-height: 1.6; }
@@ -859,11 +842,7 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 
 /* ── 新增餐點的頁首 ── */
 .add-head h2 { margin: 0; }
-.add-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 16px; font-size: 14px; }
-.add-meal { display: flex; align-items: center; gap: 8px; }
 @media (max-height: 780px) {
-  main > .add-meal-card { padding-top: 12px; }
-  .add-meal-card .add-sub { margin: 6px 0 10px; }
   .add-meal-card .seg { margin-bottom: 8px; }
 }
 .inline-select { width: auto; min-height: 40px; padding: 4px 28px 4px 10px; font-size: 14px; }
@@ -910,7 +889,7 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
 .invalid-ingredient { display: none; }
 .card:has(input[aria-invalid="true"]) > .invalid-ingredient { display: block; color: var(--danger, #983214); }
 .card:has(> .invalid-ingredient) input[aria-invalid="true"] { border-color: var(--danger, #983214); }
-.home-sticker-daily .grow, .home-sticker-breakfast .grow,
+.home-sticker-daily .grow,
 .past-item, .home-sticker-message, .ai-items .sub, .card .note { min-width: 0; overflow-wrap: anywhere; }
 .home-sticker-daily .num { flex: none; white-space: nowrap; }
 .coach-next { min-width: 58px; min-height: 44px; margin: -9px 0 -9px 3px; padding: 0 5px; background: transparent; border: 0; color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; }

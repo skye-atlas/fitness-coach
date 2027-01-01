@@ -10,13 +10,16 @@ interface Row {
 }
 
 export interface DishDraft extends Omit<ImportDish, 'items'> {
+  /** 每次解析重新分配，刪除其中一道時保留其他料理各自的展開狀態。 */
+  key?: string
   rows: Row[]
   percent: number
   custom?: boolean
   people: number
+  customPeople?: boolean
+  sharingConfirmed?: boolean
   soup?: number
   sauce?: number
-  checked?: string[]
 }
 
 export interface ImportDraft {
@@ -30,6 +33,7 @@ export interface ImportedEntry {
   dishId: string
   dishName: string
   name: string
+  kind?: ImportItem['kind']
   grams?: number
   detail?: string
   m: PartialMacros
@@ -39,7 +43,7 @@ export function mealDraft(text: string): ImportDraft {
   const result = parseMeal(text)
   if (!result.ok) return { text, error: result.error, rows: [] }
   const dishes = result.value.map(({ items, ...info }) => ({
-    ...info, percent: 100, people: 1,
+    ...info, key: newDishId(), percent: 100, people: 1,
     rows: items.map(base => ({ name: base.name, grams: base.grams, base })),
   }))
   return { text, error: '', rows: [], dishes }
@@ -83,9 +87,8 @@ export function computeDish(d: DishDraft, foods: Map<string, Food>) {
     : ''
 
   const questions = new Set(d.questions)
-  if (d.needsSharingCheck && !d.questions.some(q => /共食|分食|幾人/.test(q))) {
-    questions.add('這道有和別人分食嗎？可在進階設定調整人數。')
-  }
+  // 舊版草稿已指定人數就沿用。舊的勾選只表示讀過問題，無法推知實際人數。
+  const sharingPending = d.needsSharingCheck && !d.sharingConfirmed && d.people === 1
   if (active.some(r => /珍珠/.test(r.name)) && active.some(r => /波霸/.test(r.name) && !/珍珠/.test(r.name)) &&
       !d.questions.some(q => /珍珠|波霸/.test(q))) {
     questions.add('珍珠和波霸是兩種配料嗎？若重複，請從食材明細移除一項。')
@@ -93,7 +96,7 @@ export function computeDish(d: DishDraft, foods: Map<string, Food>) {
   for (const r of active) {
     if (!r.local && r.base.suspect) questions.add(`${r.name}的熱量和三大營養素對不上，請核對數值。`)
   }
-  return { draft: d, name, rows, active, kcal, error, questions: [...questions] }
+  return { draft: d, name, rows, active, kcal, error, questions: [...questions], sharingPending }
 }
 
 export type ComputedDish = ReturnType<typeof computeDish>
@@ -103,6 +106,6 @@ export function dishEntries({ active, name }: ComputedDish): ImportedEntry[] {
   const dishId = newDishId()
   return active.map(r => ({
     dishId, dishName: name.trim(), name: r.name.trim(),
-    grams: r.actual || undefined, detail: r.base.note, m: r.m,
+    grams: r.actual || undefined, kind: r.base.kind, detail: r.base.note, m: r.m,
   }))
 }

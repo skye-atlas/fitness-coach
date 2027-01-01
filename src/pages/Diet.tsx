@@ -5,8 +5,8 @@ import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Reci
 import { useBreakfast } from '../breakfast'
 import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
-import { addMeals, writeDayMark, RECONFIRM, type NewMeal } from '../meals'
-import { groupDishes, removeItems, undoRemoval, type Removal } from '../dishes'
+import { addMeals, MealConflict, writeDayMark, RECONFIRM, type NewMeal } from '../meals'
+import { groupDishes, newDishId, removeItems, undoRemoval, type Dish, type Removal } from '../dishes'
 import DishList from './DishList'
 import { useMealDraft, type MealIntent } from '../mealDrafts'
 import IngredientField from './IngredientField'
@@ -17,14 +17,13 @@ import {
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { MealImport, type ImportDraft, type ImportedEntry } from './AiImport'
 import EditMeal, { MacroInputs, parseMacros, type MacroText } from './EditMeal'
-import FoodTab from './Foods'
 import BreakfastCard from './BreakfastCard'
-import { MealShortcuts } from './MealShortcuts'
+import './diet.css'
 import DailyBalance from './DailyBalance'
 import RecipeTab, { PlanCalendar } from './Recipes'
 import MealPreview, { type PreviewContext } from './MealPreview'
 
-type Tab = 'log' | 'recipes' | 'foods' | 'plan'
+type Tab = 'log' | 'recipes' | 'plan'
 
 const NO_MACROS: MacroText = { kcal: '', protein: '', carbs: '', fat: '' }
 
@@ -44,13 +43,11 @@ export default function Diet({ initialDate, intent: first }: { initialDate?: str
         options={[
           { value: 'log', label: '飲食日誌' },
           { value: 'recipes', label: '我的食譜' },
-          { value: 'foods', label: '食材庫' },
           { value: 'plan', label: '飲食計畫' },
         ]}
       />
       {tab === 'log' && <LogTab intent={intent} foods={foods} fmap={fmap} recipes={recipes} initialDate={initialDate} />}
       {tab === 'recipes' && <RecipeTab key={editRecipeId ?? 'list'} foods={foods} fmap={fmap} recipes={recipes} initialOpenId={editRecipeId} />}
-      {tab === 'foods' && <FoodTab foods={foods} recipes={recipes} />}
       {tab === 'plan' && (
         <>
           <PlanCalendar recipes={recipes} fmap={fmap} onEdit={(id) => { setEditRecipeId(id); setTab('recipes') }} />
@@ -77,6 +74,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   const [selected, setSelected] = useState(initialDate && initialDate < today ? initialDate : undefined)
   const [adding, setAdding] = useState<MealType | null>(intent && 'add' in intent ? intent.add : null)
   const [editId, setEditId] = useState(intent && 'editId' in intent ? intent.editId : null)
+  const [replacement, setReplacement] = useState<Dish>()
   const [formDate, setFormDate] = useState(initialDate && initialDate < today ? initialDate : today)
   const date = adding || editId != null ? formDate : selected ?? today
   const [feedback, setFeedback] = useState('')
@@ -102,6 +100,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
     focusId.current = editId
     if (formDate !== today) setSelected(formDate)
     setAdding(null)
+    setReplacement(undefined)
     setEditId(null)
     setFeedback(msg)
   }
@@ -129,7 +128,8 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
     setFeedback('')
   }
 
-  function openMeal(meal: MealType) {
+  function openMeal(meal: MealType, replace?: Dish) {
+    setReplacement(replace)
     setFormDate(date)
     setAdding(meal)
     resetFeedback()
@@ -217,6 +217,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
             </div>
             {mt === 'breakfast' && isToday && dayLogs && <BreakfastCard compact today={today} breakfast={breakfast} refresh={refresh} dayDone={!!done} />}
             <DishList dishes={groupDishes(items)} onRemove={remove}
+              onReplace={dish => openMeal(mt, dish)} today={today}
               onEdit={id => { setFormDate(date); setEditId(id); resetFeedback() }}
               onChange={message => { resetFeedback(); setFeedback(message) }} />
           </section>
@@ -241,7 +242,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
           </div>
         )}
       </section>}
-      {adding && <AddMeal key={date + adding} date={date} meal={adding} logs={logs} goals={goals} {...shared} onMeal={setAdding} onClose={closeEditor} />}
+      {adding && <AddMeal replacement={replacement} key={date + adding} date={date} meal={adding} logs={logs} goals={goals} {...shared} onMeal={setAdding} onClose={closeEditor} />}
       {undo && undo.items[0].date === date && (
         <div className="undo-meal" role="status">
           <span>已刪除{MEAL_LABEL[undo.items[0].meal]}的 {undo.items.length} 項紀錄。{undo.marked && isToday && '已取消今天的確認。'}</span>
@@ -254,19 +255,23 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
 }
 
 interface AddProps extends Shared, PreviewContext {
+  replacement?: Dish
   onMeal: (meal: MealType) => void
   onClose: (message?: string) => void
 }
 
-function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClose }: AddProps) {
-  const state = useMealDraft('add:' + date + ':' + meal, {
+function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, onMeal, onClose }: AddProps) {
+  const key = replacement ? 'replace:' + replacement.items.map(r => r.id).join(',') : 'add:' + date + ':' + meal
+  const state = useMealDraft(key, {
     mode: 'ai' as 'ai' | 'history' | 'manual' | 'recipe' | 'food',
     name: '', estimated: false, manual: NO_MACROS, manualPortion: 1, recipeId: 0, foodId: 0, grams: 100, portion: 1,
     ai: { text: '', rows: [], error: '' } as ImportDraft,
   }, 'mode')
   const { draft, setDraft } = state
-  const { mode, recipeId, foodId, grams, portion, name, manual, manualPortion = 1 } = draft
-  const context = { date, meal, logs, goals }
+  const { recipeId, foodId, grams, portion, name, manual, manualPortion = 1 } = draft
+  // 舊分頁可能暫存了已移除的「最近吃過」入口。
+  const mode = replacement || draft.mode === 'history' ? 'ai' : draft.mode
+  const context = { date, meal, logs, goals, replacing: replacement?.items }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const busy = useRef(false)
@@ -276,11 +281,12 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
   }
   // 以前記過的項目：打名稱時列出來，點一下帶入當時的數值，不用重打。
   // 來源就是飲食日誌本身（不含從食譜記的和首頁的固定早餐），同名只留最近一次。
-  const history = useLiveQuery(() => db.mealLogs.where('date').belowOrEqual(date).reverse().toArray(), [date])
+  const history = useLiveQuery(async () => mode === 'manual' && name.trim()
+    ? db.mealLogs.where('date').belowOrEqual(date).reverse().toArray() : [], [date, mode, !!name.trim()])
   const pastItems = useMemo(() => {
     const seen = new Map<string, MealLog>()
     for (const l of history ?? []) {
-      if (l.recipeId != null || l.slot != null || l.dishId) continue
+      if (l.recipeId != null || l.slot != null || l.dishId || l.source === 'ai') continue
       const key = logName(l).trim()
       if (key && !seen.has(key)) seen.set(key, l)
     }
@@ -333,7 +339,7 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
   // 軟鍵盤已佔用視窗時交給瀏覽器維持輸入焦點，不隨每次鍵入捲動。
   const submitButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (window.scrollY > 130) document.querySelector('.add-meal-card')?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }, [])
   const showManual = mode === 'manual' && !!preview
   const scaled = manualPortion !== 1
@@ -354,11 +360,11 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
     busy.current = true
     setSaving(true)
     try {
-      const reset = await addMeals(items)
+      const reset = await addMeals(items, replacement?.items)
       state.clear()
       onClose(message + (reset ? RECONFIRM : ''))
-    } catch {
-      setError('記錄失敗，請檢查日期與數值後重試。')
+    } catch (e) {
+      setError(e instanceof MealConflict ? '原餐點已變更，請返回日誌重新選取。' : '記錄失敗，請檢查日期與數值後重試。')
       busy.current = false
       setSaving(false)
     }
@@ -371,38 +377,32 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
   }
 
   function addImported(entries: ImportedEntry[]) {
-    return submit(entries.map(({ m, ...entry }) => ({ date, meal, source: 'ai', ...entry, ...m })),
-      `已從 AI 回覆加入 ${new Set(entries.map(e => e.dishId)).size} 道餐點到${MEAL_LABEL[meal]}。`)
+    const importId = newDishId()
+    const count = new Set(entries.map(e => e.dishId)).size
+    return submit(entries.map(({ m, ...entry }) => ({ date, meal, source: 'ai', importId, ...entry, ...m })),
+      replacement ? `已取代「${replacement.name}」，共 ${count} 道餐點。` : `已從 AI 回覆加入 ${count} 道餐點到${MEAL_LABEL[meal]}。`)
   }
 
   return (
     <section className="card add-meal-card">
-      <div className="row between add-head">
-        <h2>新增{MEAL_LABEL[meal]}</h2>
-        <button className="btn small" onClick={() => onClose()}>返回日誌</button>
+      <div className="entry-nav">
+        <button type="button" onClick={() => onClose()} aria-label="返回日誌"><Icon name="previous" size={21} />返回日誌</button>
+        <span>{formatDate(date)}</span>
       </div>
-      <div className="add-sub">
-        <label className="add-meal">
-          <span className="muted">餐別</span>
-          <select className="inline-select" value={meal} onChange={(e) => onMeal(e.target.value as MealType)}>
-            {MEAL_ORDER.map((m) => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
-          </select>
-        </label>
-        <span className="muted">{formatDate(date)}</span>
-      </div>
-      <Seg
-        value={mode}
-        onChange={(mode) => update({ mode })}
+      <h1 className="entry-title" aria-label={(replacement ? '重新匯入' : '新增') + MEAL_LABEL[meal]}>
+        {replacement ? '重新匯入' + MEAL_LABEL[meal] : <>新增<select aria-label="餐別" value={meal} onChange={e => onMeal(e.target.value as MealType)}>
+          {MEAL_ORDER.map(m => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
+        </select></>}
+      </h1>
+      {!replacement && <Seg
+        value={mode === 'food' ? 'manual' : mode}
+        onChange={mode => update({ mode })}
         options={[
           { value: 'ai', label: 'AI 匯入' },
-          { value: 'history', label: '最近吃過' },
           { value: 'recipe', label: '從食譜' },
           { value: 'manual', label: '手動輸入' },
-          { value: 'food', label: '從食材' },
         ]}
-      />
-      {mode === 'history' && <MealShortcuts history={history} context={context} onPick={fillFromPast}
-        saving={saving} onAdd={items => submit(items, MEAL_LABEL[meal] + '已加入紀錄。')} />}
+      />}
       {mode === 'manual' && (
         <>
           <div className="row" style={{ marginBottom: 10 }}>
@@ -432,6 +432,7 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
           {draft.estimated && <p className="note">帶入上次的 AI 估算，請核對份量。</p>}
           {scaled && <p className="meal-portion-note">請填每份數值，下方自動換算為 {manualPortion} 份。</p>}
           <MacroInputs value={manual} onChange={(manual) => update({ manual, estimated: false })} />
+          <button className="food-entry" type="button" onClick={() => update({ mode: 'food' })}>從食材庫選擇 ›</button>
           {name.trim() !== '' && manual.kcal.trim() === '' && (
             <p className="note">請填熱量才能加入。真的是 0 kcal（例如黑咖啡、無糖茶）就填 0；不確定的話，可以改用「AI 匯入」估算。</p>
           )}
@@ -462,6 +463,7 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
         </p>
       )}
       {mode === 'food' && (
+        <>
         <div className="row">
           <label className="field grow">
             食材
@@ -474,12 +476,14 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClos
             <NumInput value={grams} onChange={(grams) => update({ grams })} />
           </label>
         </div>
+        <button className="food-entry" type="button" onClick={() => update({ mode: 'manual' })}>返回手動輸入</button>
+        </>
       )}
-      {mode === 'ai' && <MealImport context={context} foods={foods} mealLabel={MEAL_LABEL[meal]} saving={saving} value={draft.ai} onChange={(ai) => update({ ai })} onAdd={addImported} />}
+      {mode === 'ai' && <MealImport replaceName={replacement?.name} context={context} foods={foods} mealLabel={MEAL_LABEL[meal]} saving={saving} value={draft.ai} onChange={(ai) => update({ ai })} onAdd={addImported} />}
       {mode === 'recipe' && recipe && <p className="note">{recipeDetail(recipe, fmap, portion)}</p>}
       {preview && <MealPreview {...context} items={[preview.m]} />}
       {error && <p role="alert" className="planner-error">{error}</p>}
-      {mode !== 'ai' && mode !== 'history' && (
+      {mode !== 'ai' && (
         <button ref={submitButton} className="btn primary block" style={{ marginTop: 12 }} disabled={!preview || saving} onClick={add}>
           加入{MEAL_LABEL[meal]}
         </button>

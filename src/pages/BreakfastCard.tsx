@@ -2,6 +2,7 @@ import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { Breakfast } from '../breakfast'
 import { Icon, MacroStats } from '../components'
 import { db } from '../db'
+import { groupDishes } from '../dishes'
 import { addMeals } from '../meals'
 import { logDetail, logName, r0, sumMacros, ymd } from '../nutrition'
 import './breakfast.css'
@@ -75,12 +76,15 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
   }
 
   return (
-    <section id="breakfast-card" className={compact ? 'bf-compact' : 'card home-sticker-card home-sticker-breakfast home-fold'} aria-label="今日早餐">
+    <section id="breakfast-card" className={compact ? 'bf-compact' : 'home-breakfast home-fold'} aria-label="今日早餐">
       <h2>
         <button type="button" className="home-fold-toggle" ref={toggle} aria-expanded={open} aria-controls="breakfast-detail"
           onClick={() => setExpanded(!open)}>
-          {!compact && <Icon name="diet" size={32} />}
-          <span className="grow" aria-live="polite">{hasLog && !compact && '✓ '}{heading}</span>
+          {!compact && !hasLog && <Icon name="diet" size={26} />}
+          <span className="grow" aria-live="polite">{hasLog && !compact ? <>
+            <span className="bf-done">今日早餐已記錄</span>
+            <span className="sub">{groupDishes(logged).map(d => d.name).join('、')}</span>
+          </> : heading}</span>
           {amount != null && <span className="num">{r0(amount)} kcal</span>}
         </button>
       </h2>

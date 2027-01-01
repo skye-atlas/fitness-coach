@@ -1,8 +1,0 @@
-.meal-shortcuts { margin: 0 0 10px; color: var(--ink); font-size: 14px; }
-.meal-history-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.meal-history-row { width: 100%; border: 0; border-top: 1px solid var(--line); background: transparent; font: inherit; color: inherit; text-align: left; }
-.meal-shortcuts .grow, .meal-history-row span { flex: 1; overflow-wrap: anywhere; }
-.meal-shortcuts small { color: var(--muted); }
-.meal-shortcuts .seg button { min-height: 44px; }
-.log-nutrients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; font-size: 13px; gap: 4px; }
-.log-nutrients span { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; font-weight: 700; }

@@ -2,10 +2,13 @@ import { useState } from 'react'
 import type { MealLog } from '../db'
 import { dishNutrition, groupItems, type Dish } from '../dishes'
 import { hasMacroGap, logDetail, logName, r0, sumMacros } from '../nutrition'
+import { DishRecipe, RepeatDish } from './DishActions'
 import './dish-list.css'
 
 interface Props {
   dishes: Dish[]
+  today: string
+  onReplace: (dish: Dish) => void
   onEdit: (id: number) => void
   onRemove: (rows: MealLog[]) => void
   onChange: (message: string) => void
@@ -19,10 +22,10 @@ export default function DishList(props: Props) {
   </div>
 }
 
-function DishRow({ dish, dishes, onEdit, onRemove, onChange }: Props & { dish: Dish }) {
+function DishRow({ dish, dishes, onEdit, onRemove, onChange, onReplace, today }: Props & { dish: Dish }) {
   const [open, setOpen] = useState(false)
   const [more, setMore] = useState(false)
-  const [action, setAction] = useState<'name' | 'merge' | 'split'>()
+  const [action, setAction] = useState<'name' | 'merge' | 'split' | 'recipe' | 'repeat'>()
   const [error, setError] = useState('')
   const { name, items } = dish
   const first = items[0]
@@ -30,6 +33,11 @@ function DishRow({ dish, dishes, onEdit, onRemove, onChange }: Props & { dish: D
   const notes = items.filter(row => row.detail && (row.source === 'ai' || row.grams != null || (row.dishId && !row.recipeId && !row.slot)))
   const sources = items.some(row => row.source === 'ai')
   const others = dishes.filter(other => other !== dish)
+  const imported = items.every(row => row.source === 'ai' && !row.slot)
+  // 僅在同日同餐、同一批次的每道料理都完整時，提供整批取代。
+  const batch = first.importId ? dishes.filter(d => d.items.some(i => i.importId === first.importId)) : []
+  const whole = batch.length > 1 && batch.every(d => d.items.every(i => i.importId === first.importId && i.source === 'ai' && !i.slot))
+  const done = (msg: string) => { close(); onChange(msg) }
 
   function close() {
     setOpen(false)
@@ -82,11 +90,17 @@ function DishRow({ dish, dishes, onEdit, onRemove, onChange }: Props & { dish: D
             onClick={() => { setMore(!more); setAction(undefined) }}>•••</button>
         </div>
         {more && <div className="dish-more">
+          {imported && <button onClick={() => onReplace(dish)}>重新匯入這道</button>}
+          {whole && <button onClick={() => onReplace({ name: batch.map(d => d.name).join('、'), items: batch.flatMap(d => d.items) })}>重新匯入本批（{batch.length} 道）</button>}
+          {imported && <button onClick={() => setAction('recipe')}>存為食譜</button>}
+          {first.date < today && !items.some(i => i.slot) && <button onClick={() => setAction('repeat')}>再記到今天</button>}
           {others.length > 0 && <button onClick={() => setAction('merge')}>合併餐點</button>}
           {items.length > 1 && <button onClick={() => setAction('split')}>拆分餐點</button>}
           <button className="remove-dish" aria-label={'刪除 ' + name} onClick={() => onRemove(items)}>刪除餐點</button>
         </div>}
-        {action && <Regroup key={action} action={action} dish={dish} others={others}
+        {action === 'recipe' && <DishRecipe dish={dish} onDone={done} />}
+        {action === 'repeat' && <RepeatDish dish={dish} today={today} onDone={done} />}
+        {action && action !== 'recipe' && action !== 'repeat' && <Regroup key={action} action={action} dish={dish} others={others}
           onSave={regroup} onCancel={() => { setAction(undefined); setError('') }} />}
         {error && <p role="alert" className="planner-error">{error}</p>}
       </>}

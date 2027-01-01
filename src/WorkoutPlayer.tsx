@@ -6,7 +6,7 @@ import { localImage, remoteImage, SINGLE_FRAME } from './data/exerciseLib'
 import {
   combinePlan, defaultReps, isTimed, oneSet, previousRecord, progressionHint, repTarget, sameUnit, setError,
 } from './workout'
-import { ymd } from './nutrition'
+import { daysBetween, ymd } from './nutrition'
 import { useBackClose } from './back'
 
 const REST_SECONDS = 90
@@ -213,7 +213,7 @@ export default function WorkoutPlayer(props: {
   }
 
   const light = item?.light ?? session.title?.endsWith('（減量）')
-  const hint = item && prev && !timed ? progressionHint(prev.sets, goal, light) : ''
+  const hint = item && prev && !timed ? progressionHint(prev.sets, goal, light, daysBetween(prev.date, session.date) <= 1) : ''
 
   return (
     <div className="wp" role="dialog" aria-modal="true" aria-label="訓練模式">

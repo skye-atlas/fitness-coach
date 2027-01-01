@@ -75,7 +75,7 @@ test('外食只填熱量時保留未知，補填明確的零後恢復蛋白質�
   await expect(page.getByText(/有 \d+ 筆營養資料待補填/)).toHaveCount(0)
 })
 
-test('確認飲食後小芽顯示達標，離線重開仍可取消確認並查看今日剩餘量', async ({ page, context }) => {
+test('確認飲食後小芽顯示達標，離線重開仍可取消確認並查看今日剩餘量', { tag: '@offline' }, async ({ page, context }) => {
   await navigate(page, '飲食')
   await page.getByRole('button', { name: '新增午餐' }).click()
   await page.getByRole('tab', { name: '手動輸入' }).click()

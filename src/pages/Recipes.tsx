@@ -4,7 +4,7 @@ import IngredientField from './IngredientField'
 import { Icon, MacroStats } from '../components'
 import { db, type Food, type Recipe } from '../db'
 import { foodMacros, r0, r1, recipeDetail, recipeMacros, unitOf } from '../nutrition'
-import { FoodPicker } from './Foods'
+import FoodTab, { FoodPicker } from './Foods'
 import RecipeImport from './RecipeImport'
 import { useBackClose } from '../back'
 
@@ -33,6 +33,8 @@ export default function RecipeTab({ foods, fmap, recipes, initialOpenId }: Share
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<number | null>(initialOpenId ?? null)
   const [importing, setImporting] = useState(false)
+  const [library, setLibrary] = useState(false)
+  useBackClose(library, () => setLibrary(false))
 
   async function create() {
     setSearch('')
@@ -48,19 +50,30 @@ export default function RecipeTab({ foods, fmap, recipes, initialOpenId }: Share
     : recipes.filter((r) => !planned.has(r.id))
   const opened = recipes.find((r) => r.id === openId)
 
+  if (library) return <>
+    <div className="row between library-heading">
+      <h2>食材庫</h2>
+      <button className="btn small" onClick={() => setLibrary(false)}>返回食譜</button>
+    </div>
+    <FoodTab foods={foods} recipes={recipes} />
+  </>
+
   if (opened) {
     return <RecipeEditor recipe={opened} foods={foods} fmap={fmap} plannedIds={[...planned]} onClose={() => setOpenId(null)} />
   }
 
   if (importing) {
-    return <RecipeImport foods={foods} onCancel={() => setImporting(false)} onDone={(id) => { setImporting(false); setOpenId(id) }} />
+    return <>
+      <RecipeImport foods={foods} onCancel={() => setImporting(false)} onDone={(id) => { setImporting(false); setOpenId(id) }} />
+      <button type="button" className="btn block" onClick={() => { setImporting(false); void create() }}>手動建立空白食譜</button>
+    </>
   }
 
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
-        <button className="btn grow" onClick={create}>＋ 新增食譜</button>
-        <button className="btn grow" onClick={() => setImporting(true)}>從 AI 匯入食譜</button>
+        <button className="btn primary grow" onClick={() => setImporting(true)}>＋ 新增食譜</button>
+        <button className="btn grow" onClick={() => setLibrary(true)}>管理食材</button>
       </div>
       <input type="search" aria-label="搜尋食譜" placeholder="搜尋食譜名稱或食材" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 12 }} />
 

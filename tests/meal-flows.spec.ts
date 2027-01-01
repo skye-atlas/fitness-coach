@@ -107,12 +107,12 @@ test('16、17 已確認後顯示待補筆數，同名午餐直達第一個缺欄
   const hero = page.getByRole('region', { name: '今天的飲食已確認' })
   await expect(hero).toContainText('2 筆營養資料待補')
   await expect(hero).not.toContainText(/蛋白質達標|練了/)
-  const next = button(page, /則，下一則/)
-  await expect(next).toHaveText(/1 \/ [2-9]/)
-  const total = Number((await next.innerText()).split('/')[1].match(/\d+/)?.[0])
-  for (let i = 0; i < total; ++i) {
-    await expect(page.locator('#coach-title')).not.toHaveText(/今天都完成|有餐點沒填完/)
-    await next.tap()
+  const other = hero.getByRole('button', { name: /其他建議/ })
+  await expect(hero).not.toContainText(/今天都完成|有餐點沒填完/)
+  if (await other.count()) {
+    await other.tap()
+    await expect(page.locator('#other-tips')).not.toContainText(/今天都完成|有餐點沒填完/)
+    await other.tap()
   }
   await hero.getByRole('button', { name: /去補填/ }).tap()
   await expect(page.getByLabel('蛋白質 g')).toBeFocused()
@@ -129,7 +129,8 @@ test('16、17 已確認後顯示待補筆數，同名午餐直達第一個缺欄
   await expect(entries.first()).not.toContainText('待補填')
   await navigate(page, '首頁')
   await expect(hero).toContainText('1 筆營養資料待補')
-  await page.getByRole('region', { name: '今日營養' }).getByRole('button', { name: '去補填' }).tap()
+  await expect(page.getByRole('button', { name: /去補填/ })).toHaveCount(1)
+  await hero.getByRole('button', { name: /去補填/ }).tap()
   await expect(page.getByLabel(/熱量 kcal/)).toHaveValue('620')
 })
 
@@ -278,10 +279,16 @@ test('13、20 AI 匯入草稿保留重量及未知營養，連按整批只存一
     { name: '烤馬鈴薯片', kcal: 120, protein: 2, carbs: 23, fat: 2 },
   ] })
   await page.getByLabel('AI 的回覆').fill(data)
+  const openItems = async () => {
+    await page.locator('.ai-dish-toggle').tap()
+    await button(page, '食材明細（2 項）').tap()
+  }
+  await openItems()
   const grams = page.getByLabel(/外帶沙拉 重量/)
   await grams.fill('200')
   await button(page, '返回日誌').tap()
   await button(page, '新增晚餐').tap()
+  await openItems()
   await expect(grams).toHaveValue('200')
   await button(page, '加入晚餐（2 項）').dblclick()
   await expect(page.locator('.goal-summary')).toContainText('420 / 1500')

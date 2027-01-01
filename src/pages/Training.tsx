@@ -14,11 +14,13 @@ import {
 } from '../workout'
 import WorkoutPlayer from '../WorkoutPlayer'
 import { useBackClose } from '../back'
-import { useSettings } from '../hooks'
+import { useLocalDay, useSettings } from '../hooks'
+import ExerciseTrend from './ExerciseTrend'
+import './training.css'
 
-/** @param intent 從首頁帶來的動作：continue 直接接續進行中的訓練、recommend 直接展開推薦課表 */
+/** @param intent 從首頁接續訓練、展開推薦課表，或直接記錄有氧 */
 export default function Training({ intent }: { intent?: string }) {
-  const today = ymd(new Date())
+  const { day: today } = useLocalDay()
   const sessions = useLiveQuery(() => db.sessions.orderBy('date').reverse().toArray(), []) ?? []
   const exercises = useLiveQuery(() => db.exercises.toArray(), []) ?? []
   const settings = useSettings()
@@ -29,7 +31,7 @@ export default function Training({ intent }: { intent?: string }) {
   const [backfillDate, setBackfillDate] = useState(today)
   const [newPlan, setNewPlan] = useState('')
   const [playId, setPlayId] = useState<number | null>(null)
-  const [mode, setMode] = useState<'strength' | 'cardio' | 'library'>('strength')
+  const [mode, setMode] = useState<'strength' | 'cardio' | 'library'>(intent === 'cardio' ? 'cardio' : 'strength')
 
   // 最近 7 天各肌群組數（以動作的主要肌群計）
   const monday = addDays(today, -6)
@@ -74,14 +76,16 @@ export default function Training({ intent }: { intent?: string }) {
     if (last && last[0] === s.date) last[1].push(s)
     else days.push([s.date, [s]])
   }
-  /** 卡片內容：每個動作一段，名稱在上、重量 × 次數 × 組數在下 */
-  const lines = (sets: WorkoutSession['sets']) =>
+  const lines = ({ sets, date }: WorkoutSession) =>
     sets.length ? (
-      <span className="session-lines">
-        {setsByExercise(sets).map(([id, list]) => (
-          <span key={id}><b>{emap.get(id)?.name ?? '？'}</b><span className="num">{setsText(list, emap.get(id)?.timed)}</span></span>
-        ))}
-      </span>
+      <div className="session-lines">
+        {setsByExercise(sets).map(([id, list]) => {
+          const exercise = emap.get(id)
+          return exercise && date <= today
+            ? <ExerciseTrend key={id} exercise={exercise} sets={list} date={date} today={today} sessions={sessions} />
+            : <span key={id}><b>{exercise?.name ?? '未命名動作'}</b><span className="num">{setsText(list, exercise?.timed)}</span></span>
+        })}
+      </div>
     ) : (
       <span className="muted">尚未加入動作</span>
     )
@@ -133,7 +137,7 @@ export default function Training({ intent }: { intent?: string }) {
           { value: 'library', label: '動作庫' },
         ]}
       />
-      {mode === 'cardio' ? <Cardio sessions={sessions} exercises={exercises} /> : mode === 'library' ? <Library exercises={exercises} sessions={sessions} /> : <>
+      {mode === 'cardio' ? <Cardio key={today} today={today} sessions={sessions} exercises={exercises} /> : mode === 'library' ? <Library exercises={exercises} sessions={sessions} /> : <>
 
       {workout.status === 'active' && workout.session && (
         <section className="card workout-today" aria-labelledby="workout-today">
@@ -248,7 +252,7 @@ export default function Training({ intent }: { intent?: string }) {
             {open && list.map((s, k) => (
               <div key={s.id} className="day-body">
                 {list.length > 1 && <div className="muted day-sub">第 {list.length - k} 筆{s.title && ` · ${s.title}`}</div>}
-                {lines(s.sets)}
+                {lines(s)}
                 {s.note && <div className="muted session-note">備註：{s.note}</div>}
                 <button type="button" className="btn small" onClick={() => setOpenId(s.id)}>編輯這次訓練</button>
               </div>

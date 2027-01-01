@@ -59,6 +59,9 @@ export interface MealLog {
   edited?: boolean
   /** 由固定早餐一鍵記錄寫入時標記是哪一項（drink / egg / yogurt / fruit） */
   slot?: string
+  /** 同一次 AI 貼上的料理共用；舊資料不推定批次。 */
+  importId?: string
+  kind?: 'main' | 'soup' | 'sauce'
   /** 同一天、同餐別、同一道料理共用識別碼與顯示名稱。未分組的歷史資料不需轉換。 */
   dishId?: string
   dishName?: string

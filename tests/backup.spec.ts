@@ -223,6 +223,46 @@ test('備份重開後保留整道餐點、食材精度、估算依據和只有�
   await expect(page.getByRole('button', { name: /鮮奶紅茶/ })).toContainText('96 kcal')
   await expect(page.getByRole('button', { name: /未食用|略過固定早餐/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '新增早餐' })).toBeEnabled()
+  await page.locator('.dish-summary').filter({ hasText: '鮮奶紅茶' }).tap()
+  await page.getByRole('button', { name: '更多操作 鮮奶紅茶' }).tap()
+  await expect(page.getByRole('button', { name: '重新匯入這道' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /重新匯入本批/ })).toHaveCount(0)
+})
+
+test('新舊 AI 餐點同餐時，來回備份保留醬料與批次，只取代有批次的兩道', async ({ page }) => {
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify(dishFile)))
+  await navigate(page, '飲食')
+  await page.getByRole('button', { name: '新增晚餐' }).tap()
+  const dishes = [
+    { name: '涼麵', items: [
+      { name: '麵條', kcal: 180, protein: 6, carbs: 39, fat: 0 },
+      { name: '芝麻醬', kind: 'sauce', kcal: 70, protein: 2, carbs: 2, fat: 6 },
+    ] },
+    { name: '配菜', items: [{ name: '菠菜', kcal: 30, protein: 2, carbs: 3, fat: 1 }] },
+  ]
+  await page.getByLabel('AI 的回覆').fill(JSON.stringify({ dishes }))
+  await page.getByRole('button', { name: '加入晚餐（2 道）' }).tap()
+  await expect(page.locator('.goal-summary')).toContainText('906 / 1800 kcal')
+  await navigate(page, '設定')
+  const saved = await exportFile(page)
+  const logs = saved.data.mealLogs.slice(-3)
+  expect(logs[0].importId).toBeTruthy()
+  expect(logs[1]).toMatchObject({ name: '芝麻醬', kind: 'sauce', importId: logs[0].importId })
+  expect(logs[2].importId).toEqual(logs[0].importId)
+  await importFile(page, Buffer.from(JSON.stringify(backup)))
+  await importFile(page, saved.buffer)
+  await page.reload()
+  expect(await readTables(page)).toEqual(saved.data)
+  await navigate(page, '飲食')
+  await page.locator('.dish-summary').filter({ hasText: '涼麵' }).tap()
+  await page.getByRole('button', { name: '更多操作 涼麵' }).tap()
+  await page.getByRole('button', { name: '重新匯入本批（2 道）' }).tap()
+  await expect(page.locator('.ai-replace')).not.toContainText('鮮奶紅茶')
+  await page.getByLabel('AI 的回覆').fill(JSON.stringify({ dishes: [dishes[0]] }))
+  await page.getByRole('button', { name: '確認取代' }).tap()
+  await expect(page.locator('.goal-summary')).toContainText('876 / 1800 kcal')
+  await expect(page.locator('.dish-summary').filter({ hasText: '鮮奶紅茶' })).toContainText('96 kcal')
 })
 
 test('舊備份標過未食用的餐次可直接補記，再次備份不會與實際紀錄衝突', async ({ page }) => {

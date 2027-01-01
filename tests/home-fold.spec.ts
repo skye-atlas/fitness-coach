@@ -105,3 +105,33 @@ test('首頁分別呈現營養素未知、明確的零與已知小計', async ({
   await expect(fat).toContainText('14 / 50 g')
   await expect(fat).not.toContainText('已知')
 })
+
+test('首頁依訓練目標顯示進度，直達重訓及有氧並保留週回顧的日期範圍', async ({ page }) => {
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('fitness-coach')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction(['settings', 'cardioLogs'], 'readwrite')
+      const store = tx.objectStore('settings')
+      const settings = store.get('main')
+      settings.onsuccess = () => store.put({ ...settings.result, weeklyCardioMinutes: 60, weeklyWorkoutGoal: 3 })
+      for (const [date, minutes] of [['2026-03-02', 20], ['2026-02-23', 10]]) {
+        tx.objectStore('cardioLogs').add({ date, activity: 'walk', minutes })
+      }
+      tx.oncomplete = () => { db.close(); resolve() }
+      tx.onabort = () => reject(tx.error)
+    }
+  }))
+  await page.reload()
+  const targets = page.locator('.week-targets')
+  const cardio = targets.getByRole('button', { name: /有氧 20 \/ 60 分鐘/ })
+  await expect(cardio).toBeVisible()
+  await expect(page.getByRole('region', { name: '每週回顧' })).toContainText('有氧 10 / 60 分鐘')
+  await cardio.tap()
+  await expect(page.getByRole('tab', { name: '有氧' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: '儲存有氧紀錄' })).toBeVisible()
+  await navigate(page, '首頁')
+  await targets.getByRole('button', { name: /重訓 0 \/ 3 天/ }).tap()
+  await expect(page.getByRole('tab', { name: '重訓' })).toHaveAttribute('aria-selected', 'true')
+})

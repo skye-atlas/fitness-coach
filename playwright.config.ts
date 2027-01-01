@@ -1,6 +1,9 @@
 import { defineConfig } from '@playwright/test'
 
-const baseURL = 'http://127.0.0.1:4174'
+// Windows 短時間重跑大量離線測試時，上一輪的 TCP 連線可能還沒釋放。
+const port = Number(process.env.PLAYWRIGHT_PORT ?? 4174)
+const host = process.env.PLAYWRIGHT_HOST === '::1' ? '::1' : '127.0.0.1'
+const baseURL = `http://${host === '::1' ? '[::1]' : host}:${port}`
 
 export default defineConfig({
   testDir: './tests',
@@ -22,7 +25,7 @@ export default defineConfig({
     { name: 'compact', use: { viewport: { width: 360, height: 740 } } },
   ],
   webServer: {
-    command: 'npm run preview -- --host 127.0.0.1 --port 4174',
+    command: `npm run preview -- --host ${host} --port ${port}`,
     url: baseURL,
     reuseExistingServer: false,
   },

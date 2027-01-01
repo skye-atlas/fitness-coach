@@ -6,6 +6,7 @@ import { useLocalDay, useSettings } from '../hooks'
 import { addGoalRecord, goalSource, tdeeSourceLabel } from '../goals'
 import { addDays, CAL_MIN, CAL_WINDOW, calibrateTdee, daysBetween, isPositiveFinite, KCAL_PER_KG, movingAverage, r0, r1, recentWeight, ymd } from '../nutrition'
 import { buildPlan, milestones } from '../plan'
+import './plan-layout.css'
 
 export default function Body({ intent }: { intent?: string }) {
   const { day: today } = useLocalDay()
@@ -62,8 +63,12 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   }
 
   // 各項取「最近一次有量到」的數值，不一定是同一天
-  const latest = (k: Metric) => [...logs].reverse().find((l) => l[k] != null)
-  const w = latest('weight'), bf = latest('bodyFat'), waist = latest('waist')
+  const newestFirst = [...logs].reverse()
+  const lastDate = logs[logs.length - 1].date
+  const measurements = (Object.keys(METRIC) as Metric[]).map(key => ({
+    key, ...METRIC[key], entry: newestFirst.find(l => l[key] != null),
+  }))
+  const bf = measurements.find(m => m.key === 'bodyFat')?.entry
   // 脂肪量與去脂體重要用同一天的體重和體脂率算
   const comp = logs.filter((l) => l.weight != null && l.bodyFat != null).map((l) => {
     const fat = (l.weight! * l.bodyFat!) / 100
@@ -71,6 +76,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   })
   const compNow = comp[comp.length - 1]
   const compFirst = comp[0]
+  const compare = comp.length > 1
 
   // 里程碑：以 7 日平均體重對照計畫的起始與目標體重
   const ma = movingAverage(logs)
@@ -78,6 +84,9 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   const weekComplete = !settings.planStartDate || settings.planStartDate <= addDays(today, -6)
   const steps = settings.planStartWeight && settings.targetWeight ? milestones(settings.planStartWeight, settings.targetWeight, avg) : []
   const nextIdx = steps.findIndex((m) => !m.reached)
+  const next = steps[nextIdx]
+  const showFatGoal = settings.goalType === 'bodyFat' && settings.phase !== 'maintain'
+  const currentBf = bf && (!settings.planStartDate || bf.date >= settings.planStartDate) ? bf : undefined
   const waists = logs.filter((l) => l.waist != null && (!settings.planStartDate || l.date >= settings.planStartDate))
 
   // 趨勢圖
@@ -111,27 +120,34 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
 
   return (
     <>
-      <section className="card body-hero">
-        <div className="row between">
+      <section className="card body-hero" aria-label="最近一次測量">
+        <div className="row between wrap">
           <h2>最近一次測量</h2>
-          <span className="muted num">{logs[logs.length - 1].date}</span>
+          <span className="muted num">{lastDate}</span>
         </div>
-        <div className="grid3">
-          <Stat label="體重" value={w ? r1(w.weight!) : '—'} unit={w ? 'kg' : undefined} />
-          <Stat label="體脂率" value={bf ? r1(bf.bodyFat!) : '—'} unit={bf ? '%' : undefined} />
-          <Stat label="腰圍" value={waist ? r1(waist.waist!) : '—'} unit={waist ? 'cm' : undefined} />
+        <div className="grid3 body-measures">
+          {measurements.map(({ key, label, entry, unit }) => (
+            <div key={key}>
+              <Stat label={label} value={entry ? r1(entry[key]!) : '—'} unit={entry ? unit : undefined} />
+              {entry && entry.date !== lastDate && <time className="num">{entry.date}</time>}
+            </div>
+          ))}
         </div>
         {compNow && (
           <>
-            <div className="grid2" style={{ marginTop: 10 }}>
-              <Stat label="估計脂肪量" value={r1(compNow.fat)} unit="kg" />
-              <Stat label="估計去脂體重" value={r1(compNow.lean)} unit="kg" />
+            <div className="grid2 body-composition">
+              {([['fat', '估計脂肪量'], ['lean', '估計去脂體重']] as const).map(([key, label]) => (
+                <div key={key}>
+                  <Stat label={label} value={r1(compNow[key])} unit="kg" />
+                  {compare && <span className="muted num">{signed(compNow[key] - compFirst[key])} kg</span>}
+                </div>
+              ))}
             </div>
-            <p className="note">
-              {compFirst && compFirst.date !== compNow.date &&
-                `從 ${compFirst.date.slice(5)} 到 ${compNow.date.slice(5)}：脂肪量 ${signed(compNow.fat - compFirst.fat)} kg、去脂體重 ${signed(compNow.lean - compFirst.lean)} kg。`}
-              由同一天的體重 × 體脂率估算。家用體脂計誤差可達數個百分點，請看長期走向；去脂體重包含水分、骨骼與內臟，不等於肌肉量。
-            </p>
+            {compNow.date !== lastDate && <p className="note num">估算採用 {compNow.date} 的同日量測。</p>}
+            <details className="plan-disclosure">
+              <summary>{compare && <span className="muted num">與 {compFirst.date} 相比</span>}查看估算說明</summary>
+              <p>脂肪量以同一天的體重乘上體脂率估算。去脂體重包含水分、骨骼與內臟，不能單獨用來判斷肌肉量。體脂計的讀數會波動，建議參考長期變化。</p>
+            </details>
           </>
         )}
         {adding ? (
@@ -140,18 +156,26 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
             <button className="btn block" style={{ marginTop: 8 }} onClick={() => setAdding(false)}>收起</button>
           </div>
         ) : (
-          <button className="btn primary block" style={{ marginTop: 12 }} onClick={() => setAdding(true)}>＋ 記錄或更新身體數據</button>
+          <button className="btn primary block" onClick={() => setAdding(true)}>＋ 記錄或更新身體數據</button>
         )}
       </section>
 
-      <section className="card">
+      <section className="card body-progress" aria-label="目標進度">
         <h2>目標進度</h2>
-        {settings.planStartDate && <p className="note">本階段近 7 天 {count} 筆體重紀錄{weighing && ` · 最近量測 ${weighing.date}`}</p>}
+        {showFatGoal && (
+          <p className="body-fat-target num">
+            <strong>目標體脂率 {settings.targetBodyFat}%</strong>
+            <span>{currentBf ? `${currentBf.date} 測得 ${r1(currentBf.bodyFat!)}%` : '本階段尚未量測體脂率'}</span>
+          </p>
+        )}
+        {settings.planStartDate && (
+          <p className="note">本階段近 7 天 {count} 筆體重紀錄{!count && weighing ? `，上次量測於 ${weighing.date}。` : ''}</p>
+        )}
         {settings.phase === 'maintain' ? (
           <>
             <p>
               <strong>維持階段</strong>
-              <span className="muted"> · {settings.planStartDate} 起，當時 {r1(settings.planStartWeight ?? 0)} kg</span>
+              {settings.planStartDate && <span className="muted"> · {settings.planStartDate} 起{settings.planStartWeight != null && `，當時 ${r1(settings.planStartWeight)} kg`}</span>}
             </p>
             {weekComplete && avg != null && settings.planStartWeight != null ? (
               <p className="muted">目前 7 日平均 {r1(avg)} kg（{signed(avg - settings.planStartWeight)} kg）</p>
@@ -160,29 +184,40 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
             )}
             <p className="note">維持階段看的是體重是否穩定。上下 1 kg 以內的起伏多半是水分，不需要調整；持續往同一個方向走兩三週，再到「能量分析」看推算值。</p>
           </>
-        ) : steps.length ? (
+        ) : settings.targetWeight != null ? (
           <>
-            <p className="muted">
-              {settings.planStartDate} 起：{r1(settings.planStartWeight!)} → {r1(settings.targetWeight!)} kg
-              {avg != null ? ` · 目前 7 日平均 ${r1(avg)} kg` : ' · 紀錄累積中'}
-            </p>
-            <ol className="milestones">
-              {steps.map((m, i) => (
-                <li key={m.label} className={m.reached ? 'reached' : i === nextIdx ? 'next' : ''}>
-                  <span className="mark" aria-hidden="true">{m.reached ? '✓' : i + 1}</span>
-                  <span className="grow">{m.label}</span>
-                  <span className="muted">
-                    {m.reached ? '已達成' : i === nextIdx && avg != null ? `還差 ${r1(avg - m.weight)} kg` : ''}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <div className="body-steps">
+              <Stat label="7 日平均" value={avg == null ? '待量測' : r1(avg)} unit={avg == null ? undefined : 'kg'} />
+              {next && nextIdx < steps.length - 1 && avg != null && <Stat label="下個里程碑" value={r1(next.weight)} unit="kg" />}
+              <Stat label={showFatGoal ? '推算目標' : '目標體重'} value={r1(settings.targetWeight)} unit="kg" />
+            </div>
+            {steps.length > 0 && avg != null && (
+              <>
+                <Bar value={Math.max(0, settings.planStartWeight! - avg)} max={settings.planStartWeight! - settings.targetWeight} color="var(--lavender)" />
+                <p className="body-step-status num">
+                  <span>起始 {r1(settings.planStartWeight!)} kg</span>
+                  <strong>{!next ? '已達目標體重' : `距${nextIdx === steps.length - 1 ? '目標' : '下個里程碑'}${avg - next.weight < 0.1 ? '不到 0.1' : ' ' + r1(avg - next.weight)} kg`}</strong>
+                </p>
+              </>
+            )}
             {waists.length >= 2 && (
               <p className="muted" style={{ marginTop: 8 }}>
                 腰圍：{r1(waists[0].waist!)} → {r1(waists[waists.length - 1].waist!)} cm（{signed(waists[waists.length - 1].waist! - waists[0].waist!)} cm）
               </p>
             )}
-            <p className="note">里程碑以 7 日平均體重判斷，不看單日數字。體重沒動但腰圍或脂肪量變小，同樣是進步。</p>
+            {steps.length > 0 && <details className="plan-disclosure">
+              <summary>查看全部里程碑</summary>
+              <p>{settings.planStartDate && `本階段從 ${settings.planStartDate} 的 ${r1(settings.planStartWeight!)} kg 起算。`}里程碑以本階段近 7 天的平均體重判斷。{showFatGoal && '目標體重依體脂率目標推算，實際體脂率以量測為準。'}</p>
+              <ol className="milestones">
+                {steps.map((m, i) => (
+                  <li key={m.label} className={m.reached ? 'reached' : avg != null && i === nextIdx ? 'next' : ''}>
+                    <span className="mark" aria-hidden="true">{m.reached ? '✓' : i + 1}</span>
+                    <span className="grow">{m.label}</span>
+                    <span className="muted">{m.reached ? '已達成' : avg != null && i === nextIdx ? '下個里程碑' : ''}</span>
+                  </li>
+                ))}
+              </ol>
+            </details>}
           </>
         ) : (
           <p className="muted">到「設定」頁規劃目標後，這裡會顯示每 1 公斤一階的里程碑。</p>
@@ -221,7 +256,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
       <section className="card">
         <h2>歷史紀錄</h2>
         <ul className="list">
-          {[...logs].reverse().slice(0, 30).map((l) => (
+          {newestFirst.slice(0, 30).map((l) => (
             <li key={l.date}>
               <span className="grow">{l.date}</span>
               <span className="num">
@@ -314,7 +349,7 @@ function Energy({ today, logs, settings }: { today: string; logs: BodyLog[]; set
   }
 
   return (
-    <section className="card">
+    <section className="card body-energy">
       <h2>每日能量消耗</h2>
       {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
       <div className="grid3">
@@ -322,11 +357,12 @@ function Energy({ today, logs, settings }: { today: string; logs: BodyLog[]; set
         <Stat label="依紀錄推算" value={canAdjust ? r0(cal.tdee!) : '—'} unit={canAdjust ? 'kcal' : undefined} />
         <Stat label="每日攝取目標" value={r0(settings.kcalGoal)} unit="kcal" />
       </div>
-      <p className="note">
-        「目前採用」是計畫用來算熱量目標的每日消耗，來源是{tdeeSourceLabel(settings)}；每日攝取目標的來源是{goalSource(settings, history).label}。
-        「依紀錄推算」根據近 {cal.windowDays} 天的飲食紀錄與體重變化估算。跨日後有記錄的日子會自動計入，漏記可能讓推算偏低。
-        攝取目標低於每日消耗的部分就是計畫的赤字（目前 {r0(Math.max(0, settings.tdee - settings.kcalGoal))} kcal）。
-      </p>
+      <details className="plan-disclosure">
+        <summary>查看數值來源與計算方式</summary>
+        <p>目前採用的每日消耗來自{tdeeSourceLabel(settings)}，每日攝取目標來自{goalSource(settings, history).label}。兩者對應的計畫赤字為 {r0(Math.max(0, settings.tdee - settings.kcalGoal))} kcal。</p>
+        <p>推算採用近 {cal.windowDays} 天的飲食紀錄與體重變化。跨日後有記錄的日子會自動計入，漏記可能讓推算偏低。</p>
+        {canAdjust && <p>平均每日攝取 {r0(cal.avgIntake!)} − 每日體重變化 {signed(cal.kgPerWeek! / 7, 3)} kg × {KCAL_PER_KG} kcal ≈ {r0(cal.tdee!)} kcal。這是簡化的估算，體重也會受水分影響。</p>}
+      </details>
 
       <h3>資料準備程度（近 {cal.windowDays} 天）</h3>
       {ready.map(([label, have, need, unit]) => (
@@ -351,10 +387,6 @@ function Energy({ today, logs, settings }: { today: string; logs: BodyLog[]; set
             <Stat label="平均每日攝取" value={r0(cal.avgIntake!)} unit="kcal" />
             <Stat label="體重趨勢" value={signed(cal.kgPerWeek!, 2)} unit="kg/週" />
           </div>
-          <p className="note">
-            算法：平均每日攝取 {r0(cal.avgIntake!)} − 每日體重變化 {signed(cal.kgPerWeek! / 7, 3)} kg × {KCAL_PER_KG} kcal = {r0(cal.tdee!)} kcal。
-            這是粗估：每公斤 {KCAL_PER_KG} kcal 是簡化的換算，體重也會受水分影響。
-          </p>
           {Math.abs(tdeeGap) > 100 ? (
             <p className="tdee-alert" role="status">
               依紀錄推算的每日消耗比目前採用的{tdeeGap > 0 ? '高' : '低'} {Math.abs(tdeeGap)} kcal。{tdeeGap < 0 ? '照目前的熱量目標，實際赤字比預期小，進度會比估算慢。' : '照目前的熱量目標，實際赤字比預期大。'}可以先預覽調整後的計畫再決定；不按確認就不會改動任何數字。

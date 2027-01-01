@@ -7,6 +7,7 @@ import {
   recentLowerBodySets, sessionLoad, settingText, speed,
 } from '../cardio'
 import { useSettings } from '../hooks'
+import CardioPerformance from './CardioPerformance'
 import { addDays, formatDate, r1, ymd } from '../nutrition'
 
 const RPE_TEXT = ['', '非常輕鬆', '很輕鬆', '輕鬆', '可以聊天', '稍微喘', '有點吃力', '吃力', '很吃力', '非常吃力', '全力']
@@ -35,8 +36,7 @@ function writeDraft(today: string, key: string, draft?: CardioForm) {
   } catch { /* 不影響已存入資料庫的紀錄 */ }
 }
 
-export default function Cardio({ sessions, exercises }: { sessions: WorkoutSession[]; exercises: Exercise[] }) {
-  const today = ymd(new Date())
+export default function Cardio({ sessions, exercises, today }: { sessions: WorkoutSession[]; exercises: Exercise[]; today: string }) {
   const settings = useSettings()
   const logs = useLiveQuery(() => db.cardioLogs.orderBy('date').reverse().toArray(), []) ?? []
   const weight = useLiveQuery(async () => {
@@ -47,6 +47,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   const [activity, setActivity] = useState(() => localStorage.getItem(LAST_ACTIVITY_KEY) ?? 'treadmill')
   const [form, setForm] = useState(() => readDrafts(today)[activity] ?? emptyForm(today))
   const { date, minutes, speedText, incline, level, distance, rpe, hr } = form
+  const [detailed, setDetailed] = useState(!!(form.hr || form.distance))
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [saveError, setSaveError] = useState('')
@@ -95,9 +96,9 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   const { prev: sameSetting, advice } = cardioAdvice(logs, draft, date)
 
 
-  // 最近 7 天（含今天）的統計，和首頁、每週回顧用同一個範圍
+  // 最近 7 天（含今天），和首頁的即時進度一致。
   const monday = addDays(today, -6)
-  const weekAll = logs.filter((l) => l.date >= monday && l.date <= addDays(monday, 6))
+  const weekAll = logs.filter((l) => l.date >= monday && l.date <= today)
   // 伸展／活動度不計入有氧次數、時間與負荷
   const week = weekAll.filter((l) => isCardio(l.activity))
   const weekMinutes = week.reduce((s, l) => s + l.minutes, 0)
@@ -115,7 +116,9 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   function chooseActivity(key: string) {
     setActivity(key)
     localStorage.setItem(LAST_ACTIVITY_KEY, key)
-    setForm(readDrafts(today)[key] ?? emptyForm(date))
+    const next = readDrafts(today)[key] ?? emptyForm(date)
+    setForm(next)
+    setDetailed(!!(next.hr || next.distance))
     setFeedback('')
     setSaveError('')
   }
@@ -173,45 +176,32 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
 
   return (
     <>
-      <section className="card">
-        <h2>近 7 天有氧</h2>
-        <div className="grid3">
-          <Stat label="次數" value={String(week.length)} unit="次" />
-          <Stat label="總時間" value={String(Math.round(weekMinutes))} unit="分" />
-          <Stat label="訓練負荷" value={weekLoad > 0 ? String(weekLoad) : '—'} />
+      <section className="card cardio-week" aria-label="近 7 天有氧">
+        <div className="row between">
+          <h2>近 7 天有氧</h2>
+          <span className="cardio-tally num">
+            <strong>{Math.round(weekMinutes)}</strong>
+            {goal != null && goal > 0 && ` / ${goal}`} 分鐘
+          </span>
         </div>
-        {goal != null && goal > 0 && (
-          <div className="macro">
-            <div className="row between">
-              <span>每週目標</span>
-              <span className="num muted">{Math.round(weekMinutes)} / {goal} 分鐘</span>
-            </div>
-            <Bar value={weekMinutes} max={goal} />
-          </div>
-        )}
-        {byActivity.length > 0 && (
-          <>
-            <h3 style={{ margin: '14px 0 0', fontSize: 14 }}>時間分布</h3>
-            {byActivity.map(([key, min]) => (
-              <div className="macro" key={key}>
-                <div className="row between">
-                  <span>{activityOf(key).label}</span>
-                  <span className="num muted">{Math.round(min)} 分鐘</span>
-                </div>
-                <Bar value={min} max={weekMinutes} />
+        {goal != null && goal > 0 && <Bar value={weekMinutes} max={goal} />}
+        {recoveryMinutes > 0 && <p className="note">另有伸展／活動度 {Math.round(recoveryMinutes)} 分鐘，不計入有氧目標。</p>}
+        {!!week.length && <details>
+          <summary>時間分布與訓練負荷 · {week.length} 次</summary>
+          {byActivity.map(([key, min]) => (
+            <div className="macro" key={key}>
+              <div className="row between">
+                <span>{activityOf(key).label}</span>
+                <span className="num">{Math.round(min)} 分鐘</span>
               </div>
-            ))}
-          </>
-        )}
-        {(noRpe > 0 || recoveryMinutes > 0) && (
-          <p className="note">
-            {noRpe > 0 && `訓練負荷是時間 × 主觀強度的加總，有 ${noRpe} 筆沒填強度，未計入。`}
-            {recoveryMinutes > 0 && `另有伸展／活動度 ${Math.round(recoveryMinutes)} 分鐘，不計入有氧目標。`}
-          </p>
-        )}
+              <Bar value={min} max={weekMinutes} />
+            </div>
+          ))}
+          <p className="note">訓練負荷 {weekLoad || '—'}（時間 × 主觀強度）。{noRpe > 0 && `有 ${noRpe} 筆沒填強度，未計入。`}</p>
+        </details>}
       </section>
 
-      <section className="card">
+      <section className="card cardio-form">
         <h2>記錄有氧</h2>
         <div className="row">
           <label className="field grow">
@@ -234,9 +224,18 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
             </select>
           </label>
         </div>
-
-
         <div className="grid2" style={{ marginTop: 10 }}>
+          <label className="field">
+            時間 分鐘
+            <NumInput value={minutes} onChange={(value) => edit({ minutes: value })} />
+          </label>
+          <label className="field">
+            主觀強度（選填）
+            <select value={rpe} onChange={(e) => edit({ rpe: e.target.value })}>
+              <option value="">不填</option>
+              {RPE_TEXT.slice(1).map((t, i) => <option key={i + 1} value={i + 1}>{i + 1}　{t}</option>)}
+            </select>
+          </label>
           {has('speed') && (
             <label className="field">
               速度 km/h
@@ -255,60 +254,63 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
               <input type="number" inputMode="decimal" step="1" min="0" placeholder="選填" value={level} onChange={(e) => edit({ level: e.target.value })} />
             </label>
           )}
-          <label className="field">
-            時間 分鐘
-            <NumInput value={minutes} onChange={(value) => edit({ minutes: value })} />
-          </label>
-          {has('distance') && (
+        </div>
+        {!isCardio(activity) && <p className="note">伸展屬於恢復活動，不計入有氧負荷或每週目標。</p>}
+        <details className="cardio-extra" open={detailed} onToggle={e => setDetailed(e.currentTarget.open)}>
+          <summary>
+            詳細紀錄
+            <span>{[
+              has('distance') && (distance ? distance + (act.meters ? ' m' : ' km') : '距離'),
+              hr ? hr + ' 下／分' : '心率', '消耗估算',
+            ].filter(Boolean).join(' · ')}</span>
+          </summary>
+          <div className="grid2">
+            {has('distance') && (
+              <label className="field">
+                {has('speed') ? '實際距離 km' : act.meters ? '距離 公尺' : '距離 km'}
+                <input
+                  type="number" inputMode="decimal" step={act.meters ? '50' : '0.1'} min="0"
+                  placeholder={has('speed') ? (estDistance != null ? `估算 ${r1(estDistance)}` : '由速度帶出') : '選填'}
+                  value={distance}
+                  onChange={(e) => edit({ distance: e.target.value })}
+                />
+              </label>
+            )}
             <label className="field">
-              {has('speed') ? '實際距離 km' : act.meters ? '距離 公尺' : '距離 km'}
-              <input
-                type="number" inputMode="decimal" step={act.meters ? '50' : '0.1'} min="0"
-                placeholder={has('speed') ? (estDistance != null ? `估算 ${r1(estDistance)}` : '由速度帶出') : '選填'}
-                value={distance}
-                onChange={(e) => edit({ distance: e.target.value })}
-              />
+              平均心率
+              <input type="number" inputMode="numeric" min="1" placeholder="選填" value={hr} onChange={(e) => edit({ hr: e.target.value })} />
             </label>
+          </div>
+          {has('speed') && (
+            <p className="note">距離沒填時由速度 × 時間估算。中途調過速度的話，填機台顯示的總距離，配速和消耗就會改用實際的平均速度計算。坡度若機台顯示的是等級，照填即可，但消耗估算會不準。</p>
           )}
-          <label className="field">
-            平均心率
-            <input type="number" inputMode="numeric" min="1" placeholder="選填" value={hr} onChange={(e) => edit({ hr: e.target.value })} />
-          </label>
-          <label className="field">
-            主觀強度
-            <select value={rpe} onChange={(e) => edit({ rpe: e.target.value })}>
-              <option value="">不填</option>
-              {RPE_TEXT.slice(1).map((t, i) => <option key={i + 1} value={i + 1}>{i + 1}　{t}</option>)}
-            </select>
-          </label>
-        </div>
-        {has('speed') && (
-          <p className="note">距離沒填時由速度 × 時間估算。中途調過速度的話，填機台顯示的總距離，配速和消耗就會改用實際的平均速度計算。坡度若機台顯示的是等級，照填即可，但消耗估算會不準。</p>
-        )}
 
-        <div className="grid2" style={{ marginTop: 12 }}>
-          {has('distance') && (
-            <Stat
-              label={has('speed') && !num(distance) ? '估算距離' : '距離'}
-              value={estDistance != null ? (act.meters ? String(Math.round(estDistance * 1000)) : r1(estDistance)) : '—'}
-              unit={estDistance != null ? (act.meters ? 'm' : 'km') : undefined}
-            />
-          )}
-          {showPace && <Stat label={actual || !has('speed') ? '平均配速' : '估算配速'} value={paceNow.text || '—'} unit={paceNow.text ? paceNow.unit : undefined} />}
-          {has('distance') && act.paceUnit === 'none' && <Stat label="平均速度" value={kmh != null ? r1(kmh) : '—'} unit={kmh != null ? 'km/h' : undefined} />}
-          {isCardio(activity) ? (
-            <Stat label="訓練負荷（時間 × 強度）" value={String(sessionLoad(draft) ?? '—')} />
-          ) : <p className="note">伸展屬於恢復活動，不計入有氧負荷或每週目標。</p>}
-          <Stat label="粗估消耗" value={kcal != null ? String(kcal) : '—'} unit={kcal != null ? 'kcal' : undefined} />
-        </div>
-        {kmh != null && gait && <p className="note">以{actual ? '實際平均' : ''}時速 {r1(kmh)} km/h 判定為{gait === 'walk' ? '走路' : '跑步'}。</p>}
+          <div className="grid2" style={{ marginTop: 12 }}>
+            {has('distance') && (
+              <Stat
+                label={has('speed') && !num(distance) ? '估算距離' : '距離'}
+                value={estDistance != null ? (act.meters ? String(Math.round(estDistance * 1000)) : r1(estDistance)) : '—'}
+                unit={estDistance != null ? (act.meters ? 'm' : 'km') : undefined}
+              />
+            )}
+            {showPace && <Stat label={actual || !has('speed') ? '平均配速' : '估算配速'} value={paceNow.text || '—'} unit={paceNow.text ? paceNow.unit : undefined} />}
+            {has('distance') && act.paceUnit === 'none' && <Stat label="平均速度" value={kmh != null ? r1(kmh) : '—'} unit={kmh != null ? 'km/h' : undefined} />}
+            {isCardio(activity) && <Stat label="訓練負荷（時間 × 強度）" value={String(sessionLoad(draft) ?? '—')} />}
+            <Stat label="粗估消耗" value={kcal != null ? String(kcal) : '—'} unit={kcal != null ? 'kcal' : undefined} />
+          </div>
+          {kmh != null && gait && <p className="note">以{actual ? '實際平均' : ''}時速 {r1(kmh)} km/h 判定為{gait === 'walk' ? '走路' : '跑步'}。</p>}
 
-        {!error && sameSetting && isCardio(activity) && (
+          <p className="note">
+            {weight == null && '記錄體重後才會顯示消耗估算。'}
+            消耗估算僅供參考。每日消耗已含活動量，運動熱量不再加回攝取目標。
+          </p>
+        </details>
+
+        {!error && !feedback && sameSetting && isCardio(activity) && (
           <p className="cardio-compare" role="status">
             上次同樣設定、時長相近（{sameSetting.date.slice(5)}，{sameSetting.minutes} 分鐘）：
             {[sameSetting.avgHr && `心率 ${sameSetting.avgHr}`, sameSetting.rpe && `主觀強度 ${sameSetting.rpe}`].filter(Boolean).join('、') || '沒有填心率或主觀強度'}
             。
-            {/* 這次有填的話，直接算出和上次的差距：同樣設定下心率或強度變低，就是體能進步 */}
             {num(hr) != null && sameSetting.avgHr != null && num(hr) !== sameSetting.avgHr && `這次心率${num(hr)! < sameSetting.avgHr ? '低' : '高'}了 ${Math.abs(num(hr)! - sameSetting.avgHr)} 下。`}
             {num(rpe) != null && sameSetting.rpe != null && num(rpe) !== sameSetting.rpe && `這次主觀強度${num(rpe)! < sameSetting.rpe ? '降' : '升'}了 ${Math.abs(num(rpe)! - sameSetting.rpe)} 級。`}
             {advice}
@@ -321,13 +323,11 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           </p>
         )}
         {(error || saveError) && <p className="note" role="alert">{error || saveError}</p>}
-        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!!error || saving || !!feedback} onClick={save}>儲存有氧紀錄</button>
+        <button className="btn primary block" disabled={!!error || saving || !!feedback} onClick={save}>儲存有氧紀錄</button>
         {feedback && <p className="set-feedback" role="status">✓ {feedback} <button className="btn small" onClick={() => setFeedback('')}>再記一筆</button></p>}
-        <p className="note">
-          {weight == null && '記錄體重後才會顯示消耗估算。'}
-          消耗熱量只是參考，不會加回每日可攝取熱量：TDEE 校正是由體重趨勢反推，已經包含運動消耗，再加一次會重複計算。
-        </p>
       </section>
+
+      <CardioPerformance logs={logs} today={today} activity={activity} />
 
       <section className="card">
         <h2>有氧紀錄</h2>

@@ -54,7 +54,8 @@ const fields: { [T in Table]: Record<keyof Data[T][number], Check> } = {
   mealPlans: { dayOfMonth: integer(1, 31), recipeId: id },
   mealLogs: {
     id, date: recorded, name, meal, detail: optional(text),
-    dishId: optional(name), dishName: optional(name), grams: optional(nonnegative),
+    kind: optional(oneOf('main', 'soup', 'sauce')),
+    importId: optional(name), dishId: optional(name), dishName: optional(name), grams: optional(nonnegative),
     kcal: nonnegative, protein: optional(nonnegative), carbs: optional(nonnegative), fat: optional(nonnegative),
     recipeId: optional(id), source: optional(oneOf('ai')), portion: optional(positive), edited: optional(bool),
     slot: optional(oneOf('drink', ...groups)),
@@ -94,7 +95,7 @@ const fieldNames: Record<string, string> = {
   date: '日期', name: '名稱', kcal: '熱量', protein: '蛋白質', carbs: '碳水', fat: '脂肪',
   id: '識別碼', recipeId: '食譜編號', foodId: '食材編號', exerciseId: '動作編號', dayOfMonth: '每月日期',
   grams: '用量', meal: '餐別', items: '食材清單', source: '來源', portion: '份量', slot: '早餐項目',
-  dishId: '餐點識別碼', dishName: '餐點名稱', skippedMeals: '未食用餐次',
+  importId: '匯入批次', dishId: '餐點識別碼', dishName: '餐點名稱', skippedMeals: '未食用餐次',
   weight: '重量', waist: '腰圍', bodyFat: '體脂率', sets: '訓練組數', reps: '次數或秒數', plan: '課表',
   kcalGoal: '每日熱量目標', tdee: '每日消耗', targetBodyFat: '目標體脂率', weeklyWorkoutGoal: '每週重訓目標',
   proteinGoal: '蛋白質目標', carbGoal: '碳水目標', fatGoal: '脂肪目標', sex: '性別', birthYear: '出生年', heightCm: '身高',
@@ -157,6 +158,7 @@ function validateData(raw: Row, version: number): Data {
     if (!eaten.has(r.date)) eaten.set(r.date, new Set())
     eaten.get(r.date)!.add(r.meal)
     // 舊紀錄沒有匯入批次，不從相鄰編號或同餐的 AI 來源猜測分組。
+    if (r.importId != null && (!r.dishId || r.source !== 'ai')) throw new BackupError(r.date + ' 的匯入批次缺少 AI 餐點。')
     if (r.dishId == null && r.dishName == null) continue
     if (!r.dishId || !r.dishName) throw new BackupError('飲食紀錄 ' + r.id + ' 缺少餐點識別碼或餐點名稱。')
     const key = r.date + ':' + r.meal + ':' + r.dishId

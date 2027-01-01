@@ -51,7 +51,7 @@ export function groupItems(items: MealLog[], name: string) {
 
 /** 重用整道菜時建立新識別碼，不沿用舊的食材主鍵或早餐勾選狀態。 */
 export function repeatDish(dish: Dish, date: string, meal: MealType, factor: number, dishId: string): NewMeal[] {
-  return [...dish.items].sort((a, b) => a.id - b.id).map(({ id: _id, slot: _slot, ...row }) => {
+  return [...dish.items].sort((a, b) => a.id - b.id).map(({ id: _id, slot: _slot, importId: _importId, ...row }) => {
     const scale = (n?: number) => n == null ? undefined : n * factor
     const portion = (row.portion ?? 1) * factor
     return {

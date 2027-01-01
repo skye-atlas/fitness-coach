@@ -8,7 +8,7 @@
 .meal-preview tr > :last-child { background: #ffdfd3; color: var(--ink); font-weight: 750; }
 .meal-preview thead th:last-child { padding-top: 4px; border-radius: 9px 9px 0 0; }
 .meal-preview tbody tr:last-child td:last-child { padding-bottom: 4px; border-radius: 0 0 9px 9px; }
-.meal-preview-gap { color: var(--muted); font-size: 12px; font-weight: 500; }
+.meal-preview .meal-preview-gap { color: var(--muted); font-size: 12px; font-weight: 500; }
 .meal-preview p { margin: 8px 0 0; color: var(--accent); font-weight: 650; font-size: 13px; }
 .meal-preview p span { white-space: nowrap; }
 .meal-portion { flex: 0 0 94px; }

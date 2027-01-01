@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState } from 'react'
 import { db, type Exercise, type WorkoutSession } from '../db'
-import { addDays } from '../nutrition'
+import { addDays, daysBetween } from '../nutrition'
 import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Condition, type Focus } from '../recommend'
 import { oneSet, previousRecord, progressionHint, sessionFor } from '../workout'
 
@@ -33,8 +33,7 @@ export default function Recommend(props: {
   const [focus, setFocus] = useState<Focus | 'auto'>('auto')
   const [minutes, setMinutes] = useState(45)
   const [condition, setCondition] = useState<Condition>(() => savedCondition(today))
-  // 每一格目前選到第幾個候選動作（按「換一個」會往後輪）
-  const [offsets, setOffsets] = useState<Record<number, number>>({})
+  const [choices, setChoices] = useState<Record<number, number>>({})
 
   // 只需要昨天與今天的有氧紀錄
   const cardio = useLiveQuery(() => db.cardioLogs.where('date').between(addDays(today, -1), today, true, true).toArray(), [today])
@@ -43,20 +42,16 @@ export default function Recommend(props: {
     [exercises, sessions, today, focus, minutes, cardio, condition],
   )
 
-  // 依序決定每一格的動作，跳過其他格已經用掉的，避免重複
-  const chosen: Exercise[] = []
-  rec.slots.forEach((slot, i) => {
-    const free = slot.candidates.filter((c) => !chosen.some((x) => x.id === c.id))
-    const list = free.length ? free : slot.candidates
-    chosen.push(list[(offsets[i] ?? 0) % list.length])
-  })
+  // 換一個只變動該格。若紀錄同步後候選清單有變，避免同一個動作排進兩格。
+  const selected = rec.slots.map((slot, i) => slot.candidates.find(c => c.id === choices[i]) ?? slot.candidates[0])
+  const chosen = new Set(selected.map(c => c.id)).size === selected.length ? selected : rec.slots.map(s => s.candidates[0])
 
   const plan = toPlan(rec.slots, chosen, rec.light)
   const virtual = { id: -1, date: today }
 
   function change<T>(setter: (v: T) => void, v: T) {
     setter(v)
-    setOffsets({})
+    setChoices({})
   }
 
   async function start() {
@@ -123,10 +118,14 @@ export default function Recommend(props: {
           const ex = chosen[i]
           const prev = previousRecord(sessions, virtual, ex)
           const reps = repsFor(ex, slot)
-          const hint = prev ? progressionHint(prev.sets, reps, rec.light) : ''
+          const last = rec.lastUsed.get(ex.id)
+          const interval = last ? daysBetween(last, today) : null
+          const recent = interval != null && interval <= 1
+          const hint = prev ? progressionHint(prev.sets, reps, rec.light, recent) : ''
           // 原有的動作模式／肌群理由只適用於最初選中的動作。
           const why = slot.candidates[0].id === ex.id ? slot.why : ''
-          const others = slot.candidates.filter((c) => c.id === ex.id || !chosen.some((x) => x.id === c.id)).length
+          const available = slot.candidates.filter(c => c.id === ex.id || !chosen.some(x => x.id === c.id))
+          const next = available[(available.findIndex(c => c.id === ex.id) + 1) % available.length]
           return (
             <li key={i}>
               <div className="row between">
@@ -135,23 +134,22 @@ export default function Recommend(props: {
                   <span className="rec-target">{slot.sets} 組 × {reps}</span>
                   <div className="sub">{slot.label} · {ex.muscle}</div>
                 </div>
-                {others > 1 && (
+                {available.length > 1 && (
                   <button
                     className="btn small"
                     aria-label={`把${ex.name}換成另一個動作`}
-                    onClick={() => setOffsets({ ...offsets, [i]: (offsets[i] ?? 0) + 1 })}
+                    onClick={() => setChoices(Object.fromEntries(chosen.map((item, j) => [j, j === i ? next.id : item.id])))}
                   >
                     換一個
                   </button>
                 )}
               </div>
               {why && <div className="sub">{why}</div>}
+              {recent && <div className="rec-repeat">{interval === 0 ? '今天' : '昨天'}練過 · {last!.slice(5)}　{available.length > 1 ? '可換其他動作' : '沒有其他候選動作'}</div>}
               <div className="sub rec-weight">
                 {prev
-                  ? `上次（${prev.date.slice(5)}）${prev.sets.map((s) => oneSet(s, ex.timed)).join('、')}。${hint}`
-                  : ex.muscle === '核心'
-                    ? '沒有紀錄：先以姿勢穩定為主，做不完就縮短時間或次數。'
-                    : '沒有紀錄，不預設重量：先用輕重量暖身，找到能做完目標次數的重量。'}
+                  ? `${recent && prev.date === last ? '紀錄' : `上次（${prev.date.slice(5)}，${daysBetween(prev.date, today)} 天前）`}${prev.sets.map((s) => oneSet(s, ex.timed)).join('、')}。${hint}`
+                  : ex.muscle === '核心' ? '還沒有紀錄，先以姿勢穩定為主。' : '還沒有紀錄，請自行選擇起始重量。'}
               </div>
             </li>
           )

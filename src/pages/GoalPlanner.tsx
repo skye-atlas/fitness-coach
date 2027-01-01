@@ -8,6 +8,25 @@ import {
   ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, phasePreview, PROTEIN_PER_KG,
   type Activity, type GoalType, type Pace, type Sex,
 } from '../plan'
+import './plan-layout.css'
+
+function PlanNumbers({ kcal, tdee, protein, carbs, fat }: {
+  kcal: number; tdee: number; protein: number; carbs: number; fat: number
+}) {
+  return (
+    <div className="plan-numbers">
+      <div className="grid2 plan-energy">
+        <Stat label="每日攝取目標" value={r0(kcal)} unit="kcal" />
+        <Stat label="每日消耗估算" value={r0(tdee)} unit="kcal" />
+      </div>
+      <div className="grid3 plan-macros">
+        <Stat label="蛋白質" value={r0(protein)} unit="g" />
+        <Stat label="碳水" value={r0(carbs)} unit="g" />
+        <Stat label="脂肪" value={r0(fat)} unit="g" />
+      </div>
+    </div>
+  )
+}
 
 /** 設定頁的「個人資料」與「目前計畫」：使用者給目標，熱量與營養素由 plan.ts 推算 */
 export default function GoalPlanner({ settings }: { settings: Settings }) {
@@ -147,7 +166,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <section className="card">
+      <section className="card profile-card">
         <h2>個人資料</h2>
         <div className="grid2">
           <label className="field">
@@ -198,38 +217,36 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。</p>
       </section>
 
-      <section ref={planCard} className="card plan-card" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
+      <section ref={planCard} className="card plan-card" aria-label="目前計畫" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
         <h2>目前計畫</h2>
         {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
         {settings.planStartDate ? (
-          <p>
-            <strong>
-              {settings.phase === 'maintain' ? `維持體重 ${r1(settings.targetWeight ?? 0)} kg` : `目標 ${r1(settings.targetWeight ?? 0)} kg`}
-              {settings.phase !== 'maintain' && settings.goalType === 'bodyFat' && `（體脂率 ${settings.targetBodyFat}%）`}
-            </strong>
-            <span className="muted"> · {settings.planStartDate} 起，起始 {r1(settings.planStartWeight ?? 0)} kg</span>
+          <p className="plan-target">
+            {settings.phase !== 'maintain' && settings.goalType === 'bodyFat' ? (
+              <><strong>目標體脂率 {settings.targetBodyFat}%</strong>
+                {settings.targetWeight != null && <span className="muted">推算體重 {r1(settings.targetWeight)} kg</span>}</>
+            ) : (
+              <strong>{settings.phase === 'maintain' ? '維持體重' : '目標'}{settings.targetWeight != null && ` ${r1(settings.targetWeight)} kg`}</strong>
+            )}
           </p>
         ) : (
           <p className="muted">{source.isDefault ? '目前用的是預設數值，還沒有依你的個人資料規劃。' : '尚未建立階段計畫。'}</p>
         )}
-        <p className="note" style={{ marginTop: 0 }}>
-          數值來源：{source.label}
-        </p>
-        <div className="grid4">
-          <Stat label="每日熱量" value={r0(settings.kcalGoal)} unit="kcal" />
-          <Stat label="蛋白質" value={r0(settings.proteinGoal)} unit="g" />
-          <Stat label="碳水" value={r0(settings.carbGoal)} unit="g" />
-          <Stat label="脂肪" value={r0(settings.fatGoal)} unit="g" />
+        <PlanNumbers kcal={settings.kcalGoal} tdee={settings.tdee} protein={settings.proteinGoal} carbs={settings.carbGoal} fat={settings.fatGoal} />
+        <div className="grid2 plan-training">
+          <Stat label="每週重訓" value={String(settings.weeklyWorkoutGoal)} unit="天" />
+          <Stat label="每週有氧" value={settings.weeklyCardioMinutes != null ? String(settings.weeklyCardioMinutes) : '未設定'} unit={settings.weeklyCardioMinutes != null ? '分鐘' : undefined} />
         </div>
-        <div className="grid2" style={{ marginTop: 8 }}>
-          <Stat label={`每日消耗（${tdeeSourceLabel(settings)}）`} value={r0(settings.tdee)} unit="kcal" />
-          <Stat label="理論達成時間" value={curWeeks != null ? `約 ${curWeeks}` : '—'} unit={curWeeks != null ? '週' : undefined} />
-          <Stat label="每週肌力訓練" value={String(settings.weeklyWorkoutGoal)} unit="天" />
-          <Stat label="每週有氧" value={settings.weeklyCardioMinutes != null ? String(settings.weeklyCardioMinutes) : '—'} unit={settings.weeklyCardioMinutes != null ? '分鐘' : undefined} />
-        </div>
+        <details className="plan-disclosure">
+          <summary>查看計畫詳情</summary>
+          {settings.planStartDate && <p>本階段從 {settings.planStartDate} 開始{settings.planStartWeight != null && `，起始體重 ${r1(settings.planStartWeight)} kg`}。</p>}
+          {settings.phase !== 'maintain' && curWeeks != null && <p>依最近體重估算，理論達成時間約 {curWeeks} 週。</p>}
+          <p>數值來源：{source.label}</p>
+          <p>每日消耗來自{tdeeSourceLabel(settings)}。</p>
+        </details>
 
         {!planning ? (
-          <button className="btn primary block" style={{ marginTop: 12 }} onClick={openPlanner}>
+          <button className="btn primary block" onClick={openPlanner}>
             {settings.planStartDate ? '重新規劃目標' : '開始規劃目標'}
           </button>
         ) : (
@@ -298,13 +315,8 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             {plan?.ok && (
               <div className="planner-result" role="status">
                 <h3>試算結果</h3>
-                <div className="grid4">
-                  <Stat label="每日熱量" value={r0(plan.kcal)} unit="kcal" />
-                  <Stat label="蛋白質" value={r0(plan.protein)} unit="g" />
-                  <Stat label="碳水" value={r0(plan.carbs)} unit="g" />
-                  <Stat label="脂肪" value={r0(plan.fat)} unit="g" />
-                </div>
-                <div className="grid3" style={{ marginTop: 8 }}>
+                <PlanNumbers kcal={plan.kcal} tdee={tdee} protein={plan.protein} carbs={plan.carbs} fat={plan.fat} />
+                <div className="grid3 plan-projection">
                   <Stat label="目標體重" value={r1(plan.targetWeight)} unit="kg" />
                   <Stat label="每日赤字" value={r0(plan.deficit)} unit="kcal" />
                   <Stat label="理論時間" value={plan.weeks != null ? `約 ${plan.weeks}` : '—'} unit={plan.weeks != null ? '週' : undefined} />

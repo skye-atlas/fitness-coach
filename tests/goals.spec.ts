@@ -14,6 +14,7 @@ async function setDailyGoal(page: Page, from: number, to: number) {
 
 test('修改每日熱量後，日誌保留當天生效的目標與最初設定', async ({ page }) => {
   await setDailyGoal(page, 1500, 1600)
+  await page.getByText('查看計畫詳情').tap()
   await expect(page.getByText(/數值來源：手動調整/)).toBeVisible()
   await expect(page.getByText('尚未建立階段計畫。')).toBeVisible()
   await expect(page.getByText(/目前用的是預設數值/)).toHaveCount(0)
@@ -132,6 +133,10 @@ test('自由試算不改減脂計畫，確認轉為維持後才更新熱量與�
 
   await navigate(page, '體態')
   const milestone = page.getByText('56.0 kg（目標）')
+  const progress = page.getByRole('region', { name: '目標進度' })
+  await expect(progress.locator('.body-steps .stat-value')).toHaveText(['60.0 kg', '59.0 kg', '56.0 kg'])
+  await expect(milestone).toBeHidden()
+  await progress.getByText('查看全部里程碑').tap()
   await expect(milestone).toBeVisible()
   const energy = page.getByRole('tab', { name: '能量分析' })
   const simulation = page.getByText('自由試算（不影響正式計畫）')

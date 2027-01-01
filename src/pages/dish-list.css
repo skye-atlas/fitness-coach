@@ -27,17 +27,14 @@
 .dish-notes summary { font-size: 13px; padding: 10px 0; min-height: 44px; color: var(--accent); }
 .dish-notes .note { margin: 0 0 7px; }
 .dish-controls, .dish-more { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
-.dish-more { border-top: 1px solid var(--line); }
+.dish-more { flex-wrap: wrap; gap: 0 14px; border-top: 1px solid var(--line); }
 .dish-more button { min-height: 44px; }
 .dish-more .remove-dish { margin-left: auto; color: var(--danger); }
 .dish-form { border-top: 1px solid var(--line); padding-top: 10px; }
 .dish-form p { margin: 0; font-size: 13px; }
 .dish-choice input { width: 20px; height: 20px; }
 .dish-form .field { margin-top: 5px; }
-.add-meal-card > .seg { display: grid; grid-template-columns: 1.1fr 1.2fr 1fr 1.2fr 1fr; gap: 1px; }
-.add-meal-card > .seg button { padding: 4px 0; min-height: 44px; font-size: 13px; }
 @media (max-width: 380px) {
-  .add-meal-card > .seg button { font-size: 12px; }
   .diet-journal .meal-heading .btn { padding-inline: 7px; }
   .diary-date { font-size: 14px; }
 }
