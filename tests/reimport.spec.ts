@@ -134,8 +134,13 @@ test('僅醬料缺值時小芽先提示其他事項，已知值、待補和直�
   await expect(page.locator('.goal-summary')).toContainText('已知 19 / 110 g')
   await navigate(page, '首頁')
   await expect(page.locator('#coach-title')).toHaveText('今天想動一動嗎？')
-  await page.getByRole('button', { name: /其他建議/ }).tap()
-  await page.locator('#other-tips').getByRole('button', { name: /醬料有待補資料/ }).tap()
+  // 點小芽仍會輪到醬料提示；補填入口始終只有一個。
+  await expect(page.getByRole('button', { name: /去補填/ })).toHaveCount(1)
+  const title = page.locator('#coach-title')
+  for (let i = 0; i < 6 && await title.textContent() !== '醬料有待補資料'; i++) {
+    await page.getByRole('button', { name: '點小芽，聽下一個提示' }).tap()
+  }
+  await expect(title).toHaveText('醬料有待補資料')
   await expect(page.getByRole('button', { name: /去補填/ })).toHaveCount(1)
   await page.getByRole('button', { name: /去補填/ }).tap()
   await expect(page.getByLabel('名稱', { exact: true })).toHaveValue('和風醬')

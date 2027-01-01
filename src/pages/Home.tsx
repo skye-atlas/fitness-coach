@@ -37,7 +37,6 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const breakfastCard = useRef<BreakfastHandle>(null)
   const [showMeals, setShowMeals] = useState<boolean>()
   const [showReview, setShowReview] = useState<boolean>()
-  const [otherTips, setOtherTips] = useState(false)
   const [heard, setHeard] = useState({ top: '', at: 0 })
   const weekly = useWeeklyReview()
   const { review, data: reviewData, settings } = weekly
@@ -96,11 +95,6 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const lines = tips.flatMap((t) => [{ tip: t, text: t.message }, ...(t.more ? [{ tip: t, text: t.more }] : [])])
   const at = heard.top === tips[0].key ? heard.at % lines.length : 0
   const coach = lines[at].tip
-  const alternatives = tips.filter(t => t.key !== coach.key)
-  const showTip = (index: number) => {
-    setOtherTips(false)
-    setHeard({ top: tips[0].key, at: index })
-  }
   const coachGo = () => {
     const go = coach.go
     if (!('scroll' in go)) return onNavigate(go.tab, go.tab === 'diet' ? today : go.param, go.meal)
@@ -129,20 +123,13 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
           <svg viewBox="0 0 24 24"><path d="M12 1.5c.9 6.3 4.2 9.6 10.5 10.5-6.3.9-9.6 4.2-10.5 10.5C11.1 16.2 7.8 12.9 1.5 12 7.8 11.1 11.1 7.8 12 1.5Z" fill="#ffd84a" stroke="#243329" strokeWidth="1.6" strokeLinejoin="round" /></svg>
         </span>
         <span className="home-sticker-eyebrow">小芽教練</span>
-        {alternatives.length > 0 && <button type="button" className="coach-next"
-          aria-expanded={otherTips} aria-controls="other-tips" onClick={() => setOtherTips(!otherTips)}>其他建議（{alternatives.length}）</button>}
         <h1 id="coach-title">{coach.title}</h1>
         <p key={`${coach.key}-${at}`} className="home-sticker-message coach-message" aria-live="polite">{lines[at].text}</p>
-        <button className="home-sticker-character" type="button" onClick={() => showTip(at + 1)} aria-label="點小芽，聽下一個提示">
+        <button className="home-sticker-character" type="button" onClick={() => setHeard({ top: tips[0].key, at: at + 1 })} aria-label="點小芽，聽下一個提示">
           <img src={coachSticker} alt="" width="320" height="350" />
         </button>
         <button className="home-sticker-cta" type="button" onClick={coachGo}>{coach.action}<span aria-hidden="true">↗</span></button>
       </section>
-
-      {alternatives.length > 0 && <div id="other-tips" hidden={!otherTips}>
-        {alternatives.map(t => <button type="button" key={t.key}
-          onClick={() => showTip(lines.findIndex(line => line.tip.key === t.key))}>{t.title}<span aria-hidden="true">›</span></button>)}
-      </div>}
 
       <section className="home-sticker-actions" aria-label="快速記錄">
         <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>

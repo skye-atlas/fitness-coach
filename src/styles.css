@@ -775,6 +775,11 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .day-done .btn.on { background: var(--lime); border-color: #243329; color: #243329; font-weight: 700; }
 .adjust-preview { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--accent-soft); }
 .adjust-preview h3 { margin-top: 0; }
+/* 標籤保留完整寬度，右側數值太長時自己換行，新值整段移到下一行 */
+.adjust-preview .list li { align-items: baseline; gap: 12px; }
+.adjust-preview .list .grow { flex: none; }
+.adjust-preview .list .num { flex: 1; min-width: 0; text-align: right; }
+.adjust-preview .list strong { display: inline-block; max-width: 100%; }
 
 /* ── 每週回顧 ── */
 .review-verdict { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 10px; padding: 10px 12px; border: 1.5px solid #243329; border-radius: 14px; background: var(--sun); color: #243329; font-size: 14px; line-height: 1.5; }
@@ -892,7 +897,6 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
 .home-sticker-daily .grow,
 .past-item, .home-sticker-message, .ai-items .sub, .card .note { min-width: 0; overflow-wrap: anywhere; }
 .home-sticker-daily .num { flex: none; white-space: nowrap; }
-.coach-next { min-width: 58px; min-height: 44px; margin: -9px 0 -9px 3px; padding: 0 5px; background: transparent; border: 0; color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; }
 .bf-extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-top: 4px; }
 .bf-extra .bf-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .bf-extra .num { grid-column: 2; grid-row: 1; }

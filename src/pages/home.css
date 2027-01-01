@@ -1,12 +1,8 @@
 .home-sticker .home-sticker-top { margin-bottom: 10px; font-size: 13px; }
 .streak-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 6px; background: #ffc5d8; border: 1.5px solid var(--ink); border-radius: 99px; font-size: 12px; }
 .home-sticker .home-sticker-hero { min-height: 218px; padding: 15px 16px 69px; }
-.home-sticker .coach-next { font-size: 12px; vertical-align: middle; text-decoration: underline; text-underline-offset: 3px; }
 .home-sticker .coach-message { margin-bottom: 0; max-width: 53%; font-size: 13px; }
 .home-sticker .home-sticker-cta { bottom: 14px; left: 16px; }
-#other-tips { margin-top: 12px; background: var(--card); padding: 0 14px; border-radius: 16px; border: 1.5px solid var(--ink); }
-#other-tips button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; background: transparent; border: 0; color: var(--ink); font-size: 14px; font-weight: 700; }
-#other-tips button + button { border-top: 1px solid var(--line); }
 .home-sticker .home-sticker-actions { margin: 19px 0 15px; }
 .home-sticker .home-sticker-action { min-height: 94px; padding: 7px 9px; }
 .home-sticker .home-sticker-action img { width: 36px; height: 36px; }

@@ -107,13 +107,7 @@ test('16、17 已確認後顯示待補筆數，同名午餐直達第一個缺欄
   const hero = page.getByRole('region', { name: '今天的飲食已確認' })
   await expect(hero).toContainText('2 筆營養資料待補')
   await expect(hero).not.toContainText(/蛋白質達標|練了/)
-  const other = hero.getByRole('button', { name: /其他建議/ })
   await expect(hero).not.toContainText(/今天都完成|有餐點沒填完/)
-  if (await other.count()) {
-    await other.tap()
-    await expect(page.locator('#other-tips')).not.toContainText(/今天都完成|有餐點沒填完/)
-    await other.tap()
-  }
   await hero.getByRole('button', { name: /去補填/ }).tap()
   await expect(page.getByLabel('蛋白質 g')).toBeFocused()
   await expect(page.getByLabel(/熱量 kcal/)).toHaveValue('510')

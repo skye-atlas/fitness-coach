@@ -202,6 +202,15 @@ test('切換到體態重組：預覽差異、不設目標體重、熱量等於�
   await expect(page.getByRole('alert')).toContainText('21% 以上')
   await expect(page.getByRole('button', { name: '開始新階段' })).toBeDisabled()
   await ref.fill('26')
+  // 最長的目標文字也不能蓋住標籤，或超出卡片。
+  await expect(diff).toContainText('體態重組（參考體脂 26%）')
+  expect(await diff.locator('li').evaluateAll(rows => rows.every(row => {
+    const [label, value] = [...row.children].map(el => el.getBoundingClientRect())
+    const text = document.createRange()
+    text.selectNodeContents(row.children[0])
+    return text.getBoundingClientRect().right <= value.left && text.getClientRects().length === 1
+      && label.left >= row.getBoundingClientRect().left && value.right <= row.getBoundingClientRect().right + 1
+  }))).toBe(true)
   await page.getByRole('button', { name: '開始新階段' }).click()
   const plan = page.getByRole('region', { name: '目前計畫' })
   await expect(plan).toContainText('長期參考體脂率 26%')

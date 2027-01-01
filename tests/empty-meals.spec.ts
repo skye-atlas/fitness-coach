@@ -42,11 +42,8 @@ test('只記午餐後，空白餐次不產生紀錄，也不會收到早餐或�
   await expect(button(page, '固定早餐')).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('#coach-title')).toHaveText('今天想動一動嗎？')
   await expect(page.locator('.home-sticker-hero')).not.toContainText(/早餐|平均各|接下來是|記錄晚餐|kcal/)
-  const other = page.getByRole('button', { name: /其他建議/ })
-  if (await other.count()) {
-    await other.tap()
-    await expect(page.locator('#other-tips')).not.toContainText(/早餐|平均各|接下來是|記錄晚餐|kcal/)
-  }
+  // 首頁只留一則主要提示，不再列出其他建議。
+  await expect(page.getByText(/其他建議/)).toHaveCount(0)
   await navigate(page, '飲食')
   await button(page, '標記今天已記完').tap()
   await expect(page.getByRole('region', { name: '今天的飲食回顧' })).toContainText('距目標 820 kcal')
