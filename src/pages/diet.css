@@ -15,9 +15,21 @@ main > .add-meal-card { padding: 0 14px 14px; border: 1.5px solid var(--ink); }
   width: auto; min-width: 74px; background-color: transparent; border: none;
   padding: 0 4px 0 0; border-radius: 8px; color: var(--ink); font: inherit;
 }
-.add-meal-card > .seg { background: #f9ede4; }
-.add-meal-card > .seg button { min-height: 44px; color: var(--ink); }
-.add-meal-card > .seg button.on { background: #ffc5b6; box-shadow: none; }
+.entry-switch, .entry-other { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.entry-switch { flex-wrap: wrap; row-gap: 0; margin-bottom: 8px; }
+.entry-switch strong { margin-right: auto; }
+.entry-switch button, .entry-other button, .resume-change {
+  color: var(--accent); background: transparent; border: none; min-height: 44px;
+  font: inherit; font-weight: 700; padding: 0;
+}
+.entry-other { margin: 13px 0 -5px; padding-top: 4px; gap: 0; }
+.entry-other button { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1; }
+.entry-other button + button { border-left: 1px solid var(--line); }
+.entry-other span { font-size: 18px; }
+.meal-heading .btn.resume-add { background: #ffefb4; border-color: #88662b; color: #66430e; }
+.resume-change { display: flex; gap: 8px; width: 100%; align-items: center; font-size: 14px; }
+.resume-change span { padding: 3px 7px; background: #ffefb4; color: #66430e; border-radius: 9px; font-size: 12px; }
+.resume-change strong { flex: 1; text-align: left; color: var(--ink); overflow-wrap: anywhere; }
 .library-heading { margin-bottom: 10px; }
 .library-heading h2 { margin: 0; }
 .library-heading .btn { min-height: 44px; }

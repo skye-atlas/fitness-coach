@@ -3,6 +3,7 @@ import { expect, navigate, test } from './fixtures'
 
 async function legPress(page: Page) {
   await navigate(page, '訓練')
+  await page.getByRole('tab', { name: '自訂訓練' }).tap()
   await page.getByRole('button', { name: '開始訓練', exact: true }).tap()
   const player = page.getByRole('dialog', { name: '訓練模式' })
   await player.getByRole('button', { name: /^腿推/ }).tap()
@@ -113,9 +114,9 @@ test('舊課表重複的動作不重算，棒式舊次數和新秒數分開保�
 
 test('預設全身推薦的棒式只記秒數，重開後仍顯示秒數', async ({ page }) => {
   await navigate(page, '訓練')
-  await page.getByRole('button', { name: '幫我排今天的課表' }).tap()
+  await page.getByRole('button', { name: '調整課表' }).tap()
   await expect(page.getByRole('listitem').filter({ hasText: '棒式' })).toContainText('2 組 × 30 秒')
-  await page.getByRole('button', { name: '用這份課表開始訓練' }).tap()
+  await page.getByRole('button', { name: '開始推薦課表' }).tap()
   const player = page.getByRole('dialog', { name: '訓練模式' })
   for (let i = 0; i < 4; i++) await player.getByRole('button', { name: '下一個動作' }).tap()
   await expect(player.getByRole('heading', { name: '棒式' })).toBeVisible()
@@ -165,7 +166,8 @@ test('換動作更新推薦理由，減量提示從開始到重開都不建議�
   await page.getByRole('button', { name: '加入 3 組' }).tap()
   await page.getByText(/腿推已加入/).waitFor()
   await page.getByRole('button', { name: '收合' }).tap()
-  await page.getByRole('button', { name: '幫我排今天的課表' }).tap()
+  await page.getByRole('tab', { name: '推薦課表' }).tap()
+  await page.getByRole('button', { name: '調整課表' }).tap()
   await expect(page.locator('.rec-list li').first()).toContainText('02-28，2 天前')
   await page.getByRole('button', { name: '把腿推換成另一個動作' }).tap()
   const next = page.getByRole('listitem').filter({ hasText: '高腳杯深蹲' })
@@ -173,7 +175,7 @@ test('換動作更新推薦理由，減量提示從開始到重開都不建議�
   await expect(next).not.toContainText('02-28')
   await page.getByLabel('今天的狀態').selectOption('tired')
   await expect(page.getByRole('listitem').filter({ hasText: '腿推' })).toContainText('重量維持上次')
-  await page.getByRole('button', { name: '用這份課表開始訓練' }).tap()
+  await page.getByRole('button', { name: '開始推薦課表' }).tap()
   const player = page.getByRole('dialog', { name: '訓練模式' })
   await expect(player).toContainText('重量維持上次')
   await expect(player).not.toContainText('可小幅加重')

@@ -168,7 +168,10 @@ test('規劃採用近 14 天平均，單次體脂起伏不改變目標，並保�
     ],
   })
   await navigate(page, '設定')
-  await expect(page.getByText(/規劃目標時採用體重 59.0 kg（近 14 天 3 筆平均）、體脂率 32.5%（近 14 天 3 筆平均）/)).toBeVisible()
+  const profile = page.getByRole('region', { name: '個人資料' })
+  await profile.getByRole('button', { name: /個人資料/ }).tap()
+  await profile.getByText(/查看規劃依據/).tap()
+  await expect(profile.getByText(/規劃目標時採用體重 59.0 kg（近 14 天 3 筆平均）、體脂率 32.5%（近 14 天 3 筆平均）/)).toBeVisible()
   await expect(page.getByText(/選低一級/)).toHaveCount(0)
   await page.getByRole('button', { name: '重新規劃目標' }).click()
   // 59 × (1 − 0.325) ÷ 0.76 = 52.4；只看最後一筆會是 54.0。

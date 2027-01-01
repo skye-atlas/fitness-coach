@@ -1,4 +1,33 @@
 /* 訓練頁的展開內容沿用黃色與墨綠，主操作保留原有深綠按鈕。 */
+.workout-today .seg button { min-height: 44px; padding-inline: 2px; }
+.workout-today .btn.block { margin-top: 10px; }
+.workout-today .row .btn { min-height: 44px; }
+.workout-today .note { margin: 8px 0 0; }
+.plan-overview {
+  background: #fff4cf;
+  padding: 6px 12px 11px;
+  border-radius: 13px;
+  overflow-wrap: anywhere;
+}
+.plan-overview strong { font-size: 17px; }
+.plan-overview .btn { flex: none; padding-inline: 9px; }
+.plan-overview .plan-figures { margin-top: 3px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+.workout-today .plan-overview p { color: var(--muted); margin: 5px 0 0; font-size: 13px; }
+#plan-adjust { margin-top: 10px; }
+.cardio-form-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 44px; margin: -8px 0 1px; }
+.cardio-form-head h2 { margin: 0; }
+.cardio-form-head .apply-settings {
+  background: transparent;
+  color: var(--accent);
+  border: 0;
+  padding: 0 2px;
+  min-height: 44px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .session-lines .trend-toggle {
   display: flex;
   align-items: center;

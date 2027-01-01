@@ -60,7 +60,7 @@ export default function App() {
         {tab === 'diet' && <Diet initialDate={param} intent={meal} />}
         {tab === 'training' && <Training intent={param} />}
         {tab === 'body' && <Body intent={param} />}
-        {tab === 'settings' && <SettingsPage />}
+        {tab === 'settings' && <SettingsPage intent={param} />}
       </main>
       <nav className="tabs" aria-label="主要導覽">
         {TABS.map((t) => (

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, navigate, test } from './fixtures'
 
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' })
-const manual = (p: Page) => p.getByRole('tab', { name: '手動輸入' }).tap()
+const manual = (p: Page) => p.getByRole('button', { name: '手動輸入' }).tap()
 const dishRow = (p: Page, name: string) => p.locator('.dish-summary').filter({ hasText: name })
 async function lunch(p: Page, kcal: number, protein?: number, double = false) {
   await button(p, '新增午餐').click()
@@ -129,7 +129,7 @@ test('16、17 已確認後顯示待補筆數，同名午餐直達第一個缺欄
 })
 
 test('20 草稿按日期和餐別隔離，切頁及瀏覽器返回可繼續編輯或捨棄', async ({ page }) => {
-  await button(page, /飲食 新增一餐/).tap()
+  await button(page, '記錄餐點').tap()
   const name = page.getByLabel('名稱', { exact: true })
   const kcal = page.getByLabel(/熱量 kcal/)
   await expect(page.getByRole('heading', { name: '新增午餐' })).toBeVisible()
@@ -150,7 +150,7 @@ test('20 草稿按日期和餐別隔離，切頁及瀏覽器返回可繼續編�
   await expect(kcal).toHaveValue('')
   await navigate(page, '首頁')
   await navigate(page, '飲食')
-  await button(page, '新增午餐').tap()
+  await button(page, '繼續編輯午餐草稿').tap()
   await expect(kcal).toHaveValue('520')
   await button(page, '加入午餐').tap()
   const entry = button(page, '編輯 午餐便當')
@@ -267,7 +267,7 @@ test('11 食譜及早餐編輯不會把空名稱或無效用量寫進配方', as
 test('13、20 AI 匯入草稿保留重量及未知營養，連按整批只存一份', async ({ page }) => {
   await navigate(page, '飲食')
   await button(page, '新增晚餐').tap()
-  await page.getByRole('tab', { name: 'AI 匯入', exact: true }).tap()
+  await expect(page.getByLabel('AI 的回覆')).toBeVisible()
   const data = JSON.stringify({ items: [
     { name: '外帶沙拉', kcal: 150, grams: 100 },
     { name: '烤馬鈴薯片', kcal: 120, protein: 2, carbs: 23, fat: 2 },
@@ -281,7 +281,7 @@ test('13、20 AI 匯入草稿保留重量及未知營養，連按整批只存一
   const grams = page.getByLabel(/外帶沙拉 重量/)
   await grams.fill('200')
   await button(page, '返回日誌').tap()
-  await button(page, '新增晚餐').tap()
+  await button(page, '繼續編輯晚餐草稿').tap()
   await openItems()
   await expect(grams).toHaveValue('200')
   await button(page, '加入晚餐（2 項）').dblclick()
@@ -291,7 +291,7 @@ test('13、20 AI 匯入草稿保留重量及未知營養，連按整批只存一
   await expect(button(page, /編輯 外帶沙拉/)).toContainText('200 g')
   await expect(button(page, /編輯 烤馬鈴薯片/)).toHaveCount(1)
   await button(page, '新增晚餐').tap()
-  await expect(page.getByRole('tab', { name: 'AI 匯入', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: '從剪貼簿貼上 AI 回覆' })).toBeVisible()
   await expect(page.getByLabel('AI 的回覆')).toHaveValue('')
 })
 

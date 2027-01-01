@@ -70,7 +70,7 @@ test('舊計次和新計時分開，換重量時不誤報進步', async ({ page 
 
 test('自動推薦避開昨天做過的相同動作，換回時標明日期並保留前次重量', async ({ page }) => {
   await fillHistory(page, [{ date: '2026-03-01', reps: [12, 12] }])
-  await page.getByRole('button', { name: '幫我排今天的課表' }).tap()
+  await page.getByRole('button', { name: '調整課表' }).tap()
   const first = page.locator('.rec-list li').first()
   await expect(first.locator('strong')).toHaveText('高腳杯深蹲')
   await expect(first).toContainText('昨天練過腿推')
@@ -80,7 +80,7 @@ test('自動推薦避開昨天做過的相同動作，換回時標明日期並�
   await expect(first.locator('strong')).toHaveText('腿推')
   await expect(first).toContainText('昨天練過 · 03-01')
   await expect(first).not.toContainText('可小幅加重')
-  await page.getByRole('button', { name: '用這份課表開始訓練' }).tap()
+  await page.getByRole('button', { name: '開始推薦課表' }).tap()
   const player = page.getByRole('dialog', { name: '訓練模式' })
   await expect(player.getByLabel('重量 kg', { exact: true })).toHaveValue('40')
   await expect(player).not.toContainText('可小幅加重')

@@ -86,7 +86,7 @@ test('今日記完只露出摘要，已記餐點可展開，小芽可直接開�
 test('首頁分別呈現營養素未知、明確的零與已知小計', async ({ page }) => {
   await navigate(page, '飲食')
   await page.getByRole('button', { name: '新增午餐' }).tap()
-  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByRole('button', { name: '手動輸入' }).tap()
   await page.getByLabel('名稱', { exact: true }).fill('外帶果汁')
   await page.getByLabel(/熱量 kcal/).fill('120')
   await page.getByLabel('脂肪 g').fill('0')

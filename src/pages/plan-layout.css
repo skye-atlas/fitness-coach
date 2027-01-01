@@ -27,7 +27,6 @@
   min-width: 0;
 }
 .plan-card .stat-value,
-.profile-card .stat-value,
 .body-hero .stat-value,
 .body-progress .stat-value,
 .body-energy .stat-value {
@@ -67,8 +66,8 @@
 .plan-training .stat-value,
 .plan-projection .stat-value { font-size: 16px; }
 .plan-card .plan-projection { margin-top: 10px; gap: 6px; }
-.profile-card .grid3, .body-energy .grid3 { gap: 6px; }
-.profile-card .stat, .body-energy .grid3 .stat { padding: 8px 6px; }
+.body-energy .grid3 { gap: 6px; }
+.body-energy .grid3 .stat { padding: 8px 6px; }
 .body-energy .grid3 .stat-value { font-size: clamp(16px, 4.5vw, 19px); }
 
 main .plan-disclosure > summary {
@@ -128,7 +127,7 @@ main .plan-disclosure > summary {
 
 @media (max-width: 359px) {
   .plan-energy .stat-value { font-size: 20px; }
-  .body-measures .stat-value, .body-steps .stat-value, .profile-card .stat-value { font-size: 16px; }
+  .body-measures .stat-value, .body-steps .stat-value { font-size: 16px; }
   .body-energy .grid3 .stat { padding-inline: 3px; }
   .body-energy .grid3 .stat-value { font-size: 15px; }
 }
@@ -136,3 +135,31 @@ main .plan-disclosure > summary {
 /* 四種計畫類型在手機寬度排成兩列 */
 .plan-modes .seg { display: grid; grid-template-columns: 1fr 1fr; }
 .plan-modes .seg button { min-height: 44px; }
+
+.profile-card > h2 { margin: -6px 0; }
+.profile-card .home-fold-toggle small { color: var(--muted); font-size: 13px; font-weight: 500; }
+#profile-fields { padding-top: 12px; }
+#profile-fields .note { margin-bottom: 0; }
+#profile-fields .plan-disclosure { margin: 4px 0 -8px; }
+#profile-fields .plan-disclosure > summary .muted { margin-left: auto; margin-right: 0; }
+.backup-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.backup-stamp, .body-trend .trend-sample, .body-trend .trend-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  border-radius: 12px;
+  padding: 9px 11px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  background: #f1ebff;
+}
+.backup-stamp { background: #e1f4e9; }
+.backup-stamp.due { background: #fff0bc; }
+.backup-stamp span, .body-trend .trend-sample span { color: var(--muted); font-size: 13px; }
+.backup-panel .muted { margin-block: 9px 12px; }
+.backup-panel .row { flex-wrap: wrap; }
+.body-hero .first-measurement { margin-bottom: 12px; }
+.body-trend .trend-empty, .body-trend .trend-sample { margin: 10px 0 0; }
+.body-trend .chips .chip { min-height: 44px; }

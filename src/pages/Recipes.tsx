@@ -65,7 +65,7 @@ export default function RecipeTab({ foods, fmap, recipes, initialOpenId }: Share
   if (importing) {
     return <>
       <RecipeImport foods={foods} onCancel={() => setImporting(false)} onDone={(id) => { setImporting(false); setOpenId(id) }} />
-      <button type="button" className="btn block" onClick={() => { setImporting(false); void create() }}>手動建立空白食譜</button>
+      <button type="button" className="food-entry" onClick={() => { setImporting(false); void create() }}>手動建立空白食譜</button>
     </>
   }
 

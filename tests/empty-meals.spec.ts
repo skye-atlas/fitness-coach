@@ -5,7 +5,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 
 async function fillLunch(page: Page) {
   await button(page, '新增午餐').tap()
-  await page.getByRole('tab', { name: '手動輸入', exact: true }).tap()
+  await page.getByRole('button', { name: '手動輸入', exact: true }).tap()
   await page.getByLabel('名稱', { exact: true }).fill('午間餐盒')
   await page.getByLabel(/熱量 kcal/).fill('680')
   await page.getByLabel('蛋白質 g').fill('25')

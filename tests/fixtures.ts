@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs'
 import { expect, test as base, type Page } from '@playwright/test'
 
 // Windows 連續重跑測試可能耗盡本機 TCP 連接埠。選用此模式時，靜態資源直接取自同一份建置。
-// HTML、服務工作執行緒及完整離線測試一律保留真實網路流程。
+// Service Worker 與完整離線測試一律保留真實網路流程。
 const files = process.env.PLAYWRIGHT_LOCAL_ASSETS === '1'
   ? new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }).map(file => '/' + file.replaceAll('\\', '/')))
   : null
@@ -12,9 +12,10 @@ export const test = base.extend({
   page: async ({ page, baseURL }, use, info) => {
     const errors: Error[] = []
     if (files && !info.tags.includes('@offline')) {
-      await page.context().route(url => url.origin === baseURL && files.has(url.pathname)
-        && !['/index.html', '/sw.js'].includes(url.pathname), route =>
-        route.fulfill({ path: 'dist' + new URL(route.request().url()).pathname }))
+      const asset = (url: URL) => url.pathname === '/' ? '/index.html' : url.pathname
+      await page.context().route(url => url.origin === baseURL && files.has(asset(url))
+        && url.pathname !== '/sw.js', route =>
+        route.fulfill({ path: 'dist' + asset(new URL(route.request().url())) }))
     }
     page.on('pageerror', error => errors.push(error))
     await page.clock.setFixedTime(new Date('2026-03-02T12:00:00+08:00'))

@@ -6,6 +6,7 @@ import { BackupPanel } from './BackupPanel'
 import GoalPlanner from './GoalPlanner'
 import { addGoalRecord } from '../goals'
 import { useSettings } from '../hooks'
+import { useActivityDates } from '../backupStatus'
 import { ymd } from '../nutrition'
 import { ACTIVITY, bmr, macroKcal, manualWarnings } from '../plan'
 import { duplicateDays, mergeSameDaySessions } from '../workout'
@@ -131,7 +132,7 @@ function ManualGoals({ settings }: { settings: Settings }) {
       {warnings.length > 0 && (
         <ul className="manual-warn" role="status">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
-      {base == null && <p className="note">填完上方的個人資料並記錄體重後，才能檢查熱量是否低於基礎代謝。</p>}
+      {base == null && <p className="note">填完個人資料並記錄體重後，才能檢查熱量是否低於基礎代謝。</p>}
       <div className="row" style={{ marginTop: 12 }}>
         <button className="btn grow" disabled={!dirty} onClick={() => { setInputs(pick(settings)); setMsg('') }}>還原</button>
         <button className="btn primary grow" disabled={!dirty || invalid} onClick={save}>儲存</button>
@@ -141,8 +142,9 @@ function ManualGoals({ settings }: { settings: Settings }) {
   )
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({ intent }: { intent?: string }) {
   const settings = useSettings()
+  const activityDates = useActivityDates()
   const [revision, setRevision] = useState(0)
   const dupDays = useLiveQuery(async () => duplicateDays(await db.sessions.toArray()), []) ?? 0
   const [mergeMsg, setMergeMsg] = useState('')
@@ -161,7 +163,8 @@ export default function SettingsPage() {
         ? <GoalPlanner key={revision} settings={settings} />
         : <p className="feedback" role="alert">日常活動量無法辨識，請從下方匯入有效備份。</p>}
       <ManualGoals key={'manual-' + revision} settings={settings} />
-      <BackupPanel onRestore={() => { setRevision(v => v + 1); setMergeMsg('') }} />
+      <BackupPanel activityDates={activityDates} focus={intent === 'backup'}
+        onRestore={() => { setRevision(v => v + 1); setMergeMsg('') }} />
 
       {(dupDays > 0 || mergeMsg) && (
         <section className="card">

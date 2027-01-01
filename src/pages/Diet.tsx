@@ -8,7 +8,7 @@ import { useBackClose } from '../back'
 import { addMeals, MealConflict, writeDayMark, RECONFIRM, type NewMeal } from '../meals'
 import { groupDishes, newDishId, removeItems, undoRemoval, type Dish, type Removal } from '../dishes'
 import DishList from './DishList'
-import { useMealDraft, type MealIntent } from '../mealDrafts'
+import { mealDrafts, useMealDraft, type DraftIntent, type MealIntent } from '../mealDrafts'
 import IngredientField from './IngredientField'
 import DraftNotice from './DraftNotice'
 import { useFoods, useLocalDay, useSettings } from '../hooks'
@@ -74,7 +74,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   const [selected, setSelected] = useState(initialDate && initialDate < today ? initialDate : undefined)
   const [adding, setAdding] = useState<MealType | null>(intent && 'add' in intent ? intent.add : null)
   const [editId, setEditId] = useState(intent && 'editId' in intent ? intent.editId : null)
-  const [replacement, setReplacement] = useState<Dish>()
+  const [replacement, setReplacement] = useState<Dish | undefined>(intent && 'add' in intent ? intent.replace : undefined)
   const [formDate, setFormDate] = useState(initialDate && initialDate < today ? initialDate : today)
   const date = adding || editId != null ? formDate : selected ?? today
   const [feedback, setFeedback] = useState('')
@@ -95,6 +95,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   const breakfast = useBreakfast(today, isToday ? dayLogs : undefined)
   const total = sumMacros(logs)
   const gaps = logs.filter(hasMacroGap).length
+  const drafts = !adding && editId == null && dayLogs ? mealDrafts(date, logs) : []
 
   function closeEditor(msg = '') {
     focusId.current = editId
@@ -132,6 +133,13 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
     setReplacement(replace)
     setFormDate(date)
     setAdding(meal)
+    resetFeedback()
+  }
+
+  function resume(draft: DraftIntent) {
+    if ('add' in draft) return openMeal(draft.add, draft.replace)
+    setFormDate(date)
+    setEditId(draft.editId)
     resetFeedback()
   }
 
@@ -209,12 +217,20 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
         {MEAL_ORDER.map(mt => {
           const items = logs.filter(l => l.meal === mt)
           const label = MEAL_LABEL[mt]
+          const pending = drafts.filter(d => d.meal === mt)
+          const addingDraft = pending.find(d => 'add' in d.intent && !d.intent.replace)
           return <section key={date + mt} className="meal-section" aria-label={label}>
             <div className="meal-heading">
               <h3>{label}</h3>
               {items.length > 0 && <span>{r0(sumMacros(items).kcal)} kcal</span>}
-              <button className="btn small" aria-label={'新增' + label} onClick={() => openMeal(mt)}>＋ 新增</button>
+              {addingDraft
+                ? <button className="btn small resume-add" aria-label={'繼續編輯' + label + '草稿'} onClick={() => resume(addingDraft.intent)}>草稿 · 繼續 ›</button>
+                : <button className="btn small" aria-label={'新增' + label} onClick={() => openMeal(mt)}>＋ 新增</button>}
             </div>
+            {pending.filter(d => d !== addingDraft).map(d =>
+              <button className="resume-change" key={d.id} onClick={() => resume(d.intent)}>
+                <span>草稿</span><strong>{d.detail}</strong>繼續 ›
+              </button>)}
             {mt === 'breakfast' && isToday && dayLogs && <BreakfastCard compact today={today} breakfast={breakfast} refresh={refresh} dayDone={!!done} />}
             <DishList dishes={groupDishes(items)} onRemove={remove}
               onReplace={dish => openMeal(mt, dish)} today={today}
@@ -242,7 +258,8 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
           </div>
         )}
       </section>}
-      {adding && <AddMeal replacement={replacement} key={date + adding} date={date} meal={adding} logs={logs} goals={goals} {...shared} onMeal={setAdding} onClose={closeEditor} />}
+      {adding && <AddMeal replacement={replacement} key={date + adding} date={date} meal={adding} logs={logs} goals={goals}
+        fromHome={!!intent && 'add' in intent && !intent.replace && date === initialDate} {...shared} onMeal={setAdding} onClose={closeEditor} />}
       {undo && undo.items[0].date === date && (
         <div className="undo-meal" role="status">
           <span>已刪除{MEAL_LABEL[undo.items[0].meal]}的 {undo.items.length} 項紀錄。{undo.marked && isToday && '已取消今天的確認。'}</span>
@@ -255,12 +272,13 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
 }
 
 interface AddProps extends Shared, PreviewContext {
+  fromHome: boolean
   replacement?: Dish
   onMeal: (meal: MealType) => void
   onClose: (message?: string) => void
 }
 
-function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, onMeal, onClose }: AddProps) {
+function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, fromHome, onMeal, onClose }: AddProps) {
   const key = replacement ? 'replace:' + replacement.items.map(r => r.id).join(',') : 'add:' + date + ':' + meal
   const state = useMealDraft(key, {
     mode: 'ai' as 'ai' | 'history' | 'manual' | 'recipe' | 'food',
@@ -268,6 +286,9 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, o
     ai: { text: '', rows: [], error: '' } as ImportDraft,
   }, 'mode')
   const { draft, setDraft } = state
+  const otherDraft = useMemo(() => fromHome && !replacement
+    ? mealDrafts(date, logs).find(d => d.meal !== meal && 'add' in d.intent && !d.intent.replace)
+    : undefined, [fromHome, replacement, date, meal, logs])
   const { recipeId, foodId, grams, portion, name, manual, manualPortion = 1 } = draft
   // 舊分頁可能暫存了已移除的「最近吃過」入口。
   const mode = replacement || draft.mode === 'history' ? 'ai' : draft.mode
@@ -394,15 +415,13 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, o
           {MEAL_ORDER.map(m => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
         </select></>}
       </h1>
-      {!replacement && <Seg
-        value={mode === 'food' ? 'manual' : mode}
-        onChange={mode => update({ mode })}
-        options={[
-          { value: 'ai', label: 'AI 匯入' },
-          { value: 'recipe', label: '從食譜' },
-          { value: 'manual', label: '手動輸入' },
-        ]}
-      />}
+      {mode !== 'ai' && <div className="entry-switch">
+        <strong>{mode === 'manual' ? '手動輸入' : mode === 'food' ? '從食材庫選擇' : '從食譜'}</strong>
+        <button type="button" onClick={() => update({ mode: 'ai' })}>AI 匯入</button>
+        {mode === 'recipe'
+          ? <button type="button" onClick={() => update({ mode: 'manual' })}>手動輸入</button>
+          : <button type="button" onClick={() => update({ mode: 'recipe' })}>從食譜</button>}
+      </div>}
       {mode === 'manual' && (
         <>
           <div className="row" style={{ marginBottom: 10 }}>
@@ -489,6 +508,15 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, o
         </button>
       )}
       <DraftNotice {...state} />
+      {otherDraft && mode === 'ai' && !state.dirty && (
+        <button className="resume-change" type="button" onClick={() => onMeal(otherDraft.meal)}>
+          <span>草稿</span><strong>{MEAL_LABEL[otherDraft.meal]} · {otherDraft.detail}</strong>繼續 ›
+        </button>
+      )}
+      {!replacement && mode === 'ai' && <div className="entry-other">
+        <button type="button" onClick={() => update({ mode: 'recipe' })}>從食譜<span aria-hidden="true">›</span></button>
+        <button type="button" onClick={() => update({ mode: 'manual' })}>手動輸入<span aria-hidden="true">›</span></button>
+      </div>}
     </section>
   )
 }

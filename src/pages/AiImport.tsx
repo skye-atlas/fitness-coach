@@ -244,15 +244,12 @@ export function MealImport(props: {
       </>}
       {value.error && <p className="planner-error" role="alert">{value.error}</p>}
       {dishes.length > 0 && <>
-        <h3 className="ai-batch"><span>本次合計 · {count}</span>
-          <span aria-live="polite">{invalid ? '待調整' : `${r0(total.kcal)} kcal`}</span>
-        </h3>
         {dishes.map((d, i) => <DishEditor key={d.draft.key ?? `${drafts.length}-${i}`} dish={d} index={i} onUpdate={patch => update(i, patch)}
           onRemove={() => onChange({ ...value, rows: [], dishes: drafts.filter((_, j) => i !== j) })} />)}
         {valid && invalid && <p className="planner-error" role="alert">合計數值過大，請檢查餐點份量。</p>}
-        {!invalid && <MealPreview {...props.context} items={items} />}
+        {!invalid && <MealPreview {...props.context} items={items} batchLabel={'本次' + mealLabel} />}
         {pending > 0 && <p className="note" role="status">還有 {pending} 道餐點需要選擇共食人數。</p>}
-        <button className="btn primary block" style={{ marginTop: 12 }} disabled={props.saving || invalid || pending > 0}
+        <button className="btn primary block" disabled={props.saving || invalid || pending > 0}
           onClick={() => props.onAdd(dishes.flatMap(dishEntries))}>
           {props.replaceName ? '確認取代' : `加入${mealLabel}（${count}）`}
         </button>

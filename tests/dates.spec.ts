@@ -22,7 +22,7 @@ test('週日跨到週一後，運動進度含今天，每週回顧只取已結�
   await expect(review).toContainText('有氧 0 分鐘')
 
   await reopenAt('2026-03-02T00:01:00')
-  await expect(page.getByRole('img', { name: /今日已攝取 0，目標/ })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: /今日已攝取 0，目標/ })).toBeVisible()
   await expect(sunday).toBeVisible()
   await expect(review).toContainText('02-23 – 03-01')
   await expect(review).toContainText('有氧 25 分鐘')

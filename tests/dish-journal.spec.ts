@@ -13,7 +13,7 @@ const sample = [
 
 async function dinner(p: Page, items = sample) {
   await btn(p, '新增晚餐').tap()
-  await expect(p.getByRole('tab', { name: 'AI 匯入' })).toHaveAttribute('aria-selected', 'true')
+  await expect(p.getByRole('button', { name: '從剪貼簿貼上 AI 回覆' })).toBeVisible()
   await p.getByLabel('AI 的回覆').fill(JSON.stringify({ dishes: items }))
   await btn(p, '加入晚餐（' + items.length + ' 道）').tap()
   await expect(p.getByRole('heading', { name: '新增晚餐' })).toHaveCount(0)
@@ -60,7 +60,7 @@ test('合併、拆分、改名只變動顯示分組，保留每項重量、說�
   await daily.getByRole('button', { name: /已確認 · 2 筆/ }).tap()
   await expect(daily).toContainText('紅茶拿鐵、原味奶酪')
   await expect(daily).not.toContainText('測試茶湯')
-  await expect(page.getByRole('img', { name: /今日已攝取 300，目標 1500/ })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: /今日已攝取 300，目標 1500/ })).toBeVisible()
   await navigate(page, '飲食')
   await dish(page, '紅茶拿鐵').tap()
   await expect(btn(page, '編輯 測試奶')).toContainText('145 g')
@@ -141,13 +141,13 @@ test('移除單一食材會撤銷當日確認，復原還原份量和整天確�
   await expect(dish(page, '拿鐵')).toContainText('0 kcal')
   await expect(btn(page, '✓ 今天已記完')).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('img', { name: /今日已攝取 90，目標 1500/ })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: /今日已攝取 90，目標 1500/ })).toBeVisible()
 })
 
 test('只切換新增方式不留下空草稿，單項舊陣列可匯入，未知欄位仍能補填', async ({ page }) => {
   await navigate(page, '飲食')
   await btn(page, '新增午餐').tap()
-  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByRole('button', { name: '手動輸入' }).tap()
   await expect(btn(page, '捨棄草稿')).toHaveCount(0)
   await btn(page, '返回日誌').tap()
   await btn(page, '新增午餐').tap()

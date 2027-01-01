@@ -40,6 +40,7 @@ export interface ImportedEntry {
 }
 
 export function mealDraft(text: string): ImportDraft {
+  if (!text.trim()) return { text: '', rows: [], error: '' }
   const result = parseMeal(text)
   if (!result.ok) return { text, error: result.error, rows: [] }
   const dishes = result.value.map(({ items, ...info }) => ({

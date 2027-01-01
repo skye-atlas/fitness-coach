@@ -9,9 +9,7 @@
 .ai-help .ai-prompt .note { margin: 0 0 8px; }
 .ai-meal textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ai-meal .ai-replace { margin: 0 0 10px; overflow-wrap: anywhere; }
-.ai-meal .ai-batch { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; margin: 2px 0 0; padding: 10px 12px; font-size: 14px; color: var(--ink); background: #ffdfd3; border-radius: 12px; }
-.ai-batch span:last-child { font-size: 16px; }
-.ai-questions, .ai-dish, .ai-batch { min-width: 0; overflow-wrap: anywhere; }
+.ai-questions, .ai-dish { min-width: 0; overflow-wrap: anywhere; }
 .ai-questions { margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; background: #ffefc5; font-size: 13px; }
 .ai-questions p { margin: 3px 0 0; }
 .ai-dish + .ai-dish { border-top: 1px solid var(--line); }
@@ -40,5 +38,7 @@
 .ai-dish-items .narrow { flex: none; }
 .ai-dish-items .muted { flex: none; }
 .ai-notes { font-size: 13px; }
-.ai-meal .meal-preview { margin-top: 4px; }
+.ai-meal .meal-preview { margin-top: 4px; border-top: none; padding: 0; }
+.ai-meal .meal-preview + .btn { margin-top: 4px; }
+.ai-meal .meal-preview > details[open] { margin-bottom: 12px; }
 .ai-meal .ai-reply-toggle { font-size: 13px; font-weight: 650; color: var(--accent); }

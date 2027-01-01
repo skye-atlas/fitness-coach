@@ -3,7 +3,7 @@ import { expect, navigate, test } from './fixtures'
 
 async function record(page: Page, meal: '午餐' | '晚餐', kcal: string, protein?: string) {
   await page.getByRole('button', { name: '新增' + meal, exact: true }).tap()
-  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByRole('button', { name: '手動輸入' }).tap()
   await page.getByLabel('名稱', { exact: true }).fill('測試' + meal)
   await page.getByLabel(/熱量 kcal/).fill(kcal)
   if (protein != null) await page.getByLabel('蛋白質 g').fill(protein)

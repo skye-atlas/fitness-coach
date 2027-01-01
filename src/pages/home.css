@@ -1,14 +1,36 @@
 .home-sticker .home-sticker-top { margin-bottom: 10px; font-size: 13px; }
 .streak-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 6px; background: #ffc5d8; border: 1.5px solid var(--ink); border-radius: 99px; font-size: 12px; }
-.home-sticker .home-sticker-hero { min-height: 218px; padding: 15px 16px 69px; }
-.home-sticker .coach-message { margin-bottom: 0; max-width: 53%; font-size: 13px; }
-.home-sticker .home-sticker-cta { bottom: 14px; left: 16px; }
-.home-sticker .home-sticker-actions { margin: 19px 0 15px; }
-.home-sticker .home-sticker-action { min-height: 94px; padding: 7px 9px; }
-.home-sticker .home-sticker-action img { width: 36px; height: 36px; }
-.home-sticker .home-sticker-nutrition { padding: 12px 15px 7px; }
-.home-sticker .home-sticker-calories { margin-top: -5px; }
-.home-sticker .home-sticker-remaining { font-size: 13px; margin-bottom: 10px; }
+.home-sticker .home-sticker-hero {
+  padding: 12px 14px 61px; min-height: 180px; background: #e2f482;
+  border-radius: 24px 38px 23px 23px; box-shadow: 4px 5px 0 var(--ink);
+}
+.home-sticker .home-sticker-character { width: min(36%, 136px); right: 1%; }
+.home-sticker .home-sticker-spark { top: 10px; right: 17px; width: 22px; height: 22px; }
+.home-sticker .home-sticker-eyebrow { padding: 2px 8px; font-size: 12px; border-width: 1.5px; }
+.home-sticker .home-sticker-hero h1 { max-width: 66%; margin: 6px 0; font-size: clamp(21px, 5.8vw, 28px); text-wrap: balance; }
+.home-sticker .coach-message { margin: 0; max-width: 62%; font-size: 13px; line-height: 1.45; }
+.home-sticker .home-sticker-cta { bottom: 11px; left: 14px; padding-block: 5px; box-shadow: 2px 2px 0 var(--ink); }
+.home-sticker .home-sticker-actions { margin: 15px 0 14px; gap: 9px; }
+.home-sticker .home-sticker-action {
+  min-height: 76px; padding: 7px 4px; align-items: center; justify-content: center;
+  gap: 4px; border-radius: 15px; box-shadow: 2px 2px 0 var(--ink);
+}
+.home-sticker .home-sticker-action strong { margin: 0; font-size: 14px; }
+.home-sticker .home-sticker-action img { width: 32px; height: 32px; }
+.home-sticker .home-sticker-nutrition { padding: 13px 15px 7px; }
+.home-sticker .home-sticker-calories { margin: 6px 0 9px; flex-wrap: wrap; row-gap: 2px; }
+.home-sticker .home-sticker-calories strong { font-size: clamp(36px, 10vw, 46px); letter-spacing: -.04em; overflow-wrap: anywhere; }
+.home-sticker .home-sticker-calories span { font-size: 15px; color: var(--muted); }
+.home-sticker .home-sticker-remaining { font-size: 13px; margin: 6px 0 10px; }
+.home-sticker .home-sticker-macros .macro .row .muted { margin: 1px 0 6px; }
+.home-sticker .home-sticker-macros .macro { display: flex; flex-direction: column; justify-content: space-between; }
+.home-resume, .home-backup {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px;
+  gap: 6px; padding: 8px 12px; background: #ffe7d7; border-radius: 12px; color: var(--ink);
+  border: none; font: inherit; font-size: 14px; font-weight: 700; margin: 8px 0;
+}
+.home-backup { flex-wrap: wrap; background: #edf4e5; font-size: 13px; font-weight: 500; }
+.home-backup strong { color: var(--accent); }
 .home-sticker .home-sticker-macros .macro .row span { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
 .home-sticker .home-sticker-daily { background: transparent; border-top: 1px solid #c4c5af; margin-top: 9px; }
 .home-sticker .home-sticker-daily h2 { font-size: 15px; }

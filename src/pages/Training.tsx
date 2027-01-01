@@ -5,7 +5,7 @@ import Cardio from './Cardio'
 import Library from './Library'
 import Recommend from './Recommend'
 import MuscleMap from '../MuscleMap'
-import { db, type Exercise, type WorkoutSession } from '../db'
+import { db, type Exercise, type PlanItem, type WorkoutSession } from '../db'
 import ExercisePicker from '../ExercisePicker'
 import { addDays, formatDate, ymd } from '../nutrition'
 import {
@@ -21,13 +21,16 @@ import './training.css'
 /** @param intent 從首頁接續訓練、展開推薦課表，或直接記錄有氧 */
 export default function Training({ intent }: { intent?: string }) {
   const { day: today } = useLocalDay()
-  const sessions = useLiveQuery(() => db.sessions.orderBy('date').reverse().toArray(), []) ?? []
-  const exercises = useLiveQuery(() => db.exercises.toArray(), []) ?? []
+  const history = useLiveQuery(() => db.sessions.orderBy('date').reverse().toArray(), [])
+  const library = useLiveQuery(() => db.exercises.toArray(), [])
+  const sessions = history ?? []
+  const exercises = library ?? []
   const settings = useSettings()
   const emap = new Map(exercises.map((e) => [e.id, e]))
   const [openId, setOpenId] = useState<number | null>(null)
-  // 兩個入口：在健身房逐組記（開始訓練），或事後補填（補登訓練）。存下來的是同一種紀錄
-  const [entry, setEntry] = useState<'start' | 'backfill'>('start')
+  const [entry, setEntry] = useState<'today' | 'custom' | 'backfill'>('today')
+  const starting = useRef(false)
+  const [startError, setStartError] = useState('')
   const [backfillDate, setBackfillDate] = useState(today)
   const [newPlan, setNewPlan] = useState('')
   const [playId, setPlayId] = useState<number | null>(null)
@@ -61,6 +64,7 @@ export default function Training({ intent }: { intent?: string }) {
   }, [activeId])
   const begin = (id: number) => {
     setExtra(false)
+    setEntry('today')
     setOpenId(null)
     setPlayId(id)
   }
@@ -105,26 +109,34 @@ export default function Training({ intent }: { intent?: string }) {
       .filter((s) => !s.sets.length && !s.note).delete()
   }, [])
 
-  /** 開始訓練：固定記在今天，直接進訓練模式（空白課表會先請你加入第一個動作） */
-  async function start() {
-    const template = TEMPLATES.find((t) => t.key === newPlan)
-    const plan =
-      newPlan === 'copy' && lastWithSets ? planFromSession(lastWithSets) : template ? templatePlan(template.key, exercises) : []
-    const title = newPlan === 'copy' ? lastWithSets?.title : template?.title
-    // 今天已經有紀錄就接著記，一天一筆
-    const id = await sessionFor(today, plan, title)
-    begin(id)
-  }
-
-  /** 補登訓練：選日期，進一般的編輯表單，沒有計時 */
+  // 推薦、自訂與補登共用一個寫入入口，避免連按時重複建立課表。
   const badDate = !backfillDate || backfillDate > today
-  async function backfill() {
-    if (badDate) return
-    // 那天已經有紀錄就打開它繼續加，不另外新建
-    const id = await sessionFor(backfillDate, [], undefined, true)
-    setOpenId(id)
+  async function launch(plan: PlanItem[], title?: string, backfill = false) {
+    if (starting.current || (backfill && badDate)) return
+    if (ymd(new Date()) !== today) return setStartError('已跨日，請確認訓練日期後再試。')
+    starting.current = true
+    setStartError('')
+    try {
+      const id = await sessionFor(backfill ? backfillDate : today, plan, title, backfill)
+      if (backfill) setOpenId(id)
+      else begin(id)
+    } catch {
+      setStartError('無法開啟訓練，請再試一次。')
+    } finally {
+      starting.current = false
+    }
   }
 
+  function startCustom() {
+    const template = TEMPLATES.find((t) => t.key === newPlan)
+    const plan = newPlan === 'copy' && lastWithSets ? planFromSession(lastWithSets)
+      : template ? templatePlan(template.key, exercises) : []
+    return launch(plan, newPlan === 'copy' ? lastWithSets?.title : template?.title)
+  }
+
+  const active = workout.status === 'active'
+  const done = workout.status === 'done'
+  const title = active ? '訓練進行中' : done ? '✓ 今天的訓練完成了' : '今天的訓練'
   return (
     <>
       <PageTitle icon="training" title="訓練" />
@@ -139,87 +151,80 @@ export default function Training({ intent }: { intent?: string }) {
       />
       {mode === 'cardio' ? <Cardio key={today} today={today} sessions={sessions} exercises={exercises} /> : mode === 'library' ? <Library exercises={exercises} sessions={sessions} /> : <>
 
-      {workout.status === 'active' && workout.session && (
-        <section className="card workout-today" aria-labelledby="workout-today">
-          <h2 id="workout-today">訓練進行中</h2>
-          <p>{workout.session.title && `${workout.session.title} · `}已完成 {workout.done} / {workout.total} 組</p>
-          <Bar value={workout.done} max={workout.total} />
-          <button className="btn primary block" style={{ marginTop: 12 }} onClick={() => begin(workout.session!.id)}>繼續訓練</button>
-          <button className="btn block" style={{ marginTop: 8 }} onClick={() => db.sessions.update(workout.session!.id, { finished: true })}>就練到這裡</button>
-        </section>
-      )}
-      {workout.status === 'done' && workout.session && (
-        <section className="card workout-today" aria-labelledby="workout-today">
-          <h2 id="workout-today">✓ 今天的訓練完成了</h2>
-          <p>
-            {workout.session.title && `${workout.session.title} · `}{workout.exercises} 個動作、{workout.sets} 組
-            <br />近 7 天肌力 {weekDays} / {settings.weeklyWorkoutGoal} 天
-          </p>
-          <div className="row" style={{ marginTop: 10 }}>
-            {workout.done < workout.total && (
-              <button
-                className="btn grow"
-                onClick={async () => {
-                  const id = workout.session!.id
-                  await db.sessions.update(id, { finished: undefined })
-                  begin(id)
-                }}
-              >
-                練完剩下 {workout.total - workout.done} 組
-              </button>
-            )}
-            {!extra && <button className="btn grow" onClick={() => setExtra(true)}>追加訓練</button>}
-          </div>
-        </section>
-      )}
-      {(workout.status === 'none' || (workout.status === 'done' && extra)) && (
-        <Recommend
-          key={workout.status}
-          exercises={exercises}
-          sessions={sessions}
-          today={today}
-          defaultOpen={extra || intent === 'recommend'}
-          extra={extra}
-          onCollapse={() => setExtra(false)}
-          onStart={begin}
-        />
-      )}
-
-      <section className="card">
-        <h2>記錄重訓</h2>
+      {history && library && <section className="card workout-today" aria-labelledby="workout-today">
+        <h2 id="workout-today">{entry === 'today' ? title : entry === 'custom' ? '自訂今天的課表' : '補登重訓'}</h2>
         <Seg
           value={entry}
-          onChange={setEntry}
+          onChange={v => { setEntry(v); setStartError('') }}
           options={[
-            { value: 'start', label: '開始訓練' },
+            { value: 'today', label: active ? '目前進度' : done ? '今日成果' : '推薦課表' },
+            { value: 'custom', label: '自訂訓練' },
             { value: 'backfill', label: '補登訓練' },
           ]}
         />
-        {entry === 'start' ? (
-          <>
-            <p className="muted">現在就在健身房：逐組記錄，有組間計時。記在今天。</p>
-            <label className="field">
-              課表
-              <select value={newPlan} onChange={(e) => setNewPlan(e.target.value)}>
-                <option value="">空白（邊做邊加動作）</option>
-                {TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.title}（{t.items.length} 個動作）</option>)}
-                {lastWithSets && <option value="copy">複製上次訓練（{lastWithSets.date.slice(5)}）</option>}
-              </select>
-            </label>
-            <button className="btn primary block" style={{ marginTop: 12 }} onClick={start}>開始訓練</button>
-          </>
-        ) : (
-          <>
-            <p className="muted">事後補填：選日期，一次填入每個動作的重量、次數與組數。</p>
-            <label className="field">
-              訓練日期
-              <input type="date" value={backfillDate} max={today} onChange={(e) => setBackfillDate(e.target.value)} />
-            </label>
-            {badDate && <p className="note" role="alert">訓練日期請選今天或更早。</p>}
-            <button className="btn primary block" style={{ marginTop: 12 }} disabled={badDate} onClick={backfill}>補登這天的訓練</button>
-          </>
-        )}
-      </section>
+        {/* 切換到自訂或補登時保留已調整的推薦動作，跨日才重排。 */}
+        <div hidden={entry !== 'today'}>
+          {active && workout.session && <>
+            <p>{workout.session.title && `${workout.session.title} · `}已完成 {workout.done} / {workout.total} 組</p>
+            <Bar value={workout.done} max={workout.total} />
+            <button className="btn primary block" onClick={() => begin(workout.session!.id)}>繼續訓練</button>
+            <button className="btn block" onClick={() => db.sessions.update(workout.session!.id, { finished: true })}>就練到這裡</button>
+          </>}
+          {done && workout.session && <>
+            <p>
+              {workout.session.title && `${workout.session.title} · `}{workout.exercises} 個動作、{workout.sets} 組
+              <br />近 7 天肌力 {weekDays} / {settings.weeklyWorkoutGoal} 天
+            </p>
+            <div className="row">
+              {workout.done < workout.total && (
+                <button className="btn grow" onClick={async () => {
+                  const id = workout.session!.id
+                  await db.sessions.update(id, { finished: undefined })
+                  begin(id)
+                }}>
+                  練完剩下 {workout.total - workout.done} 組
+                </button>
+              )}
+              <button className="btn grow" aria-expanded={extra} onClick={() => setExtra(!extra)}>
+                {extra ? '取消追加' : '追加訓練'}
+              </button>
+            </div>
+          </>}
+          {(!workout.session || (done && extra)) && (
+            <Recommend
+              key={today + workout.status}
+              exercises={exercises}
+              sessions={sessions}
+              today={today}
+              defaultOpen={intent === 'recommend'}
+              extra={done}
+              onStart={launch}
+            />
+          )}
+        </div>
+        {entry === 'custom' && <>
+          <label className="field">
+            課表
+            <select value={newPlan} onChange={(e) => setNewPlan(e.target.value)}>
+              <option value="">空白（邊做邊加動作）</option>
+              {TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.title}（{t.items.length} 個動作）</option>)}
+              {lastWithSets && <option value="copy">複製上次訓練（{lastWithSets.date.slice(5)}）</option>}
+            </select>
+          </label>
+          <p className="note">{workout.session ? '會接著今天的紀錄，保留已做的組數。' : '逐組記錄，附組間計時。'}</p>
+          <button className="btn primary block" onClick={startCustom}>{workout.session ? '接續今天的訓練' : '開始訓練'}</button>
+        </>}
+        {entry === 'backfill' && <>
+          <label className="field">
+            訓練日期
+            <input type="date" value={backfillDate} max={today} onChange={(e) => setBackfillDate(e.target.value)} />
+          </label>
+          {badDate ? <p className="note" role="alert">訓練日期請選今天或更早。</p>
+            : <p className="note">一次補上多組。已有紀錄的日期會接著編輯。</p>}
+          <button className="btn primary block" disabled={badDate} onClick={() => launch([], undefined, true)}>補登這天的訓練</button>
+        </>}
+        {startError && <p role="alert">{startError}</p>}
+      </section>}
 
       <details className="card"><summary>近 7 天肌群分布 · {totalSets} 組</summary><MuscleMap weekly={weekly} /></details>
       <h2>近期訓練</h2>
@@ -276,6 +281,8 @@ function SessionEditor(props: {
 }) {
   const { session, sessions, exercises, emap, onClose, onPlay } = props
   useBackClose(true, onClose)
+  const editor = useRef<HTMLElement>(null)
+  useEffect(() => { editor.current?.scrollIntoView({ block: 'start', behavior: 'instant' }) }, [])
   // 預設接著上一組的動作；還沒有任何一組時先選動作
   const [exerciseId, setExerciseId] = useState(() => session.sets[session.sets.length - 1]?.exerciseId ?? 0)
   const [picking, setPicking] = useState(false)
@@ -334,7 +341,7 @@ function SessionEditor(props: {
   }
 
   return (
-    <section className="card" style={{ borderColor: 'var(--accent)' }}>
+    <section ref={editor} className="card" style={{ borderColor: 'var(--accent)' }}>
       <div className="row between" style={{ marginBottom: 8 }}>
         <strong>{formatDate(session.date)}{session.title && ` · ${session.title}`}</strong>
         <button className="btn small" onClick={onClose}>收合</button>

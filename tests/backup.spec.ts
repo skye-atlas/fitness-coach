@@ -86,6 +86,62 @@ test('匯出的備份可還原全部資料，重開後日誌沿用各日目標�
   await expect(page.getByRole('button', { name: /記完/ })).toHaveCount(0)
 })
 
+test('有紀錄的日期累積滿七天才提醒，匯入舊備份不計為本機匯出', async ({ page }) => {
+  await navigate(page, '設定')
+  const panel = page.getByRole('region', { name: '資料備份' })
+  const stamp = panel.locator('.backup-stamp')
+  await expect(stamp).toHaveText('尚無匯出紀錄')
+  const saved = (days: number) => Buffer.from(JSON.stringify({
+    ...backup, exportedAt: '2026-02-28T06:04:30.000Z', data: {
+      ...data,
+      bodyLogs: Array.from({ length: days }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 2, 2 - i)).toISOString().slice(0, 10), weight: 65,
+      })),
+    },
+  }))
+  await importFile(page, saved(6))
+  await expect(stamp).toHaveText('尚無匯出紀錄')
+  await importFile(page, saved(7))
+  await expect(stamp).toContainText('已累積 7 天紀錄')
+  const file = await exportFile(page)
+  const previous = '上次匯出 2026-03-02 12:00'
+  await expect(stamp).toHaveText(previous)
+  await page.clock.setFixedTime(new Date('2026-03-03T15:37:00+08:00'))
+  await importFile(page, file.buffer)
+  await page.reload()
+  await navigate(page, '設定')
+  await expect(stamp).toHaveText(previous)
+  await expect(panel.getByText('建議匯出備份', { exact: false })).toHaveCount(0)
+})
+
+test('取消分享、匯出失敗不重設上次成功匯出的時間', async ({ page }) => {
+  await navigate(page, '設定')
+  await exportFile(page)
+  const panel = page.getByRole('region', { name: '資料備份' })
+  const stamp = panel.locator('.backup-stamp')
+  const action = panel.getByRole('button', { name: '匯出 JSON' })
+  await page.clock.setFixedTime(new Date('2026-03-03T19:30:00+08:00'))
+  // 用模擬分享工具回傳取消、失敗、成功，測試不傳送檔案。
+  await page.evaluate(() => {
+    let attempts = 0
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+      attempts++
+      if (attempts === 1) throw new DOMException('取消分享', 'AbortError')
+      if (attempts === 2) throw new DOMException('無法分享', 'NotAllowedError')
+    } })
+  })
+  await action.tap()
+  await expect(panel.getByRole('status')).toContainText('已取消匯出')
+  await expect(stamp).toHaveText('上次匯出 2026-03-02 12:00')
+  await action.tap()
+  await expect(panel.getByRole('status')).toContainText('備份未完成')
+  await expect(stamp).toHaveText('上次匯出 2026-03-02 12:00')
+  await action.tap()
+  await expect(stamp).toHaveText('上次匯出 2026-03-03 19:30')
+  await expect(panel.getByRole('status')).toContainText('請確認檔案已存好')
+})
+
 test('體態重組計畫與延後評估的日期可備份還原，無效日期在覆蓋前擋下', async ({ page }) => {
   const recomp = structuredClone(backup) as { data: Record<string, unknown[]> }
   recomp.data.settings = [{ id: 'main', ...plan, phase: 'recomp', goalType: 'bodyFat', calDeferUntil: '2026-03-16' }]
@@ -285,7 +341,7 @@ test('舊備份標過未食用的餐次可直接補記，再次備份不會與�
   await importFile(page, Buffer.from(JSON.stringify(dishFile)))
   await navigate(page, '飲食')
   await page.getByRole('button', { name: '新增早餐' }).tap()
-  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByRole('button', { name: '手動輸入' }).tap()
   await page.getByLabel('名稱', { exact: true }).fill('豆漿')
   await page.getByLabel(/熱量 kcal/).fill('150')
   await page.getByRole('button', { name: '加入早餐', exact: true }).tap()

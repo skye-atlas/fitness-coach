@@ -60,6 +60,8 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const [cardio, setCardio] = useState(settings.weeklyCardioMinutes ?? 60)
   const [msg, setMsg] = useState('')
   const planCard = useRef<HTMLElement>(null)
+  const profileCard = useRef<HTMLElement>(null)
+  const [profileExpanded, setProfileExpanded] = useState<boolean>()
 
   // 個人資料按欄更新，避免連續輸入時以尚未重新讀到的設定覆寫上一欄。
   const save = (patch: Partial<Settings>) => db.settings.update('main', patch)
@@ -75,6 +77,8 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const badHeight = heightCm != null && !(heightCm >= 120 && heightCm <= 220)
   const age = birthYear && !badYear ? currentYear - birthYear : undefined
   const profileDone = !!(sex && age && age >= 15 && age <= 100 && heightCm && !badHeight && activity)
+  const hasPlan = !!settings.planStartDate
+  const profileOpen = profileExpanded ?? (!hasPlan || !profileDone)
   const estimate = profileDone && weight != null ? estimateTdee(sex!, age!, heightCm!, weight, activity!) : null
   const tdee = tdeeMode === 'estimate' && estimate ? estimate.value : settings.tdee
 
@@ -148,6 +152,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       }, settings)
     })
     setPlanning(false)
+    setProfileExpanded(false)
     setMsg(kind === 'new'
       ? `新階段從今天開始：每日 ${plan.kcal} kcal，${hold ? `起始體重 ${r1(weight)} kg` : `里程碑從 ${r1(weight)} kg 重新起算`}。`
       : `計畫已調整：每日 ${plan.kcal} kcal，原本的起始日與進度保留。`)
@@ -181,10 +186,16 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       ? Math.ceil(((weight - settings.targetWeight) * KCAL_PER_KG) / (curDeficit * 7))
       : null
 
-  return (
-    <>
-      <section className="card profile-card">
-        <h2>個人資料</h2>
+  const profile = (
+    <section ref={profileCard} className="card profile-card" aria-label="個人資料">
+      <h2>
+        <button className="home-fold-toggle" type="button" aria-expanded={profileOpen}
+          aria-controls="profile-fields" onClick={() => setProfileExpanded(!profileOpen)}>
+          <span className="grow">個人資料</span>
+          {!profileOpen && activity && <small>{ACTIVITY[activity].label}</small>}
+        </button>
+      </h2>
+      <div id="profile-fields" hidden={!profileOpen} onFocus={() => setProfileExpanded(true)}>
         <div className="grid2">
           <label className="field">
             性別
@@ -225,15 +236,21 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         {(badYear || badHeight) && <p role="alert" className="planner-error">
           {badYear && `出生年請填 1920 到 ${currentYear} 之間的整數。`}{badHeight && '身高請填 120 到 220 cm。'}超出範圍的欄位尚未儲存。
         </p>}
-        {activity && <p className="note">{ACTIVITY[activity].label}：{ACTIVITY[activity].hint}。不確定時選最接近平常生活的一級；這只是起始估算，之後會用你的紀錄校正。</p>}
-        <div className="grid3" style={{ marginTop: 10 }}>
-          <Stat label="目前體重" value={latest?.weight != null ? r1(latest.weight) : '—'} unit={latest?.weight != null ? 'kg' : undefined} />
-          <Stat label="體脂率" value={latestBodyFat != null ? r1(latestBodyFat) : '—'} unit={latestBodyFat != null ? '%' : undefined} />
-          <Stat label="BMI" value={latest?.weight != null && heightCm && !badHeight ? r1(bmi(heightCm, latest.weight)) : '—'} />
-        </div>
-        <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。{basis.text && `規劃目標時採用${basis.text}。`}</p>
-      </section>
+        {activity && <p className="note">{ACTIVITY[activity].hint}。</p>}
+        {latest?.weight == null
+          ? <p className="note">到「體態」記下體重後，就能規劃目標。</p>
+          : <details className="plan-disclosure">
+              <summary>查看規劃依據{heightCm && !badHeight ? <span className="muted">BMI {r1(bmi(heightCm, latest.weight))}</span> : null}</summary>
+              <p>最近體重 {r1(latest.weight)} kg{latestBodyFat != null && `、體脂率 ${r1(latestBodyFat)}%`}，可到「體態」更新。</p>
+              <p>規劃目標時採用{basis.text}。</p>
+            </details>}
+      </div>
+    </section>
+  )
 
+  return (
+    <>
+      {!hasPlan && profile}
       <section ref={planCard} className="card plan-card" aria-label="目前計畫" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
         <h2>目前計畫</h2>
         {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
@@ -273,7 +290,13 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         ) : (
           <div className="planner">
             <h3>規劃目標</h3>
-            {!profileDone && <p className="note" role="status">請先在上方填完性別、出生年、身高與活動量。</p>}
+            {!profileDone && <button type="button" className="btn block" onClick={() => {
+              setProfileExpanded(true)
+              requestAnimationFrame(() => {
+                profileCard.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
+                profileCard.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+              })
+            }}>填寫個人資料</button>}
             {weight == null && <p className="note" role="status">請先到「體態」頁記錄一筆體重。</p>}
 
             <div className="plan-modes"><Seg
@@ -340,7 +363,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                 </select>
               </label>
             </div>
-            <p className="note">運動次數是執行目標，不會改變熱量計算：每日消耗是用上方的「日常活動量」估的，已經包含運動，另外加會重複計算。實際多動的效果，會在之後體態頁的推算值反映出來。</p>
+            <p className="note">日常活動量已包含運動。這裡只設定每週目標，不會再加回運動消耗。</p>
             {exNotes.length > 0 && (
               <ul className="manual-warn" role="status">{exNotes.map((n) => <li key={n}>{n}</li>)}</ul>
             )}
@@ -407,7 +430,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
 
             {!plan?.ok && (
               <p className="note" role="status">
-                {!profileDone ? '還不能套用：請先填完上方的個人資料。'
+                {!profileDone ? '請先填完個人資料。'
                   : weight == null ? '還不能套用：請先到「體態」頁記錄一筆體重。'
                   : hold && !plan ? '還不能套用：請修正目標體脂率，或留空。'
                   : !plan ? `還不能套用：請輸入${goalType === 'weight' ? '目標體重' : '目標體脂率'}。`
@@ -451,6 +474,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         )}
       </section>
 
+      {hasPlan && profile}
       {history.length > 0 && (
         <details className="card">
           <summary>目標歷史（{history.length} 筆）</summary>

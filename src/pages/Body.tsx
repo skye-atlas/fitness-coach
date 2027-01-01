@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat, type Series } from '../components'
 import { db, type BodyLog, type Settings } from '../db'
 import { useLocalDay, useSettings } from '../hooks'
@@ -44,12 +44,13 @@ const METRIC: Record<Metric, { label: string; unit: string }> = {
   waist: { label: '腰圍', unit: 'cm' },
 }
 const RANGES = [['30', '30 日'], ['90', '90 日'], ['all', '全部']] as const
+const METRICS = Object.keys(METRIC) as Metric[]
 
 const signed = (n: number, digits = 1) => `${n > 0 ? '+' : ''}${n.toFixed(digits)}`
 
 function Overview({ today, logs, settings, measure }: { today: string; logs: BodyLog[]; settings: Settings; measure: boolean }) {
   const [adding, setAdding] = useState(measure)
-  const [metric, setMetric] = useState<Metric>('weight')
+  const [choice, setChoice] = useState<Metric>()
   const [range, setRange] = useState<(typeof RANGES)[number][0]>('90')
 
   // 還沒有任何紀錄：只放一張卡，直接引導記下第一筆
@@ -66,7 +67,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   // 各項取「最近一次有量到」的數值，不一定是同一天
   const newestFirst = [...logs].reverse()
   const lastDate = logs[logs.length - 1].date
-  const measurements = (Object.keys(METRIC) as Metric[]).map(key => ({
+  const measurements = METRICS.map(key => ({
     key, ...METRIC[key], entry: newestFirst.find(l => l[key] != null),
   }))
   const bf = measurements.find(m => m.key === 'bodyFat')?.entry
@@ -80,8 +81,8 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   const compare = comp.length > 1
 
   // 里程碑：以 7 日平均體重對照計畫的起始與目標體重
-  const ma = movingAverage(logs)
   const { average: avg, count, latest: weighing } = recentWeight(logs, today, settings.planStartDate)
+  const weightLabel = count === 1 ? '近期量測' : count < 7 ? '近期平均' : '7 日平均'
   const weekComplete = !settings.planStartDate || settings.planStartDate <= addDays(today, -6)
   const steps = settings.planStartWeight && settings.targetWeight ? milestones(settings.planStartWeight, settings.targetWeight, avg) : []
   const nextIdx = steps.findIndex((m) => !m.reached)
@@ -91,13 +92,17 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   const currentBf = bf && (!settings.planStartDate || bf.date >= settings.planStartDate) ? bf : undefined
   const waists = logs.filter((l) => l.waist != null && (!settings.planStartDate || l.date >= settings.planStartDate))
 
-  // 趨勢圖
+  // 先按實際量測筆數判斷是否能畫圖。單次量測搭配自己的平均值，仍然只有一筆。
+  const metric = choice ?? METRICS.find(key => logs.filter(l => l[key] != null).length >= 2)
+    ?? METRICS.find(key => logs.some(l => l[key] != null)) ?? 'weight'
   const from = range === 'all' ? '' : addDays(today, -(Number(range) - 1))
   const pts = logs.filter((l) => l[metric] != null && l.date >= from)
+  const { label, unit } = METRIC[metric]
+  const showAverage = metric === 'weight' && pts.length >= 7
   const first = pts[0]?.date ?? today
   const series: Series[] = [
-    { color: metric === 'weight' ? 'var(--muted)' : 'var(--accent)', dots: true, points: pts.map((l) => ({ x: daysBetween(first, l.date), y: l[metric]! })) },
-    ...(metric === 'weight' ? [{ color: 'var(--accent)', points: ma.filter((p) => p.date >= from).map((p) => ({ x: daysBetween(first, p.date), y: p.value })) }] : []),
+    { color: showAverage ? 'var(--muted)' : 'var(--accent)', dots: true, points: pts.map((l) => ({ x: daysBetween(first, l.date), y: l[metric]! })) },
+    ...(showAverage ? [{ color: 'var(--accent)', points: movingAverage(logs).filter((p) => p.date >= from).map((p) => ({ x: daysBetween(first, p.date), y: p.value })) }] : []),
   ]
   // 預期線：從計畫起始日的體重出發，照目前的熱量赤字往下，到目標體重為止（維持階段或沒有赤字時不畫）
   const deficit = settings.tdee - settings.kcalGoal
@@ -135,6 +140,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
             </div>
           ))}
         </div>
+        {logs.length === 1 && <p className="note first-measurement">首次測量已記下，再量一次相同項目就能比較。</p>}
         {compNow && (
           <>
             <div className="grid2 body-composition">
@@ -154,7 +160,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
         )}
         {adding ? (
           <div className="body-entry">
-            <EntryForm today={today} logs={logs} />
+            <EntryForm today={today} logs={logs} focus={measure} />
             <button className="btn block" style={{ marginTop: 8 }} onClick={() => setAdding(false)}>收起</button>
           </div>
         ) : (
@@ -170,28 +176,28 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
             <span>{currentBf ? `${currentBf.date} 測得 ${r1(currentBf.bodyFat!)}%` : '本階段尚未量測體脂率'}</span>
           </p>
         )}
-        {settings.planStartDate && (
-          <p className="note">本階段近 7 天 {count} 筆體重紀錄{!count && weighing ? `，上次量測於 ${weighing.date}。` : ''}</p>
+        {(settings.planStartDate || settings.targetWeight != null) && (
+          <p className="note">{settings.planStartDate && '本階段'}近 7 天 {count} 筆體重紀錄{!count && weighing ? `，上次量測於 ${weighing.date}。` : ''}</p>
         )}
         {settings.phase === 'recomp' ? (
-          <RecompProgress average={avg} />
+          <RecompProgress average={avg} weightLabel={weightLabel} />
         ) : settings.phase === 'maintain' ? (
           <>
             <p>
               <strong>維持階段</strong>
               {settings.planStartDate && <span className="muted"> · {settings.planStartDate} 起{settings.planStartWeight != null && `，當時 ${r1(settings.planStartWeight)} kg`}</span>}
             </p>
-            {weekComplete && avg != null && settings.planStartWeight != null ? (
-              <p className="muted">目前 7 日平均 {r1(avg)} kg（{signed(avg - settings.planStartWeight)} kg）</p>
+            {weekComplete && count > 1 && avg != null && settings.planStartWeight != null ? (
+              <p className="muted">{weightLabel} {r1(avg)} kg（{signed(avg - settings.planStartWeight)} kg）</p>
             ) : (
-              <p className="muted">紀錄累積中，滿 7 天後再比較本階段的平均體重。</p>
+              <p className="muted">紀錄累積中，請繼續量測以比較本階段的平均體重。</p>
             )}
             <p className="note">維持階段看的是體重是否穩定。上下 1 kg 以內的起伏多半是水分，不需要調整；持續往同一個方向走兩三週，再到「能量分析」看推算值。</p>
           </>
         ) : settings.targetWeight != null ? (
           <>
             <div className="body-steps">
-              <Stat label="7 日平均" value={avg == null ? '待量測' : r1(avg)} unit={avg == null ? undefined : 'kg'} />
+              <Stat label={weightLabel} value={avg == null ? '待量測' : r1(avg)} unit={avg == null ? undefined : 'kg'} />
               {next && nextIdx < steps.length - 1 && avg != null && <Stat label="下個里程碑" value={r1(next.weight)} unit="kg" />}
               <Stat label={showFatGoal ? '推算目標' : '目標體重'} value={r1(settings.targetWeight)} unit="kg" />
             </div>
@@ -228,34 +234,45 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
         )}
       </section>
 
-      <section className="card">
+      {logs.length > 1 && <section className="card body-trend" aria-label="變化趨勢">
         <h2>變化趨勢</h2>
-        <Seg value={metric} onChange={setMetric} options={(Object.keys(METRIC) as Metric[]).map((k) => ({ value: k, label: METRIC[k].label }))} />
+        <Seg value={metric} onChange={setChoice} options={METRICS.map((k) => ({ value: k, label: METRIC[k].label }))} />
         <div className="chips" role="group" aria-label="期間" style={{ marginTop: 0 }}>
           {RANGES.map(([value, label]) => (
             <button key={value} type="button" className="chip" aria-pressed={range === value} onClick={() => setRange(value)}>{label}</button>
           ))}
         </div>
-        <LineChart xLabels={[first.slice(5), pts[pts.length - 1]?.date.slice(5) ?? '']} series={series} />
-        {metric === 'weight' && pts.length >= 2 && (
+        {pts.length < 2 ? (
+          <p className="trend-empty">
+            {pts.length === 0
+              ? `這段期間沒有${label}紀錄。`
+              : `${label}只有 1 筆紀錄（${first}，${r1(pts[0][metric]!)} ${unit}），再量一次就能比較。`}
+          </p>
+        ) : (
+          <>
+            <p className="trend-sample"><strong>期間平均 {r1(pts.reduce((sum, l) => sum + l[metric]!, 0) / pts.length)} {unit}</strong><span>{pts.length} 筆量測</span></p>
+            <LineChart xLabels={[first.slice(5), pts[pts.length - 1].date.slice(5)]} series={series} />
+          </>
+        )}
+        {(showAverage || expected.length > 0) && (
           <div className="legend">
-            <span><i style={{ background: 'var(--muted)' }} />每日體重</span>
-            <span><i style={{ background: 'var(--accent)' }} />7 日平均</span>
+            <span><i style={{ background: series[0].color }} />實測體重</span>
+            {showAverage && <span><i style={{ background: 'var(--accent)' }} />7 日平均</span>}
             {expected.length > 0 && <span><i style={{ background: 'var(--carbs)' }} />計畫預期</span>}
           </div>
         )}
         {change != null && (
           <p className="muted" style={{ marginTop: 8 }}>
-            這段期間{METRIC[metric].label} {r1(pts[0][metric]!)} → {r1(pts[pts.length - 1][metric]!)} {METRIC[metric].unit}（{signed(change)} {METRIC[metric].unit}，共 {pts.length} 筆）
+            {label} {r1(pts[0][metric]!)} → {r1(pts[pts.length - 1][metric]!)} {unit}（{signed(change)} {metric === 'bodyFat' ? '個百分點' : unit}）
           </p>
         )}
-        {metric === 'weight' && (
+        {showAverage && (
           <p className="note">
             單日體重會受水分、鹽分與生理週期影響，請看 7 日平均的走向。
             {expected.length > 0 && `虛線是計畫預期：從 ${settings.planStartDate!.slice(5)} 的 ${r1(settings.planStartWeight!)} kg 出發，照目前的熱量目標每週約 −${((deficit * 7) / KCAL_PER_KG).toFixed(2)} kg。7 日平均在虛線附近或下方就是照進度走。`}
           </p>
         )}
-      </section>
+      </section>}
 
       <section className="card">
         <h2>歷史紀錄</h2>
@@ -278,7 +295,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
 }
 
 /** 體態重組看腰圍和肌力，不列體重里程碑。結論和首頁的每週回顧是同一份 */
-function RecompProgress({ average }: { average?: number }) {
+function RecompProgress({ average, weightLabel }: { average?: number; weightLabel: string }) {
   const { settings, review } = useWeeklyReview()
   if (!review) return null
   const { waist, strength } = review
@@ -292,7 +309,7 @@ function RecompProgress({ average }: { average?: number }) {
       <div className="body-steps">
         <Stat label="腰圍（近 28 天）" value={waist ? signed(waist.change) : '待量測'} unit={waist ? 'cm' : undefined} />
         <Stat label="肌力表現" value={strengthText} />
-        <Stat label="7 日平均體重" value={average == null ? '待量測' : r1(average)} unit={average == null ? undefined : 'kg'} />
+        <Stat label={weightLabel + '體重'} value={average == null ? '待量測' : r1(average)} unit={average == null ? undefined : 'kg'} />
       </div>
       <p className="review-verdict">
         <strong>{review.headline}</strong>
@@ -312,7 +329,13 @@ function measurementErrors({ date, weight, bodyFat, waist }: BodyLog, today: str
   }
 }
 
-function EntryForm({ today, logs }: { today: string; logs: BodyLog[] }) {
+function EntryForm({ today, logs, focus }: { today: string; logs: BodyLog[]; focus?: boolean }) {
+  const form = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!focus) return
+    const id = requestAnimationFrame(() => form.current?.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    return () => cancelAnimationFrame(id)
+  }, [focus])
   const [feedback, setFeedback] = useState('')
   const [date, setDate] = useState(today)
   const [weight, setWeight] = useState('')
@@ -334,7 +357,7 @@ function EntryForm({ today, logs }: { today: string; logs: BodyLog[] }) {
   const error = Object.values(errors).filter(Boolean).join(' ')
 
   return (
-    <div onChange={() => setFeedback('')}>
+    <div ref={form} onChange={() => setFeedback('')}>
       <label className="field" style={{ marginBottom: 10 }}>
         日期
         <input type="date" value={date} max={today} aria-invalid={!!errors.date} onChange={(e) => setDate(e.target.value)} />

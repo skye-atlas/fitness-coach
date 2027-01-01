@@ -154,6 +154,15 @@ test('設定頁將攝取和消耗並排，現行目標與規劃預覽互相獨�
   await loadTimeline(page, weights(() => 64), 1800)
   await navigate(page, '設定')
   const current = page.getByRole('region', { name: '目前計畫' })
+  const profile = page.getByRole('region', { name: '個人資料' })
+  await expect(page.locator('main > .card').first()).toHaveAttribute('aria-label', '目前計畫')
+  await expect(profile.getByLabel('出生年（西元）')).toBeHidden()
+  await profile.getByRole('button', { name: /個人資料/ }).tap()
+  await expect(profile.getByLabel('出生年（西元）')).toHaveValue('1996')
+  await expect(profile.getByLabel('日常活動量')).toHaveValue('moderate')
+  await profile.getByText(/查看規劃依據/).tap()
+  await expect(profile.getByText(/最近體重 64.0 kg/)).toBeVisible()
+  await profile.getByRole('button', { name: /個人資料/ }).tap()
   const daily = current.locator(':scope > .plan-numbers .plan-energy .stat-value')
   await expect(daily).toHaveText(['1800 kcal', '2000 kcal'])
   await expect(current.locator('.plan-macros .stat-value')).toHaveText(['115 g', '211 g', '55 g'])
@@ -174,6 +183,32 @@ test('設定頁將攝取和消耗並排，現行目標與規劃預覽互相獨�
     range.selectNodeContents(el)
     return el.scrollWidth <= el.clientWidth && range.getBoundingClientRect().height <= el.clientHeight
   }))).toBe(true)
+})
+
+test('體態依選定指標與期間判斷筆數，單點不畫圖，兩筆才比較，七筆才畫移動平均', async ({ page }) => {
+  await seedTimeline(page, {
+    bodyLogs: [{ date: day(0), weight: 64, waist: 73 }, { date: day(1), weight: 66 }, { date: day(56), waist: 76 }],
+  })
+  await navigate(page, '體態')
+  const trend = page.getByRole('region', { name: '變化趨勢' })
+  const chart = trend.getByRole('img', { name: '趨勢圖' })
+  await expect(chart).toBeVisible()
+  await expect(trend).toContainText('期間平均 65.0 kg')
+  await expect(trend).toContainText('2 筆量測')
+  await expect(chart.locator('polyline')).toHaveCount(0)
+  await trend.getByRole('tab', { name: '腰圍' }).tap()
+  await expect(trend).toContainText('期間平均 74.5 cm')
+  await trend.getByRole('button', { name: '30 日', exact: true }).tap()
+  await expect(trend).toContainText('腰圍只有 1 筆紀錄')
+  await expect(chart).toHaveCount(0)
+  await trend.getByRole('tab', { name: '體脂率' }).tap()
+  await expect(trend).toContainText('這段期間沒有體脂率紀錄')
+  await expect(chart).toHaveCount(0)
+  await seedTimeline(page, { bodyLogs: weights(() => 65).slice(0, 7) })
+  await navigate(page, '體態')
+  await expect(trend).toContainText('7 筆量測')
+  await expect(trend.getByText('7 日平均', { exact: true })).toBeVisible()
+  await expect(chart.locator('polyline')).toHaveCount(1)
 })
 
 test('體態標示跨日量測，估算只用同日配對，體脂率目標與體重里程碑分開呈現', async ({ page }) => {

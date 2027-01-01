@@ -40,7 +40,7 @@ test('補記昨日直接更新週平均，移除最後一餐不再把該日當�
   const prev = page.getByRole('button', { name: '前一天' })
   await prev.tap()
   await page.getByRole('button', { name: '新增晚餐' }).tap()
-  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByRole('button', { name: '手動輸入' }).tap()
   await page.getByLabel('名稱', { exact: true }).fill('湯麵')
   await page.getByLabel(/熱量 kcal/).fill('510')
   await page.getByRole('button', { name: '加入晚餐', exact: true }).tap()

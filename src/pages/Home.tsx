@@ -5,10 +5,11 @@ import { Bar, Icon } from '../components'
 import { isCardio } from '../cardio'
 import { useBreakfast } from '../breakfast'
 import { db, type MealLog, type MealType } from '../db'
-import { currentMeal, type MealIntent } from '../mealDrafts'
+import { currentMeal, mealDrafts, MEAL_LABEL, type MealIntent } from '../mealDrafts'
+import { useActivityDates, useBackupStatus } from '../backupStatus'
 import { useLocalDay } from '../hooks'
 import { groupDishes } from '../dishes'
-import { coachTips, type CoachTip } from '../coach'
+import { coachTips, firstGap, type CoachTip } from '../coach'
 import { goalSource } from '../goals'
 import { todayWorkout } from '../workout'
 import BreakfastCard, { type BreakfastHandle } from './BreakfastCard'
@@ -18,12 +19,7 @@ import {
   addDays, formatDate, hasMacroGap, recentWeight, parseYmd, r0, r1, sumMacros,
 } from '../nutrition'
 
-export const MEAL_LABEL: Record<MealType, string> = {
-  breakfast: '早餐',
-  lunch: '午餐',
-  dinner: '晚餐',
-  snack: '點心',
-}
+export { MEAL_LABEL }
 export const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
 
 type HomeProps = { onNavigate: (tab: 'diet' | 'training' | 'body' | 'settings', date?: string, meal?: MealIntent) => void }
@@ -58,16 +54,15 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const workout = todayWorkout(reviewData?.sessions ?? [], today)
   const todayMinutes = Math.round(weekCardio.reduce((sum, log) => sum + (log.date === today ? log.minutes : 0), 0))
   const todayTraining = [workout.status === 'done' && `重訓 ${workout.sets} 組`, todayMinutes > 0 && `有氧 ${todayMinutes} 分鐘`].filter(Boolean).join(' · ')
-  const activityDates = useLiveQuery(async () => {
-    const [meals, sessions, body, cardio] = await Promise.all([db.mealLogs.toArray(), db.sessions.toArray(), db.bodyLogs.toArray(), db.cardioLogs.toArray()])
-    return [...new Set([...meals.map((m) => m.date), ...sessions.filter((s) => s.sets.length > 0).map((s) => s.date), ...body.map((b) => b.date), ...cardio.filter((l) => isCardio(l.activity)).map((l) => l.date)])]
-  }, []) ?? []
+  const activityDates = useActivityDates()
+  const backup = useBackupStatus(today, activityDates)
+  const draft = mealDrafts(today, logs)[0]
 
   const total = sumMacros(logs)
   const gaps = logs.filter(hasMacroGap).length
   const usingDefaults = reviewData != null && goalSource(settings, reviewData.history).isDefault
 
-  const { latest, average } = recentWeight(bodyLogs, today, settings.planStartDate)
+  const { latest, average, count } = recentWeight(bodyLogs, today, settings.planStartDate)
   const trainedDays = new Set(weekSessions.filter((s) => s.sets.length > 0).map((s) => s.date))
   const activeDates = new Set(activityDates)
   let streakDate = activeDates.has(today) ? today : addDays(today, -1)
@@ -83,7 +78,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const reviewOpen = showReview ?? (review?.verdict === 'reached' || review?.verdict === 'too-fast')
   const tips: CoachTip[] = ready
     ? coachTips({
-        settings, logs, strengthDays: trainedDays.size,
+        draft, settings, logs, strengthDays: trainedDays.size,
         workout,
         breakfastPending: breakfast.pending.length, dayDone,
         weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
@@ -132,18 +127,20 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
       </section>
 
       <section className="home-sticker-actions" aria-label="快速記錄">
-        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
-        <button className="home-sticker-action training" onClick={() => onNavigate('training', workout.status === 'active' ? 'continue' : undefined)}>
-          <Icon name="training" size={48} /><strong>訓練</strong>
-          <small>{workout.status === 'done' ? `已完成 ${workout.sets} 組` : workout.status === 'active' ? '繼續訓練' : '記錄組數'}</small>
+        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={32} /><strong>記錄餐點</strong></button>
+        <button className="home-sticker-action training" onClick={() => onNavigate('training', workout.status === 'active' ? 'continue' : workout.status === 'done' ? undefined : 'recommend')}>
+          <Icon name="training" size={32} /><strong>{workout.status === 'done' ? '查看訓練' : workout.status === 'active' ? '繼續訓練' : '安排訓練'}</strong>
         </button>
-        <button className="home-sticker-action body" onClick={() => onNavigate('body')}><Icon name="body" size={48} /><strong>體態</strong><small>觀察趨勢</small></button>
+        <button className="home-sticker-action body" onClick={() => onNavigate('body', 'measure')}><Icon name="body" size={32} /><strong>記錄體態</strong></button>
       </section>
 
       <section className="home-sticker-nutrition" aria-label="今日營養">
-        <div className="home-sticker-nutrition-head"><h2>{dayDone ? '今日營養總結' : '今天吃得如何？'}</h2><StickerRing value={total.kcal} max={settings.kcalGoal} /></div>
-        <div className="home-sticker-calories"><strong>{r0(total.kcal)}</strong><span>／{r0(settings.kcalGoal)} kcal<br />已攝取</span></div>
-        <Bar value={total.kcal} max={settings.kcalGoal} color="#ff7955" />
+        <h2>{dayDone ? '今日營養總結' : '今天吃得如何？'}</h2>
+        <div className="home-sticker-calories"><strong>{r0(total.kcal)}</strong><span>/ {r0(settings.kcalGoal)} kcal</span></div>
+        <div role="progressbar" aria-label={`今日已攝取 ${r0(total.kcal)}，目標 ${r0(settings.kcalGoal)} 大卡`}
+          aria-valuemin={0} aria-valuemax={settings.kcalGoal} aria-valuenow={Math.min(settings.kcalGoal, total.kcal)}>
+          <Bar value={total.kcal} max={settings.kcalGoal} color="#ff7955" />
+        </div>
         <p className="home-sticker-remaining">{total.kcal > settings.kcalGoal ? `超出目標 ${r0(total.kcal - settings.kcalGoal)} kcal` : `${dayDone ? '距離目標' : '今日剩餘'} ${r0(settings.kcalGoal - total.kcal)} kcal`}</p>
         <div className="home-sticker-macros">
           {([
@@ -169,12 +166,17 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
         {gaps > 0 && (
           <p className="home-sticker-hint">有 {gaps} 筆營養資料待補填。
             {coach.action !== '去補填' && <button type="button" onClick={() => onNavigate('diet', today, {
-              editId: (logs.find(row => row.kind !== 'sauce' && hasMacroGap(row)) ?? logs.find(hasMacroGap)!).id,
+              editId: firstGap(logs)!.id,
             })}>去補填</button>}
           </p>
         )}
         {usingDefaults && (
           <p className="home-sticker-hint">目前使用 App 預設目標。<button type="button" onClick={() => onNavigate('settings')}>建立計畫</button></p>
+        )}
+        {draft && coach.key !== 'draft:' + draft.id && (
+          <button type="button" className="home-resume" onClick={() => onNavigate('diet', today, draft.intent)}>
+            繼續編輯{MEAL_LABEL[draft.meal]}草稿 <span aria-hidden="true">›</span>
+          </button>
         )}
         {!hasBreakfast && breakfastControl}
         <section className="home-sticker-daily" aria-label="今日飲食">
@@ -241,8 +243,8 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
               <div className="stat-value">{r1(latest.weight!)}<span className="stat-unit"> kg</span></div>
             </div>
             <div className="stat">
-              <div className="stat-label">7 日平均</div>
-              <div className="stat-value">{average == null ? '累積中' : <>{r1(average)}<span className="stat-unit"> kg</span></>}</div>
+              <div className="stat-label">{count < 2 ? '近 7 天量測' : `近 7 天平均 · ${count} 筆`}</div>
+              <div className="stat-value">{average == null || count < 2 ? count + ' 筆' : <>{r1(average)}<span className="stat-unit"> kg</span></>}</div>
             </div>
           </div>
         ) : (
@@ -251,21 +253,10 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
       </section>
 
       <WeeklyReview weekly={weekly} open={reviewOpen} onToggle={() => setShowReview(!reviewOpen)} onNavigate={onNavigate} />
+      {backup.due && <button type="button" className="home-backup" onClick={() => onNavigate('settings', 'backup')}>
+        <span>{backup.label}</span><strong>前往備份 ›</strong>
+      </button>}
     </div>
-  )
-}
-
-function StickerRing({ value, max }: { value: number; max: number }) {
-  const radius = 17
-  const circumference = 2 * Math.PI * radius
-  const pct = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0
-  return (
-    <svg className="home-sticker-ring" viewBox="0 0 48 48" role="img" aria-label={`今日已攝取 ${r0(value)}，目標 ${r0(max)} 大卡`}>
-      <circle cx="24" cy="24" r="21" fill="#d4f54a" stroke="#243329" strokeWidth="2.5" />
-      <circle cx="24" cy="24" r={radius} fill="none" stroke="#fff8e8" strokeWidth="6" />
-      <circle cx="24" cy="24" r={radius} fill="none" stroke="#ff7955" strokeWidth="6" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - pct)} transform="rotate(-90 24 24)" />
-      <circle cx="24" cy="24" r="9" fill="#fff8e8" />
-    </svg>
   )
 }
 

@@ -1,4 +1,5 @@
-import { currentMeal, type MealIntent } from './mealDrafts'
+import { currentMeal, MEAL_LABEL, type MealDraftInfo, type MealIntent } from './mealDrafts'
+import { isSauceName } from './aiImport'
 import { dailyBalance, gramsLeft } from './balance'
 import type { MealLog, Settings } from './db'
 import { hasMacroGap, logName } from './nutrition'
@@ -21,6 +22,7 @@ export interface CoachTip {
 }
 
 export interface CoachInput {
+  draft?: MealDraftInfo
   settings: Settings
   logs: MealLog[]
   workout: TodayWorkout
@@ -37,6 +39,12 @@ export interface CoachInput {
 
 const REVIEW: CoachGo = { scroll: 'weekly-review' }
 const MAX_TIPS = 4
+
+// 舊版匯入未分類的淋醬可能已存成 main，只降低提示順位，保留原始數值與缺漏。
+const isSauce = (row: MealLog) => row.kind === 'sauce' || isSauceName(row.name)
+export function firstGap(logs: MealLog[]) {
+  return logs.find(row => hasMacroGap(row) && !isSauce(row)) ?? logs.find(hasMacroGap)
+}
 
 /** 每週回顧的結論裡，需要留意或值得一提的；資料不足的那幾種不在這裡，另外處理 */
 const VERDICT_TIPS: Partial<Record<Verdict, Omit<CoachTip, 'key' | 'action' | 'go'>>> = {
@@ -77,7 +85,16 @@ export function coachTips(i: CoachInput): CoachTip[] {
     })
   }
 
-  if (!i.dayDone && !i.logs.length) {
+  if (i.draft) {
+    const { meal, detail, intent, id } = i.draft
+    tips.push({
+      key: 'draft:' + id, title: MEAL_LABEL[meal] + '草稿還沒儲存',
+      message: detail + '，儲存後才會更新今天的紀錄。',
+      action: '繼續編輯' + MEAL_LABEL[meal], go: { tab: 'diet', meal: intent },
+    })
+  }
+
+  if (!i.draft && !i.dayDone && !i.logs.length) {
     if (i.breakfastPending > 0 && currentMeal() === 'breakfast') {
       tips.push({
         key: 'breakfast', title: '早餐吃了嗎？', message: `今天的固定早餐有 ${i.breakfastPending} 項，吃了就按一下記錄。`,
@@ -91,13 +108,13 @@ export function coachTips(i: CoachInput): CoachTip[] {
   }
 
   const gaps = i.logs.filter(hasMacroGap)
-  const gap = gaps.find(row => row.kind !== 'sauce') ?? gaps[0]
+  const gap = firstGap(gaps)
   const fill: CoachGo = { tab: 'diet', meal: gap ? { editId: gap.id } : undefined }
-  if (gap && gap.kind !== 'sauce' && !i.dayDone) {
+  if (gap && !isSauce(gap) && !i.dayDone) {
     const dish = gap.dishName && gap.dishName !== gap.name ? `「${gap.dishName}」的` : ''
     tips.push({
       key: 'gap', title: '有餐點沒填完', message: `有 ${gaps.length} 筆營養資料待補，先補${dish}「${logName(gap)}」。`,
-      more: '不確定的話，可以用 AI 匯入估算。', action: '去補填', go: fill,
+      more: '按「去補填」可直接編輯缺少的欄位。不確定的數值可以先留空。', action: '去補填', go: fill,
     })
   }
 
@@ -116,7 +133,7 @@ export function coachTips(i: CoachInput): CoachTip[] {
     })
   }
 
-  if (!i.dayDone && has('dinner')) {
+  if (!i.draft && !i.dayDone && has('dinner')) {
     tips.push({
       key: 'close', title: '今天都吃完了嗎？', message: '今天的餐點都記下來了，就可以按「已記完」。',
       action: '去確認', go: { tab: 'diet', meal: { confirm: true } },
@@ -138,7 +155,7 @@ export function coachTips(i: CoachInput): CoachTip[] {
     tips.push({
       key: 'summary', title: '今天的飲食已確認', message: `${facts}。`,
       more: gap ? '確認的是餐點都已記錄。補填營養素後，就能更新營養進度。' : i.verdict === 'need-diet' ? '累積 4 天飲食紀錄，就能看出一週的狀況。' : undefined,
-      action: gap ? '去補填' : '看每週回顧', go: gap ? fill : REVIEW,
+      action: gap && !isSauce(gap) ? '去補填' : '看每週回顧', go: gap && !isSauce(gap) ? fill : REVIEW,
     })
   }
 
@@ -160,7 +177,8 @@ export function coachTips(i: CoachInput): CoachTip[] {
   if (v) tips.push({ key: i.verdict, ...v, action: '看每週回顧', go: REVIEW })
 
   // 若只有醬料缺值，保留補填入口，不搶先蓋過訓練或回顧。
-  if (!i.dayDone && gap?.kind === 'sauce') {
+  if (!i.dayDone && gap && isSauce(gap)) {
+    if (!tips.length) tips.push({ key: 'today', title: '今天的飲食進度', message: '營養進度已更新，可以繼續記錄下一餐。', action: '記錄一餐', go: { tab: 'diet', meal: { add: currentMeal() } } })
     tips.push({
       key: 'sauce', title: '醬料有待補資料', message: `「${logName(gap)}」缺少營養資料，可以稍後補填。`,
       action: '去補填', go: fill,

@@ -112,6 +112,17 @@ function isSuspect(p: PartialMacros): boolean {
   return Math.abs(m.kcal - fromMacros) > Math.max(50, m.kcal * 0.25)
 }
 
+/** 只認明確的醬料名稱。香煎雞腿佐胡麻醬、沙拉醬三明治等料理仍視為主食材。 */
+export function isSauceName(name: string) {
+  const label = name.trim()
+    .replace(/\s+/g, '')
+    .replace(/[（(](?:另附|另放|少量|外帶)[）)]$/, '')
+    .replace(/[（(]?約?\d+(?:\.\d+)?(?:g|公克|克|ml|毫升)[）)]?$/i, '')
+    .replace(/^(?:另附|另外附|隨附|少量|特製|自製|低脂|日式|美式|義式|義大利式)+/, '')
+  if (/^(?:淋醬|醬料|醬汁|蘸醬|沾醬|沙拉醬|美乃滋|美奶滋|油醋汁)$/.test(label)) return true
+  return /^(?:和風|胡麻|芝麻|凱薩|凱撒|千島|蜂蜜芥末|優格|油醋|巴薩米克|橄欖油醋|番茄|芥末|甜辣|辣椒|蒜蓉|蒜味|黑胡椒|照燒|泰式甜辣|水果)(?:沙拉|淋|沾|蘸)?醬汁?$/.test(label)
+}
+
 function mealItem(raw: unknown): ImportItem | null {
   if (!isObj(raw) || typeof raw.name !== 'string' || !raw.name.trim()) return null
   const m = macros(raw)
@@ -119,7 +130,7 @@ function mealItem(raw: unknown): ImportItem | null {
   const name = raw.name.trim()
   const kind = raw.kind === 'soup' || raw.kind === 'sauce' || raw.kind === 'main' ? raw.kind
     : /湯底|湯汁|高湯|清湯|^湯$/.test(name) ? 'soup'
-    : /醬料|醬汁|沾醬|蘸醬/.test(name) ? 'sauce' : 'main'
+    : isSauceName(name) ? 'sauce' : 'main'
   return {
     name, kind, grams: num(raw.grams ?? raw.weight) ?? 0, ...m,
     note: typeof raw.note === 'string' ? raw.note.trim() || undefined : undefined,
