@@ -27,7 +27,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium --only-shell
-      - run: npm run test:e2e
+      # 在檢查結果中直接標記失敗案例和程式碼位置。
+      - run: npm run test:e2e -- --reporter=list,github
       # Pages 需先在 repository 的 Settings → Pages 把 Source 設成 GitHub Actions（工作流程本身沒有權限代為啟用）
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
