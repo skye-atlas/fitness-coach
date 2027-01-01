@@ -94,11 +94,12 @@ export default function Training({ intent }: { intent?: string }) {
       setOpenId((cur) => (cur === id ? null : cur))
     }
   }
-  // 之前留下來的空白紀錄（例如開始訓練後直接關掉 App）：過了當天就清掉
-  const staleEmpty = sessions.filter((s) => isEmpty(s) && s.date < today && s.id !== openId && s.id !== playId).map((s) => s.id).join(',')
+  // 只在進入訓練頁時清理之前留下的空白紀錄。補登新增的空白列可能早於
+  // setOpenId 出現在即時查詢，如果每次資料變更都清理，就會刪掉正在開啟的補登。
   useEffect(() => {
-    if (staleEmpty) db.sessions.bulkDelete(staleEmpty.split(',').map(Number))
-  }, [staleEmpty])
+    void db.sessions.where('date').below(ymd(new Date()))
+      .filter((s) => !s.sets.length && !s.note).delete()
+  }, [])
 
   /** 開始訓練：固定記在今天，直接進訓練模式（空白課表會先請你加入第一個動作） */
   async function start() {
