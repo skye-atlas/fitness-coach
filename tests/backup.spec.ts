@@ -105,6 +105,27 @@ test('匯入過程中寫入失敗，先前的紀錄與目標歷史完整保留',
   expect((await exportFile(page)).data).toEqual(data)
 })
 
+// 每次拒絕匯入都直接核對資料庫，避免同一頁密集下載多個檔案。
+async function readTables(page: Page) {
+  return page.evaluate(() => new Promise<Record<string, unknown[]>>((resolve, reject) => {
+    const request = indexedDB.open('fitness-coach')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const names = Array.from(db.objectStoreNames)
+      const tx = db.transaction(names, 'readonly')
+      const tables: Record<string, unknown[]> = {}
+      tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => resolve(tables)
+      for (const name of names) {
+        const rows = tx.objectStore(name).getAll()
+        rows.onsuccess = () => { tables[name] = rows.result }
+      }
+      db.close()
+    }
+  }))
+}
+
 test('空殼、缺表、無效欄位和關聯錯誤都在覆蓋前指出，原 12 表不變', async ({ page }) => {
   await navigate(page, '設定')
   await importFile(page, Buffer.from(JSON.stringify(backup)))
@@ -124,14 +145,21 @@ test('空殼、缺表、無效欄位和關聯錯誤都在覆蓋前指出，原 1
     [{ ...backup, data: { ...data, mealLogs: [] } }, /飲食紀錄/],
     [{ ...backup, version: 999 }, /版本/],
   ]
-  for (const [file, problem] of cases) {
-    await page.locator('input[type=file]').setInputFiles({
-      name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)),
+  const before = await readTables(page)
+  expect(before).toEqual(data)
+  for (const [i, [file, problem]] of cases.entries()) {
+    await test.step(`異常備份 ${i + 1}，預期提示 ${problem.source}`, async () => {
+      const input = page.locator('input[type=file]')
+      await input.setInputFiles({
+        name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)),
+      })
+      await expect(input).toBeEnabled()
+      await expect(page.getByText(/^匯入失敗/)).toContainText(problem)
+      expect(prompts).toEqual([])
+      expect(await readTables(page)).toEqual(before)
     })
-    await expect(page.getByText(/^匯入失敗/)).toContainText(problem)
-    expect(prompts).toEqual([])
-    expect((await exportFile(page)).data).toEqual(data)
   }
+  expect((await exportFile(page)).data).toEqual(data)
 })
 
 test('第一版備份可缺後來新增的歷史和確認表，舊版未填營養素仍為未知', async ({ page }) => {
