@@ -3,13 +3,15 @@ import { useState } from 'react'
 import coachSticker from '../sprout-sticker.svg?inline'
 import { Bar, Icon, MacroStats } from '../components'
 import { isCardio } from '../cardio'
-import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
+import { useBreakfast } from '../breakfast'
+import { db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
 import { goalSource } from '../goals'
 import DayConfirm from './DayConfirm'
+import MealBudget from './MealBudget'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, foodMacros, formatDate, hasMacroGap, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, unitOf, ymd, ZERO,
+  addDays, formatDate, hasMacroGap, movingAverage, parseYmd, r0, r1, sumMacros, ymd,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -20,9 +22,6 @@ export const MEAL_LABEL: Record<MealType, string> = {
 }
 export const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
 
-/** 記住上次選的蛋製品／優格／水果，隔天預設沿用 */
-const CHOICE_KEY = 'breakfast-choice'
-
 export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body' | 'settings', date?: string) => void }) {
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
@@ -32,11 +31,10 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
   const settings = useSettings()
   const { review, data: reviewData } = useWeeklyReview()
   const { fmap } = useFoods()
-  const logs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today]) ?? []
-  const recipe = useLiveQuery(async () => {
-    const plan = await db.mealPlans.get(dayOfMonth)
-    return plan ? ((await db.recipes.get(plan.recipeId)) ?? null) : null
-  }, [dayOfMonth])
+  const todayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today])
+  const logs = todayLogs ?? []
+  const breakfast = useBreakfast(today, todayLogs)
+  const { recipe, drinkLogged, drinkMacros, extras, skip, pending, pendingTotal, anyLogged, choose, setEaten } = breakfast
   // 「這一週」一律指含今天在內的最近 7 天，和每週回顧一致；用週一歸零的話，週一早上會顯示本週什麼都沒做
   const monday = addDays(today, -6)
   const weekSessions =
@@ -49,57 +47,10 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     const [meals, sessions, body] = await Promise.all([db.mealLogs.toArray(), db.sessions.toArray(), db.bodyLogs.toArray()])
     return [...new Set([...meals.map((m) => m.date), ...sessions.filter((s) => s.sets.length > 0).map((s) => s.date), ...body.map((b) => b.date)])]
   }, []) ?? []
-  const options = useLiveQuery(() => db.breakfastOptions.toArray(), []) ?? []
-  const [skip, setSkip] = useState<Record<string, boolean>>({})
-  const [choice, setChoice] = useState<Record<string, number>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(CHOICE_KEY) ?? '{}')
-    } catch {
-      return {}
-    }
-  })
 
   const total = sumMacros(logs)
   const gaps = logs.filter(hasMacroGap).length
   const usingDefaults = reviewData != null && goalSource(settings, reviewData.history).isDefault
-  const drinkLogged = recipe ? logs.some((l) => l.recipeId === recipe.id) : false
-  const drinkMacros = recipe ? recipeMacros(recipe, fmap) : null
-
-  // 固定早餐：飲品依日期帶入，蛋製品／優格／水果每類當天擇一
-  const extras = BREAKFAST_GROUPS.map((g) => {
-    const opts = options.filter((o) => o.group === g.key)
-    const opt = opts.find((o) => o.id === choice[g.key]) ?? opts[0]
-    return {
-      ...g,
-      opts,
-      opt,
-      logged: logs.find((l) => l.slot === g.key),
-      m: opt ? foodMacros(fmap.get(opt.foodId), opt.grams) : ZERO,
-    }
-  }).filter((r) => r.opts.length > 0 || r.logged)
-
-  const pending: Omit<MealLog, 'id'>[] = []
-  if (recipe && drinkMacros && !drinkLogged && !skip.drink) {
-    pending.push({
-      date: today, meal: 'breakfast', slot: 'drink', name: recipe.name,
-      detail: recipeDetail(recipe, fmap), recipeId: recipe.id, ...drinkMacros,
-    })
-  }
-  for (const r of extras) {
-    if (r.logged || !r.opt || skip[r.key]) continue
-    pending.push({
-      date: today, meal: 'breakfast', slot: r.key, name: r.opt.name,
-      detail: `${fmap.get(r.opt.foodId)?.name ?? '？'}${r.opt.grams}${unitOf(fmap.get(r.opt.foodId))}`, ...r.m,
-    })
-  }
-  const pendingTotal = sumMacros(pending)
-  const anyLogged = drinkLogged || extras.some((r) => r.logged)
-
-  function choose(group: string, id: number) {
-    const next = { ...choice, [group]: id }
-    setChoice(next)
-    localStorage.setItem(CHOICE_KEY, JSON.stringify(next))
-  }
 
   async function logBreakfast() {
     if (!pending.length || saving) return
@@ -192,6 +143,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           <Macro label="碳水化合物" value={total.carbs} goal={settings.carbGoal} color="var(--carbs)" />
           <Macro label="脂肪" value={total.fat} goal={settings.fatGoal} color="var(--fat)" />
         </div>
+        <MealBudget today={today} goals={settings} logs={logs} breakfast={breakfast} />
         {gaps > 0 && (
           <p className="home-sticker-hint">有 {gaps} 筆餐點的營養素沒填，上面只算已知的部分，實際會更高。<button type="button" onClick={() => onNavigate('diet')}>去補填</button></p>
         )}
@@ -222,7 +174,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
                 type="checkbox"
                 checked={drinkLogged || !skip.drink}
                 disabled={drinkLogged}
-                onChange={(e) => setSkip({ ...skip, drink: !e.target.checked })}
+                onChange={(e) => setEaten('drink', e.target.checked)}
               />
               <span className="grow">
                 <strong>五穀飲品</strong>
@@ -250,7 +202,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
               aria-label={`今天有吃${r.label}`}
               checked={!!r.logged || !skip[r.key]}
               disabled={!!r.logged}
-              onChange={(e) => setSkip({ ...skip, [r.key]: !e.target.checked })}
+              onChange={(e) => setEaten(r.key, e.target.checked)}
             />
             <span className="grow">
               <strong>{r.label}</strong>

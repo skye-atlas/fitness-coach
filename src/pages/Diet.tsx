@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Icon, MacroStats, NumInput, PageTitle, Seg } from '../components'
 import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Recipe } from '../db'
+import { useBreakfast } from '../breakfast'
 import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
 import { useFoods, useSettings } from '../hooks'
@@ -11,6 +12,7 @@ import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { MealImport, type ImportedEntry } from './AiImport'
 import EditMeal, { fmtNum, MacroInputs, parseMacros, type MacroText } from './EditMeal'
 import FoodTab from './Foods'
+import MealBudget from './MealBudget'
 import RecipeTab, { PlanCalendar } from './Recipes'
 
 type Tab = 'log' | 'recipes' | 'foods' | 'plan'
@@ -66,12 +68,15 @@ function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: 
   useBackClose(editing != null, () => setEditing(null))
   const [feedback, setFeedback] = useState('')
   const [date, setDate] = useState(initialDate ?? ymd(new Date()))
-  const logs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date]) ?? []
+  const dayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date])
+  const logs = dayLogs ?? []
   // 過去的日子和當時生效的目標比，不是和今天的目標比
   const goals = goalsOn(date, goalHistory, settings)
   const pastGoal = goals.kcalGoal !== settings.kcalGoal
   const done = useLiveQuery(() => db.dayMarks.get(date), [date])?.dietDone
-  const isToday = date === ymd(new Date())
+  const today = ymd(new Date())
+  const isToday = date === today
+  const breakfast = useBreakfast(today, isToday ? dayLogs : undefined)
   const [meal, setMeal] = useState<MealType>('lunch')
   const [mode, setMode] = useState<'manual' | 'recipe' | 'food' | 'ai'>('manual')
   const [recipeId, setRecipeId] = useState(0)
@@ -177,6 +182,7 @@ function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: 
         </div>
         <div className="goal-summary"><strong>{r0(total.kcal)} <small>/ {goals.kcalGoal} kcal</small></strong><p>蛋白質 {r0(total.protein)} / {goals.proteinGoal} g　碳水 {r0(total.carbs)} / {goals.carbGoal} g　脂肪 {r0(total.fat)} / {goals.fatGoal} g</p></div>
         {gaps > 0 && <p className="note" style={{ marginTop: 0 }}>有 {gaps} 筆餐點的營養素沒填，合計只算已知的部分。點那一筆就能補填。</p>}
+        {isToday && <MealBudget today={today} goals={goals} logs={logs} breakfast={breakfast} />}
         {pastGoal && <p className="note" style={{ marginTop: 0 }}>這是當時生效的目標，和現在的 {settings.kcalGoal} kcal 不同。</p>}
         {logs.length > 0 && (
           <div className="day-done">
