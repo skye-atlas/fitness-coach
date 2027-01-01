@@ -30,6 +30,8 @@
 | 24 | P2 | 有氧計入連續紀錄，同日只算一次。伸展預覽與週統計都不計有氧負荷。 | [meal-flows](./meal-flows.spec.ts)、[cardio](./cardio.spec.ts) |
 | 25 | P2 | 手動調整後分開顯示數值來源與階段狀態，歷史仍採當時目標。 | [goals](./goals.spec.ts) |
 
-備份第 3 版包含早餐偏好。第 1、2 版沒有這些資料，匯入後會清除目的裝置原有的早餐偏好。餐點草稿保存在同一個瀏覽器分頁，有氧草稿只保留當日。餐點及有氧的刪除復原限目前畫面 12 秒，批次確認可在首頁復原最近一次操作。
+備份第 4 版新增餐點分組和各餐未食用狀態，仍可還原第 1 至 3 版。第 3 版起包含早餐偏好。第 1、2 版沒有這些資料，匯入後會清除目的裝置原有的早餐偏好。餐點草稿保存在同一個瀏覽器分頁，有氧草稿只保留當日。餐點及有氧的刪除復原限目前畫面 12 秒，批次確認可在首頁復原最近一次操作。
 
-新版另以 [allocation](./allocation.spec.ts) 驗證午晚餐分配、預定早餐試算及記完後的回顧，以 [preview](./preview.spec.ts) 核對四種新增方式的餐前預覽與實際寫入。[home-fold](./home-fold.spec.ts) 涵蓋首頁收合、展開與跨頁早餐確認，[meal-shortcuts](./meal-shortcuts.spec.ts) 驗證常吃餐點與昨日紀錄複製。
+新版另以 [allocation](./allocation.spec.ts) 驗證午晚餐分配、預定早餐試算及記完後的回顧，以 [preview](./preview.spec.ts) 核對四種新增方式的餐前預覽與實際寫入。[home-fold](./home-fold.spec.ts) 涵蓋首頁收合、展開與跨頁早餐確認，[meal-shortcuts](./meal-shortcuts.spec.ts) 驗證最近與常吃餐點。
+
+[ai-dishes](./ai-dishes.spec.ts) 核對多道料理、舊格式與未送出草稿，驗證共食、湯汁、醬料、疑問提示與營養缺值。[dish-journal](./dish-journal.spec.ts) 涵蓋改名、合併、拆分、重用、同名餐點與整道刪除復原。[skipped-meals](./skipped-meals.spec.ts) 檢查各餐未食用狀態與跨頁提醒、飲食確認的連動。

@@ -59,6 +59,11 @@ export interface MealLog {
   edited?: boolean
   /** 由固定早餐一鍵記錄寫入時標記是哪一項（drink / egg / yogurt / fruit） */
   slot?: string
+  /** 同一天、同餐別、同一道料理共用識別碼與顯示名稱。未分組的歷史資料不需轉換。 */
+  dishId?: string
+  dishName?: string
+  /** AI 匯入當下這項食材的實吃重量，編輯後另乘 portion。 */
+  grams?: number
 }
 
 export interface BodyLog {
@@ -175,6 +180,8 @@ export interface GoalRecord {
 export interface DayMark {
   date: string // YYYY-MM-DD
   dietDone?: boolean
+  /** 明確沒吃的餐次，只作為日誌與提醒狀態，不產生熱量紀錄。 */
+  skippedMeals?: MealType[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {

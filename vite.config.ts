@@ -42,7 +42,18 @@ function swPrecache(): Plugin {
 export default defineConfig({
   // 相對路徑：同一份建置可以放在網址根目錄，也可以放在子路徑（GitHub Pages 的 /專案名/）
   base: './',
-  plugins: [react(), swPrecache()],
+  plugins: [react(), swPrecache(), {
+    name: 'windows-local-preview',
+    configurePreviewServer(server) {
+      // Windows 的本機預覽有時只送出部分壓縮串流。正式站仍由主機處理傳輸。
+      if (process.platform !== 'win32') return
+      server.middlewares.use((req, res, next) => {
+        req.headers['accept-encoding'] = 'identity'
+        res.setHeader('Connection', 'close')
+        next()
+      })
+    },
+  }],
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
 })

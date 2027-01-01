@@ -78,10 +78,10 @@ test('匯出的備份可還原全部資料，重開後日誌沿用各日目標�
   expect((await exportFile(page)).data).toEqual(data)
 
   await navigate(page, '飲食')
-  await expect(page.getByRole('button', { name: '編輯 測試外食' })).toContainText('待補填')
+  await expect(page.getByRole('button', { name: /測試外食/ })).toContainText('待補填')
   await expect(page.getByText('530 / 1800 kcal', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '前一天' }).click()
-  await expect(page.getByRole('button', { name: '編輯 測試優格杯' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /測試優格杯/ })).toBeVisible()
   await expect(page.getByText('120 / 1700 kcal', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /這天已記完/, pressed: true })).toBeVisible()
 })
@@ -126,27 +126,10 @@ async function readTables(page: Page) {
   }))
 }
 
-test('空殼、缺表、無效欄位和關聯錯誤都在覆蓋前指出，原 12 表不變', async ({ page }) => {
-  await navigate(page, '設定')
-  await importFile(page, Buffer.from(JSON.stringify(backup)))
+async function checkRejected(page: Page, before: object, cases: [unknown, RegExp][]) {
   const prompts: string[] = []
   page.on('dialog', async d => { prompts.push(d.message()); await d.dismiss() })
-  const cases: [unknown, RegExp][] = [
-    [{ ...backup, data: {} }, /食材/],
-    [{ ...backup, data: { ...data, mealLogs: undefined } }, /飲食紀錄/],
-    [{ ...backup, data: { ...data, settings: [{ ...data.settings[0], activity: 'unknown' }] } }, /活動量/],
-    [{ ...backup, data: { ...data, settings: [] } }, /設定/],
-    [{ ...backup, data: { ...data, recipes: [{ ...data.recipes[0], items: [{ foodId: 99, grams: 50 }] }] } }, /食材/],
-    [{ ...backup, data: { ...data, goalHistory: [data.goalHistory[0], data.goalHistory[0]] } }, /重複/],
-    [{ ...backup, data: { ...data, dayMarks: [{ dietDone: true }] } }, /日期/],
-    [{ ...backup, data: { ...data, dayMarks: [{ date: '2026-02-30', dietDone: true }] } }, /日期/],
-    [{ ...backup, data: { ...data, dayMarks: [{ date: '2026-03-03', dietDone: true }] } }, /飲食確認.*日期晚於今天/],
-    [{ ...backup, data: { ...data, mealLogs: [{ ...data.mealLogs[0], date: '2026-03-03' }] } }, /飲食紀錄.*日期晚於今天/],
-    [{ ...backup, data: { ...data, mealLogs: [] } }, /飲食紀錄/],
-    [{ ...backup, version: 999 }, /版本/],
-  ]
-  const before = await readTables(page)
-  expect(before).toEqual(data)
+  expect(await readTables(page)).toEqual(before)
   for (const [i, [file, problem]] of cases.entries()) {
     await test.step(`異常備份 ${i + 1}，預期提示 ${problem.source}`, async () => {
       const input = page.locator('input[type=file]')
@@ -159,7 +142,26 @@ test('空殼、缺表、無效欄位和關聯錯誤都在覆蓋前指出，原 1
       expect(await readTables(page)).toEqual(before)
     })
   }
-  expect((await exportFile(page)).data).toEqual(data)
+  expect((await exportFile(page)).data).toEqual(before)
+}
+
+test('空殼、缺表、無效欄位和關聯錯誤都在覆蓋前指出，原 12 表不變', async ({ page }) => {
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify(backup)))
+  await checkRejected(page, data, [
+    [{ ...backup, data: {} }, /食材/],
+    [{ ...backup, data: { ...data, mealLogs: undefined } }, /飲食紀錄/],
+    [{ ...backup, data: { ...data, settings: [{ ...data.settings[0], activity: 'unknown' }] } }, /活動量/],
+    [{ ...backup, data: { ...data, settings: [] } }, /設定/],
+    [{ ...backup, data: { ...data, recipes: [{ ...data.recipes[0], items: [{ foodId: 99, grams: 50 }] }] } }, /食材/],
+    [{ ...backup, data: { ...data, goalHistory: [data.goalHistory[0], data.goalHistory[0]] } }, /重複/],
+    [{ ...backup, data: { ...data, dayMarks: [{ dietDone: true }] } }, /日期/],
+    [{ ...backup, data: { ...data, dayMarks: [{ date: '2026-02-30', dietDone: true }] } }, /日期/],
+    [{ ...backup, data: { ...data, dayMarks: [{ date: '2026-03-03', dietDone: true }] } }, /飲食確認.*日期晚於今天/],
+    [{ ...backup, data: { ...data, mealLogs: [{ ...data.mealLogs[0], date: '2026-03-03' }] } }, /飲食紀錄.*日期晚於今天/],
+    [{ ...backup, data: { ...data, mealLogs: [] } }, /飲食紀錄/],
+    [{ ...backup, version: 999 }, /版本/],
+  ])
 })
 
 test('第一版備份可缺後來新增的歷史和確認表，舊版未填營養素仍為未知', async ({ page }) => {
@@ -170,6 +172,72 @@ test('第一版備份可缺後來新增的歷史和確認表，舊版未填營�
   }
   await importFile(page, Buffer.from(JSON.stringify({ app: backup.app, version: 1, data: legacy })))
   expect((await exportFile(page)).data).toEqual({ ...data, goalHistory: [], dayMarks: [], mealLogs: [data.mealLogs[1]] })
+})
+
+const breakfast = { choice: { yogurt: 43 }, skipped: { date: today, keys: { yogurt: true } } }
+
+test('第三版備份的早餐偏好與相鄰 AI 紀錄保留原樣，不推測分組', async ({ page }) => {
+  const legacy = {
+    ...data, mealLogs: [...data.mealLogs,
+      { id: 51, date: today, meal: 'dinner', name: '紅茶 200g', source: 'ai', kcal: 0, protein: 0, carbs: 0, fat: 0 },
+      { id: 52, date: today, meal: 'dinner', name: '鮮奶 150g', source: 'ai', kcal: 96, detail: '依杯型估算' },
+    ],
+  }
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify({ ...backup, version: 3, data: legacy, breakfast })))
+  const saved = await exportFile(page)
+  expect(saved.data).toEqual(legacy)
+  expect(JSON.parse(saved.buffer.toString()).breakfast).toEqual(breakfast)
+  await navigate(page, '飲食')
+  await expect(page.getByRole('button', { name: /紅茶 200g/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /鮮奶 150g/ })).toBeVisible()
+})
+
+const dish = { date: today, meal: 'dinner', dishId: 'tea', dishName: '鮮奶紅茶', source: 'ai' }
+const diary = {
+  ...data,
+  mealLogs: [...data.mealLogs,
+    { ...dish, id: 51, name: '紅茶', grams: 200, kcal: 0, protein: 0, carbs: 0, fat: 0 },
+    { ...dish, id: 52, name: '鮮奶', grams: 150.5, kcal: 96.32, detail: '依杯型估算' },
+  ],
+  dayMarks: [
+    { date: '2026-02-28', skippedMeals: ['breakfast'] },
+    { date: yesterday, dietDone: true, skippedMeals: ['lunch', 'dinner'] },
+    { date: today, skippedMeals: ['breakfast', 'snack'] },
+  ],
+}
+const dishFile = { ...backup, version: 4, data: diary, breakfast }
+
+test('備份重開後保留整道餐點、食材精度、估算依據和只有未食用標記的日期', async ({ page }) => {
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify(dishFile)))
+  const saved = await exportFile(page)
+  expect(JSON.parse(saved.buffer.toString())).toMatchObject(dishFile)
+  await importFile(page, Buffer.from(JSON.stringify(backup)))
+  expect(await readTables(page)).toEqual(data)
+  await importFile(page, saved.buffer)
+  await page.reload()
+  expect(await readTables(page)).toEqual(diary)
+  await navigate(page, '飲食')
+  await expect(page.locator('.goal-summary')).toContainText('626 / 1800 kcal')
+  await expect(page.getByRole('button', { name: /鮮奶紅茶/ })).toContainText('96 kcal')
+  await expect(page.getByRole('button', { name: '取消早餐未食用' })).toBeVisible()
+})
+
+test('備份的餐點欄位或未食用餐次衝突時，不覆蓋原來的餐點和確認狀態', async ({ page }) => {
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify(dishFile)))
+  const changeItem = (patch: object) => ({ mealLogs: diary.mealLogs.map(r => r.id === 51 ? { ...r, ...patch } : r) })
+  const cases: [object, RegExp][] = [
+    [changeItem({ dishName: '另一個名稱' }), /餐點名稱不一致/],
+    [changeItem({ dishId: undefined }), /缺少餐點識別碼/],
+    [changeItem({ grams: -1 }), /用量/],
+    [{ dayMarks: [{ date: today }] }, /缺少確認狀態/],
+    [{ dayMarks: [{ date: today, skippedMeals: ['snack', 'snack'] }] }, /未食用餐次/],
+    [{ dayMarks: [{ date: today, skippedMeals: ['brunch'] }] }, /未食用餐次/],
+    [{ dayMarks: [{ date: today, skippedMeals: ['dinner'] }] }, /未食用餐次已有飲食紀錄/],
+  ]
+  await checkRejected(page, diary, cases.map(([patch, problem]) => [{ ...dishFile, data: { ...diary, ...patch } }, problem]))
 })
 
 test('舊版已寫入不支援的活動量時，仍能從設定匯入有效檔復原', async ({ page }) => {

@@ -1,100 +1,72 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { useMemo, useRef, useState } from 'react'
-import { db, type MealLog, type MealType } from '../db'
-import { addMeals, type NewMeal } from '../meals'
-import { addDays, logName, r0, sumMacros, ymd } from '../nutrition'
-import { MEAL_LABEL, MEAL_ORDER } from './Home'
+import { useMemo, useState } from 'react'
+import type { MealLog } from '../db'
+import type { NewMeal } from '../meals'
+import { groupDishes, newDishId, repeatDish, type Dish } from '../dishes'
+import { addDays, r0, sumMacros } from '../nutrition'
+import { MEAL_LABEL } from './Home'
+import MealPreview, { type PreviewContext } from './MealPreview'
 import './meal-shortcuts.css'
 
-export function MealShortcuts({ history: list, date, meal, onPick }: { history?: MealLog[]; date: string; meal: MealType; onPick: (item: MealLog) => void }) {
+interface Props {
+  history?: MealLog[]
+  context: PreviewContext
+  onPick: (item: MealLog) => void
+  onAdd: (items: NewMeal[]) => void
+  saving: boolean
+}
+
+export function MealShortcuts({ history, context, onPick, onAdd, saving }: Props) {
+  const { date, meal } = context
   const [common, setCommon] = useState(false)
-  const history = useMemo(() => {
-    const byName = new Map<string, { item: MealLog; count: number }>()
-    for (const item of list ?? []) {
-      if (item.meal !== meal || item.slot) continue
-      const key = item.name.trim().toLowerCase()
+  const [selected, setSelected] = useState<{ dish: Dish; id: string }>()
+  const [factor, setFactor] = useState(1)
+  const recent = useMemo(() => {
+    const byName = new Map<string, { dish: Dish; count: number }>()
+    for (const dish of groupDishes((history ?? []).filter(item => item.meal === meal))) {
+      if (dish.items.some(i => i.slot)) continue
+      const key = (dish.items[0].dishName ?? dish.items[0].name).trim().toLowerCase()
       const hit = byName.get(key)
       if (hit) hit.count++
-      else byName.set(key, { item, count: 1 })
+      else byName.set(key, { dish, count: 1 })
     }
     return [...byName.values()]
-  }, [list, meal])
-  if (!history?.length) return null
-  const frequent = history.filter(row => row.count > 1).sort((a, b) => b.count - a.count)
-  return <details className="meal-shortcuts">
-    <summary>最近吃過{frequent.length ? '與常吃餐點' : ''}</summary>
+  }, [history, meal])
+  if (!recent.length) return <p className="note">還沒有可重用的{MEAL_LABEL[meal]}紀錄。</p>
+  const frequent = recent.filter(row => row.count > 1).sort((a, b) => b.count - a.count)
+  function pick(dish: Dish) {
+    if (!dish.items[0].dishId && dish.items[0].source !== 'ai') return onPick(dish.items[0])
+    setSelected({ dish, id: newDishId() })
+    setFactor(1)
+  }
+  if (selected) {
+    const items = repeatDish(selected.dish, date, meal, factor, selected.id)
+    return <div className="meal-shortcuts">
+      <div className="row">
+        <strong className="grow">{selected.dish.name}</strong>
+        <button className="btn small" onClick={() => setSelected(undefined)}>重新選擇</button>
+      </div>
+      <p className="note">{selected.dish.items.map(i => i.name).join('、')}</p>
+      <label className="field">上次的食用份量
+        <select value={factor} onChange={e => setFactor(Number(e.target.value))}>
+          {[0.25, 0.5, 0.75, 1, 1.5, 2].map(n => <option key={n} value={n}>{n} 倍</option>)}
+        </select>
+      </label>
+      <MealPreview {...context} items={items} />
+      <button className="btn primary block" disabled={saving}
+        onClick={() => onAdd(items)}>加入{MEAL_LABEL[meal]}</button>
+    </div>
+  }
+  return <div className="meal-shortcuts">
     {frequent.length > 0 && <div className="seg">
-      <button type="button" className={!common ? 'on' : ''} aria-pressed={!common} onClick={() => setCommon(false)}>最近吃過</button>
+      <button type="button" className={!common ? 'on' : ''} aria-pressed={!common} onClick={() => setCommon(false)}>最近紀錄</button>
       <button type="button" className={common ? 'on' : ''} aria-pressed={common} onClick={() => setCommon(true)}>常吃的{MEAL_LABEL[meal]}</button>
     </div>}
-    {(common ? frequent : history).slice(0, 6).map(({ item, count }) =>
-      <button key={item.id} type="button" className="meal-history-row" onClick={() => onPick(item)}>
-        <span>{logName(item)} <small>{common ? count + ' 次' : item.date === addDays(date, -1) ? '昨天' : item.date.slice(5)}</small></span>
-        <strong>{r0(item.kcal)} kcal ＋</strong>
-      </button>)}
-  </details>
-}
-
-function duplicate(logs: MealLog[], item: MealLog) {
-  return logs.some(log => item.slot ? item.slot === log.slot
-    : item.meal === log.meal && logName(item) === logName(log) && item.kcal === log.kcal)
-}
-
-export function CopyYesterday({ date, logs, onSaved }: { date: string; logs: MealLog[]; onSaved: (msg: string) => void }) {
-  const yesterday = addDays(date, -1)
-  const past = useLiveQuery(() => db.mealLogs.where('date').equals(yesterday).toArray(), [yesterday])
-  const [picked, setPicked] = useState<number[]>([])
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const busy = useRef(false)
-  if (!past?.length) return null
-  const rows = past.filter(item => !duplicate(logs, item))
-  if (!rows.length) return null
-  const selected = rows.filter(item => picked.includes(item.id))
-  const toggle = (items: MealLog[], checked: boolean) => {
-    const ids = items.map(item => item.id)
-    setPicked(prev => [...prev.filter(id => !ids.includes(id)), ...(checked ? ids : [])])
-    setError('')
-  }
-  async function copy() {
-    if (busy.current || !selected.length) return
-    busy.current = true
-    setSaving(true)
-    try {
-      await db.transaction('rw', db.dayMarks, db.mealLogs, async () => {
-        const current = await db.mealLogs.where('date').equals(date).toArray()
-        if (date !== ymd(new Date()) || (await db.dayMarks.get(date))?.dietDone || selected.some(item => duplicate(current, item))) {
-          throw new Error('日期或飲食紀錄已變更')
-        }
-        const entries: NewMeal[] = selected.map(({ id: _id, ...item }) => ({ ...item, date }))
-        await addMeals(entries)
-      })
-      setPicked([])
-      onSaved(`已複製 ${selected.length} 筆到今天，請核對實際份量。`)
-    } catch {
-      setError('無法複製，請核對日期和今天的紀錄後重試。')
-    } finally {
-      busy.current = false
-      setSaving(false)
-    }
-  }
-  return <details className="meal-shortcuts copy-meals">
-    <summary>複製昨天的飲食</summary>
-    <p className="note">勾選今天也吃了的項目。已記錄的相同餐點會略過。</p>
-    <label><input type="checkbox" checked={selected.length === rows.length} onChange={e => toggle(rows, e.target.checked)} />選取整天</label>
-    {MEAL_ORDER.map(meal => {
-      const items = rows.filter(item => item.meal === meal)
-      return !items.length ? null : <div key={meal} className="copy-group">
-        <label><input type="checkbox" checked={items.every(item => picked.includes(item.id))} onChange={e => toggle(items, e.target.checked)} /><strong>整份{MEAL_LABEL[meal]}</strong></label>
-        {items.map(item => <label key={item.id}>
-          <input type="checkbox" checked={picked.includes(item.id)} onChange={e => toggle([item], e.target.checked)} />
-          <span>{logName(item)}</span><small>{r0(item.kcal)} kcal</small>
-        </label>)}
-      </div>
+    {(common ? frequent : recent).slice(0, 6).map(({ dish, count }) => {
+      const first = dish.items[0]
+      return <button key={first.id} type="button" className="meal-history-row" onClick={() => pick(dish)}>
+        <span>{dish.name} <small>{common ? count + ' 次' : first.date === addDays(date, -1) ? '昨天' : first.date.slice(5)}</small></span>
+        <strong>{r0(sumMacros(dish.items).kcal)} kcal ＋</strong>
+      </button>
     })}
-    {error && <p role="alert">{error}</p>}
-    <button className="btn primary block" type="button" disabled={!selected.length || saving} onClick={copy}>
-      {selected.length ? `複製 ${selected.length} 筆到今天 · ${r0(sumMacros(selected).kcal)} kcal` : '請選取餐點'}
-    </button>
-  </details>
+  </div>
 }

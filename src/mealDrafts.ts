@@ -18,7 +18,7 @@ export function clearMealDrafts() {
   } catch { /* 瀏覽器停用暫存 */ }
 }
 
-export function useMealDraft<T>(id: string, initial: T) {
+export function useMealDraft<T>(id: string, initial: T, tab?: keyof T) {
   const key = PREFIX + id
   const [draft, setDraft] = useState<T>(() => {
     try {
@@ -27,7 +27,8 @@ export function useMealDraft<T>(id: string, initial: T) {
     } catch { return initial }
   })
   const [failed, setFailed] = useState(false)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
+  // 單純切換新增方式不視為草稿，輸入內容後才連同分頁一起保留。
+  const dirty = JSON.stringify(draft) !== JSON.stringify(tab ? { ...initial, [tab]: draft[tab] } : initial)
   useEffect(() => {
     try {
       if (dirty) sessionStorage.setItem(key, JSON.stringify(draft))

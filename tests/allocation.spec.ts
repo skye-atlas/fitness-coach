@@ -3,11 +3,12 @@ import { expect, navigate, test } from './fixtures'
 
 async function record(page: Page, meal: '午餐' | '晚餐', kcal: string, protein?: string) {
   await page.getByRole('button', { name: '新增' + meal, exact: true }).tap()
+  await page.getByRole('tab', { name: '手動輸入' }).tap()
   await page.getByLabel('名稱', { exact: true }).fill('測試' + meal)
   await page.getByLabel(/熱量 kcal/).fill(kcal)
   if (protein != null) await page.getByLabel('蛋白質 g').fill(protein)
   await page.getByRole('button', { name: '加入' + meal, exact: true }).tap()
-  await expect(page.getByRole('button', { name: '編輯 測試' + meal })).toBeVisible()
+  await expect(page.locator('.dish-summary', { hasText: '測試' + meal })).toBeVisible()
 }
 
 test('餐次分配只採實際攝取，選擇早餐試算及調整比例都不寫入日誌', async ({ page }) => {
@@ -67,6 +68,7 @@ test('外食未填蛋白質維持未知，明填零可正常分配，午晚餐�
   await panel.getByRole('checkbox', { name: /納入預定早餐試算/ }).check()
   await expect(dinner).toContainText('約 416 kcal')
   await expect(dinner).not.toContainText(/\d+ g/)
+  await page.locator('.dish-summary', { hasText: '測試午餐' }).tap()
   await page.getByRole('button', { name: '編輯 測試午餐' }).tap()
   await page.getByLabel('蛋白質 g').fill('0')
   await page.getByRole('button', { name: '儲存', exact: true }).tap()

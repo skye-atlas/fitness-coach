@@ -775,8 +775,9 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .planner-compare { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--card); font-size: 13px; }
 
 /* ── 飲食完整度與校正預覽 ── */
-.day-done { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
-.day-done .btn { flex: none; min-height: 40px; }
+.day-done { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; text-align: center; }
+.day-done .btn { min-height: 46px; }
+.day-done .sub { display: block; color: var(--muted); margin-top: 7px; font-size: 13px; }
 .day-done .btn.on { background: var(--lime); border-color: #243329; color: #243329; font-weight: 700; }
 .adjust-preview { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--accent-soft); }
 .adjust-preview h3 { margin-top: 0; }
@@ -895,15 +896,12 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
 .home-sticker-spark svg { display: block; width: 100%; height: 100%; }
 
 /* ── 飲食確認、餐點編輯與未填的營養素 ── */
-.log-edit { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
-.log-edit .sub { display: block; }
 .invalid-ingredient { display: none; }
 .card:has(input[aria-invalid="true"]) > .invalid-ingredient { display: block; color: var(--danger, #983214); }
 .card:has(> .invalid-ingredient) input[aria-invalid="true"] { border-color: var(--danger, #983214); }
-.log-edit .grow, .home-sticker-daily .grow, .home-sticker-breakfast .grow,
+.home-sticker-daily .grow, .home-sticker-breakfast .grow,
 .past-item, .home-sticker-message, .ai-items .sub, .card .note { min-width: 0; overflow-wrap: anywhere; }
-.log-edit .num, .log-edit + .icon-btn, .home-sticker-daily .num { flex: none; white-space: nowrap; }
-.log-edit:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.home-sticker-daily .num { flex: none; white-space: nowrap; }
 .coach-next { min-width: 58px; min-height: 44px; margin: -9px 0 -9px 3px; padding: 0 5px; background: transparent; border: 0; color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; }
 .bf-extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-top: 4px; }
 .bf-extra .bf-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }

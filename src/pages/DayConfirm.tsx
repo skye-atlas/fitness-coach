@@ -3,17 +3,20 @@ import { useEffect, useRef, useState } from 'react'
 import { db, type MealType } from '../db'
 import { goalsOn } from '../goals'
 import { useSettings } from '../hooks'
+import { writeDayMark } from '../meals'
 import { addDays, CAL_WINDOW, formatDate, PARTIAL_RATIO, r0, unconfirmedDays, ymd, type UnconfirmedDay } from '../nutrition'
 
 const MAIN_MEALS: [MealType, string][] = [['breakfast', '早餐'], ['lunch', '午餐'], ['dinner', '晚餐']]
 type Answer = { date: string; dietDone: boolean }
 
-/** 這天記了哪些餐，例如「早餐、午餐，沒有晚餐」 */
-function mealsText(d: UnconfirmedDay): string {
+/** 區分漏記和明確表示沒吃。 */
+function mealsText(d: UnconfirmedDay, skipped: MealType[] = []): string {
   const has = MAIN_MEALS.filter(([k]) => d.meals.has(k)).map(([, label]) => label)
   if (d.meals.has('snack')) has.push('點心')
-  const missing = MAIN_MEALS.filter(([k]) => !d.meals.has(k)).map(([, label]) => label)
-  return `${has.join('、')}${missing.length ? `，沒有${missing.join('、')}` : ''}`
+  const uneaten = MAIN_MEALS.filter(([k]) => skipped.includes(k)).map(([, label]) => label)
+  if (skipped.includes('snack')) uneaten.push('點心')
+  const missing = MAIN_MEALS.filter(([k]) => !d.meals.has(k) && !skipped.includes(k)).map(([, label]) => label)
+  return [has.join('、'), uneaten.length && uneaten.join('、') + '未食用', missing.length && missing.join('、') + '尚未記錄'].filter(Boolean).join('，')
 }
 
 /**
@@ -30,7 +33,8 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
       db.dayMarks.toArray(),
       db.goalHistory.toArray(),
     ])
-    return { days: unconfirmedDays(logs, marks, today), history }
+    const skipped = new Map(marks.map(m => [m.date, m.skippedMeals]))
+    return { days: unconfirmedDays(logs, marks, today), history, skipped }
   }, [today])
   /** 使用者改過的勾選；沒改過的用預設值 */
   const [picked, setPicked] = useState<Record<string, boolean>>({})
@@ -51,8 +55,8 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
   if (!last && !older.length && !latest.length && !msg) return null
 
   const goalOf = (d: UnconfirmedDay) => goalsOn(d.date, data.history, settings).kcalGoal
-  // 三餐都有、熱量也不算太低的先勾好；是否正確仍由使用者看過再送出
-  const likely = (d: UnconfirmedDay) => MAIN_MEALS.every(([k]) => d.meals.has(k)) && d.kcal >= goalOf(d) * PARTIAL_RATIO
+  // 三餐都有交代、熱量也不算太低的先勾好；是否正確仍由使用者看過再送出
+  const likely = (d: UnconfirmedDay) => MAIN_MEALS.every(([k]) => d.meals.has(k) || data.skipped.get(d.date)?.includes(k)) && d.kcal >= goalOf(d) * PARTIAL_RATIO
   const isPicked = (d: UnconfirmedDay) => picked[d.date] ?? likely(d)
   const count = older.filter(isPicked).length
 
@@ -64,7 +68,7 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
         const current = await db.dayMarks.bulkGet(days.map(d => d.date))
         const dates = new Set(await db.mealLogs.where('date').anyOf(days.map(d => d.date)).keys())
         if (current.some(m => m?.dietDone != null) || days.some(d => !dates.has(d.date))) throw new Error()
-        await db.dayMarks.bulkPut(days)
+        await db.dayMarks.bulkPut(days.map((day, i) => ({ ...current[i], ...day })))
       })
       setLatest(days)
       setMsg(done)
@@ -82,7 +86,8 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
       await db.transaction('rw', db.dayMarks, async () => {
         const current = await db.dayMarks.bulkGet(dates)
         if (current.some((mark, i) => mark?.dietDone !== latest[i].dietDone)) throw new Error()
-        await db.dayMarks.bulkDelete(dates)
+        // 復原只撤銷這次的回答，不動各餐的未食用標記。
+        for (const mark of current) if (mark) await writeDayMark({ ...mark, dietDone: undefined })
       })
       setLatest([])
       setDeferred(false)
@@ -116,7 +121,7 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
       )}
       {last && (
         <>
-          <p>{formatDate(last.date)}：{r0(last.kcal)} kcal，記了{mealsText(last)}。</p>
+          <p>{formatDate(last.date)}：{r0(last.kcal)} kcal，記了{mealsText(last, data.skipped.get(last.date))}。</p>
           <button className="btn primary block" disabled={busy} onClick={() => answer([{ date: last.date, dietDone: true }], '昨天已確認記完，會計入推算。')}>都記完了</button>
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn grow" onClick={() => onOpenDay(last.date)}>有漏記，去補</button>
@@ -130,7 +135,7 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
       {older.length > 0 && !deferred && (
         <details className="day-confirm-older" open={!last || reopened || undefined}>
           <summary>{last ? `更早還有 ${older.length} 天沒確認` : `有 ${older.length} 天沒確認`}</summary>
-          <p className="note">三餐都有記錄，且熱量達當日目標 {Math.round(PARTIAL_RATIO * 100)}% 才會預先勾選。請勾選已記完的日子。送出後，沒勾的會略過，不再提醒。</p>
+          <p className="note">三餐都已記錄或標記未食用，且熱量達當日目標 {Math.round(PARTIAL_RATIO * 100)}% 才會預先勾選。請勾選已記完的日子。送出後，沒勾的會略過，不再提醒。</p>
           <ul className="list">
             {older.map((d) => (
               <li key={d.date}>
@@ -138,7 +143,7 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
                   <input type="checkbox" disabled={busy} checked={isPicked(d)} onChange={(e) => setPicked({ ...picked, [d.date]: e.target.checked })} />
                   <span>
                     <strong>{formatDate(d.date)}</strong>
-                    <span className="sub">{r0(d.kcal)} / {goalOf(d)} kcal · {mealsText(d)}</span>
+                    <span className="sub">{r0(d.kcal)} / {goalOf(d)} kcal · {mealsText(d, data.skipped.get(d.date))}</span>
                   </span>
                 </label>
                 <button className="btn small" aria-label={`查看 ${formatDate(d.date)} 的日誌`} onClick={() => onOpenDay(d.date)}>查看</button>

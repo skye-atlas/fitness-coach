@@ -9,6 +9,7 @@ const cells = (p: Page, name: string) => preview(p).getByRole('row').filter({ ha
 test('手動餐點依份量預覽，不預扣早餐，取消不寫入，編輯不重複換算', async ({ page }) => {
   await navigate(page, '飲食')
   await button(page, '新增午餐').tap()
+  await tab(page, '手動輸入').tap()
   await page.getByLabel('名稱', { exact: true }).fill('小碗雞肉飯')
   await page.getByLabel(/熱量 kcal/).fill('320')
   await expect(cells(page, '熱量')).toHaveText(['0', '320', '320'])
@@ -36,6 +37,7 @@ test('手動餐點依份量預覽，不預扣早餐，取消不寫入，編輯�
   await expect(cells(page, '熱量')).toHaveText(['0', '640', '640'])
   await button(page, '加入午餐').tap()
   await expect(page.locator('.goal-summary')).toContainText('640 / 1500')
+  await page.locator('.dish-summary', { hasText: '小碗雞肉飯 ×2' }).tap()
   await button(page, '編輯 小碗雞肉飯 ×2').tap()
   await expect(page.getByLabel('份量')).toHaveValue('2')
   await page.getByLabel('份量').selectOption('1')
@@ -47,6 +49,7 @@ test('手動餐點依份量預覽，不預扣早餐，取消不寫入，編輯�
 test('食材及食譜預覽使用當天已記錄的量，缺項不當零，實際加入與預覽相符', async ({ page }) => {
   await navigate(page, '飲食')
   await button(page, '新增點心').tap()
+  await tab(page, '手動輸入').tap()
   await page.getByLabel('名稱', { exact: true }).fill('外食點心')
   await page.getByLabel(/熱量 kcal/).fill('150')
   await button(page, '加入點心').tap()
@@ -64,6 +67,7 @@ test('食材及食譜預覽使用當天已記錄的量，缺項不當零，實�
   const expected = await cells(page, '熱量').last().innerText()
   await button(page, '加入早餐').tap()
   await expect(page.locator('.goal-summary')).toContainText(expected + ' / 1500')
+  await page.locator('.dish-summary', { hasText: 'Day 2 五穀高蛋白飲 ×2' }).tap()
   await button(page, '編輯 Day 2 五穀高蛋白飲 ×2').tap()
   await expect(page.getByLabel('份量')).toHaveValue('2')
   await page.getByLabel('份量').selectOption('1')
@@ -74,7 +78,7 @@ test('食材及食譜預覽使用當天已記錄的量，缺項不當零，實�
 test('AI 匯入整批預覽，刪除一項或調整重量會更新缺項與超標判斷', async ({ page }) => {
   await navigate(page, '飲食')
   await button(page, '新增晚餐').tap()
-  await tab(page, 'AI 匯入').tap()
+  await expect(tab(page, 'AI 匯入')).toHaveAttribute('aria-selected', 'true')
   await page.getByLabel('AI 的回覆').fill(JSON.stringify({ items: [
     { name: '外帶火鍋', kcal: 800, grams: 300, protein: 55, carbs: 100, fat: 20 },
     { name: '蘋果飲料', kcal: 100 },
@@ -101,6 +105,7 @@ test('補登昨天的預覽使用當時的目標，不帶入今天更新的熱�
   await button(page, '前一天').tap()
   await expect(page.locator('.goal-summary')).toContainText('0 / 1500')
   await button(page, '新增午餐').tap()
+  await tab(page, '手動輸入').tap()
   await page.getByLabel('名稱', { exact: true }).fill('飯糰')
   await page.getByLabel(/熱量 kcal/).fill('320')
   await expect(preview(page)).toContainText('當日剩餘 1180 kcal')

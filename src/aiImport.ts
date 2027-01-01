@@ -6,20 +6,21 @@ import { hasMacroGap, type Macros, type PartialMacros } from './nutrition'
  * 再把回覆整段貼回來，由這裡取出結尾的 JSON。
  */
 
-export const MEAL_PROMPT = `請分析我附上的餐點照片（以及下方的補充說明），估算每一項食材的重量與營養成分。
+export const MEAL_PROMPT = `請先辨識照片中的獨立料理，再估算每一道的食材與營養。請參考下方補充說明。
 
 要求：
-1. 把餐點拆成個別食材或品項，分別估算可食部分的重量（公克）。
-2. 一定要另外列一項「烹調用油與醬料」，估計這一餐用到的油、糖與醬汁；確定沒有的話，重量與營養都填 0。
-3. 每一項給出該重量下的熱量（kcal）、蛋白質、碳水化合物、脂肪（公克）。
-4. 看不清楚或不確定的地方，用常見份量估計，並在 note 欄位用一句話寫下你的假設。
-5. 先用一兩句話說明判斷，然後在回覆的最後輸出下面格式的 JSON，放在 \`\`\`json 程式碼區塊裡。數字不要加單位，name 用繁體中文。
+1. 每道料理各列為一道 dish，主食、小菜、飲料分開。用簡短自然的繁體中文命名，飲料的配料歸入同一杯。
+2. 每道的 items 列出可食部分的重量（grams，公克），以及該重量的熱量（kcal）、蛋白質、碳水化合物、脂肪（公克）。不要另列合計，App 會自行加總。營養素無法估計時填 null，確定為零才填 0。
+3. 烹調用油、糖與醬料歸入對應料理，只計一次。可分開喝的湯汁、可自行增減的醬料要分項，kind 分別填 "soup"、"sauce"，其他填 "main"。
+4. 按照片中整道料理的份量估算，不要先除以人數。若可能共食或無法判斷是否共食，將該道 needsSharingCheck 設為 true，留給我確認。
+5. 每項不確定的估算依據用一句話寫在 note。只有明顯影響統計的其他疑問才放入該道 questions，例如兩種配料可能重複。沒有疑問時填 []。
+6. 最後輸出以下格式的 JSON，放在 \`\`\`json 程式碼區塊裡，數字不加單位。
 
 \`\`\`json
-{"items":[{"name":"白飯","grams":150,"kcal":195,"protein":4,"carbs":43,"fat":0.5,"note":""}]}
+{"dishes":[{"name":"白飯","needsSharingCheck":false,"questions":[],"items":[{"name":"白飯","kind":"main","grams":150,"kcal":195,"protein":4,"carbs":43,"fat":0.5,"note":"按一碗估算"}]}]}
 \`\`\`
 
-補充說明（照片看不出來的資訊，例如份量、是否去皮、醬料多寡；沒有就留空）：
+補充說明（例如份量、是否去皮或醬料多寡，沒有就留空）：
 `
 
 export const LABEL_PROMPT = `請讀取我附上的營養標示照片，整理成「每 100 公克」的數值；包裝是以毫升標示的液體，則整理成「每 100 毫升」。
@@ -38,8 +39,17 @@ export interface ImportItem extends PartialMacros {
   name: string
   grams: number
   note?: string
+  kind?: 'main' | 'soup' | 'sauce'
   /** 熱量與三大營養素換算出的熱量差距過大，數字可能有誤 */
   suspect: boolean
+}
+
+export interface ImportDish {
+  name?: string
+  items: ImportItem[]
+  questions: string[]
+  needsSharingCheck: boolean
+  legacy: boolean
 }
 
 export interface ImportedFood extends Macros {
@@ -55,6 +65,8 @@ function extractJson(text: string): unknown {
   const clean = text.replace(/[“”＂]/g, '"').replace(/[‘’]/g, "'")
   const candidates: string[] = []
   for (const m of clean.matchAll(/```(?:json|JSON)?\s*([\s\S]*?)```/g)) candidates.unshift(m[1])
+  // 舊式單項陣列裡也只有一對大括號，須優先讀取完整陣列。
+  if (clean.trimStart().startsWith('[')) candidates.push(clean)
   for (const [open, close] of [['{', '}'], ['[', ']']] as const) {
     const a = clean.indexOf(open), b = clean.lastIndexOf(close)
     if (a >= 0 && b > a) candidates.push(clean.slice(a, b + 1))
@@ -100,21 +112,46 @@ function isSuspect(p: PartialMacros): boolean {
   return Math.abs(m.kcal - fromMacros) > Math.max(50, m.kcal * 0.25)
 }
 
-export function parseMeal(text: string): Result<ImportItem[]> {
+function mealItem(raw: unknown): ImportItem | null {
+  if (!isObj(raw) || typeof raw.name !== 'string' || !raw.name.trim()) return null
+  const m = macros(raw)
+  if (!m) return null
+  const name = raw.name.trim()
+  const kind = raw.kind === 'soup' || raw.kind === 'sauce' || raw.kind === 'main' ? raw.kind
+    : /湯底|湯汁|高湯|清湯|^湯$/.test(name) ? 'soup'
+    : /醬料|醬汁|沾醬|蘸醬/.test(name) ? 'sauce' : 'main'
+  return {
+    name, kind, grams: num(raw.grams ?? raw.weight) ?? 0, ...m,
+    note: typeof raw.note === 'string' ? raw.note.trim() || undefined : undefined,
+    suspect: !hasMacroGap(m) && isSuspect(m),
+  }
+}
+
+/** 一次貼上的舊格式有明確批次，保留為一道可改名的餐點。絕不沿用 AI 提供的合計。 */
+export function parseMeal(text: string): Result<ImportDish[]> {
   if (!text.trim()) return { ok: false, error: '' }
   const json = extractJson(text)
-  const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.items) ? json.items : null
-  if (!list) return { ok: false, error: '找不到結果。請確認貼上的是 AI 的完整回覆，結尾要有 {"items": [...]} 這段。' }
-  const items: ImportItem[] = []
-  for (const raw of list) {
-    if (!isObj(raw)) continue
-    const name = typeof raw.name === 'string' ? raw.name.trim() : ''
-    const m = macros(raw)
-    if (!name || !m) continue
-    items.push({ name, grams: num(raw.grams ?? raw.weight) ?? 0, note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : undefined, ...m, suspect: !hasMacroGap(m) && isSuspect(m) })
+  const nested = isObj(json) && 'dishes' in json
+  const list = nested ? json.dishes : Array.isArray(json) ? [{ items: json }] : [json]
+  if (!Array.isArray(list) || !list.length) return { ok: false, error: '請確認 AI 回覆的 dishes 至少包含一道餐點。' }
+  const dishes: ImportDish[] = []
+  for (const dish of list) {
+    if (!isObj(dish) || !Array.isArray(dish.items)) {
+      return { ok: false, error: '找不到餐點。請貼上含有 dishes 或舊版 items 的完整回覆。' }
+    }
+    const name = typeof dish.name === 'string' ? dish.name.trim() || undefined : undefined
+    const items: ImportItem[] = []
+    for (const row of dish.items) {
+      const item = mealItem(row)
+      if (!item) return { ok: false, error: `第 ${dishes.length + 1} 道的第 ${items.length + 1} 項缺少名稱或有效熱量，請修正後再匯入。` }
+      items.push(item)
+    }
+    if (!items.length) return { ok: false, error: `第 ${dishes.length + 1} 道沒有食材，請補上 items 或移除這道料理。` }
+    const questions = Array.isArray(dish.questions)
+      ? dish.questions.flatMap(q => typeof q === 'string' && q.trim() ? [q.trim()] : []) : []
+    dishes.push({ name, items, questions, legacy: !nested, needsSharingCheck: dish.needsSharingCheck === true })
   }
-  if (!items.length) return { ok: false, error: '回覆裡沒有可用的項目：每一項至少要有名稱和熱量。' }
-  return { ok: true, value: items }
+  return { ok: true, value: dishes }
 }
 
 export function parseLabel(text: string): Result<ImportedFood> {

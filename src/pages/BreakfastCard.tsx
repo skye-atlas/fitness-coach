@@ -2,7 +2,7 @@ import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { Breakfast } from '../breakfast'
 import { Icon, MacroStats } from '../components'
 import { db } from '../db'
-import { clearConfirmation } from '../meals'
+import { addMeals } from '../meals'
 import { logDetail, logName, r0, sumMacros, ymd } from '../nutrition'
 import './breakfast.css'
 
@@ -25,14 +25,17 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
   const toggle = useRef<HTMLButtonElement>(null)
   useImperativeHandle(ref, () => ({ expand: () => setExpanded(true) }))
 
-  if (!breakfast.ready) return null
+  if (!breakfast.ready || breakfast.notEaten) return null
+  // 日誌已有早餐明細，不再重複一列完成摘要。全部取消勾選時仍可重新挑選。
+  if (compact && (dayDone || (!recipe && !extras.length) || (breakfast.anyLogged && !pending.length))) return null
   const hasLog = logged.length > 0
   const open = expanded ?? (!compact && !dayDone && !hasLog && pending.length > 0)
-  const heading = hasLog ? '今日早餐已記錄'
+  const heading = compact ? '使用固定早餐'
+    : hasLog ? '今日早餐已記錄'
     : !recipe && !extras.length ? '未設定固定早餐'
-    : !pending.length ? '未選固定早餐'
+    : !pending.length ? '選擇固定早餐'
     : dayDone ? '固定早餐' : '預定早餐'
-  const amount = hasLog ? sumMacros(logged).kcal : !dayDone && pending.length ? pendingTotal.kcal : null
+  const amount = hasLog && !compact ? sumMacros(logged).kcal : !dayDone && pending.length ? pendingTotal.kcal : null
 
   function collapse() {
     setExpanded(false)
@@ -58,8 +61,7 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
         const items = pending.filter((item) => !existing.some((l) => l.slot === item.slot ||
           (item.recipeId != null && !l.slot && l.meal === 'breakfast' && l.recipeId === item.recipeId)))
         if (today !== ymd(new Date()) || !items.length) return false
-        await db.mealLogs.bulkAdd(items)
-        return clearConfirmation(today)
+        return addMeals(items)
       })
       if (today !== ymd(new Date())) return refresh()
       setFeedback(reset ? '已加入早餐，請重新確認今天的飲食。' : '')
@@ -76,8 +78,8 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
       <h2>
         <button type="button" className="home-fold-toggle" ref={toggle} aria-expanded={open} aria-controls="breakfast-detail"
           onClick={() => setExpanded(!open)}>
-          <Icon name="diet" size={compact ? 25 : 32} />
-          <span className="grow" aria-live="polite">{hasLog && '✓ '}{heading}</span>
+          {!compact && <Icon name="diet" size={32} />}
+          <span className="grow" aria-live="polite">{hasLog && !compact && '✓ '}{heading}</span>
           {amount != null && <span className="num">{r0(amount)} kcal</span>}
         </button>
       </h2>
@@ -155,7 +157,7 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
             {saving ? '記錄中…' : `我吃了，記錄早餐（${pending.length} 項）`}
           </button>
         )}
-        {hasLog && <p className="note">已記錄的餐點可在飲食日誌調整。</p>}
+        {hasLog && !compact && <p className="note">已記錄的餐點可在飲食日誌調整。</p>}
         {!hasLog && pending.length > 0 && (
           <button type="button" className="bf-skip" onClick={() => {
             if (today !== ymd(new Date())) return refresh()

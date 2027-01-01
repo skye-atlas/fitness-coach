@@ -9,6 +9,7 @@ export interface PreviewContext {
   meal: MealType
   logs: MealLog[]
   goals: DayGoals
+  skippedMeals?: MealType[]
 }
 
 const FIELDS = [
@@ -33,11 +34,11 @@ function display(value: number | undefined, unit: string) {
 }
 
 /** 只讀取所選日期的實際紀錄。試算項目就是將要送出的餐點，未確認的固定早餐不會自動算進來。 */
-export default function MealPreview({ date, meal, logs, goals, items }: PreviewContext & { items: PartialMacros[] }) {
+export default function MealPreview({ date, meal, logs, goals, items, skippedMeals }: PreviewContext & { items: PartialMacros[] }) {
   const before = totals(logs)
   const addition = totals(items)
   const after = totals([...logs, ...items])
-  const { kcal, protein, meals } = mealBudget(goals, logs, items)
+  const { kcal, protein, meals } = mealBudget(goals, logs, items, skippedMeals)
   const today = date === ymd(new Date())
   const dinner = today && meal === 'lunch' && meals.includes('dinner') && kcal >= MIN_MEAL_KCAL
   const energy = Math.abs(kcal) < 0.5 ? '熱量接近目標'

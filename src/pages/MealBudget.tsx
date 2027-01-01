@@ -39,7 +39,7 @@ export default function MealBudget(props: Props) {
   const { today, goals, logs, breakfast } = props
   const mark = useLiveQuery(async () => (await db.dayMarks.get(today)) ?? null, [today])
   if (!breakfast.ready || mark === undefined) return null
-  const actual = mealBudget(goals, logs)
+  const actual = mealBudget(goals, logs, [], mark?.date === today ? mark.skippedMeals : undefined)
   const done = mark?.date === today && mark.dietDone && logs.length > 0
   if (done || !actual.meals.length) {
     const title = done ? '今天的飲食回顧' : '今日營養總結'
@@ -63,7 +63,7 @@ function Allocation({ actual, logs, goals, breakfast, onAdd }: Props & { actual:
   useEffect(() => {
     if (!hasPending) setInclude(false)
   }, [hasPending])
-  const estimate = trial ? mealBudget(goals, logs, breakfast.pending) : actual
+  const estimate = trial ? mealBudget(goals, logs, breakfast.pending, actual.skippedMeals) : actual
   const divide = estimate.meals.length === 2
   const low = !estimate.perMeal || estimate.perMeal.kcal < MIN_MEAL_KCAL
 

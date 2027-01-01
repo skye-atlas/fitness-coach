@@ -51,8 +51,7 @@
 .home-sticker .home-sticker-macros .macro-unknown {
   background: repeating-linear-gradient(120deg, #dce7d4 0 4px, transparent 4px 7px);
 }
-.bf-compact { border-bottom: 1px solid var(--line); }
-.bf-compact .home-fold-toggle { font-size: 14px; font-weight: 750; }
+.bf-compact .home-fold-toggle { font-size: 14px; font-weight: 650; color: var(--accent); }
 .bf-compact #breakfast-detail { padding: 0 0 8px; }
 .bf-compact .bf-row .grow { min-width: 0; overflow-wrap: anywhere; }
 .bf-compact .bf-row .num { white-space: nowrap; }

@@ -5,7 +5,8 @@ import { clearMealDrafts } from './mealDrafts'
 import { parseYmd, ymd } from './nutrition'
 import { ACTIVITY } from './plan'
 
-const VERSION = 3
+// 第四版可單獨標記某餐未食用，當日不一定已有實吃紀錄或整天確認。
+const VERSION = 4
 const CHOICE = 'breakfast-choice'
 const SKIP = 'breakfast-skip'
 type Table = typeof TABLES[number]
@@ -35,6 +36,8 @@ const percentage: Check = v => number(v) && v > 0 && v < 100
 const groups = BREAKFAST_GROUPS.map(g => g.key)
 const goal = { kcalGoal: positive, proteinGoal: nonnegative, carbGoal: nonnegative, fatGoal: nonnegative, tdee: positive }
 const workoutDays = integer(0, 7)
+const meal = oneOf('breakfast', 'lunch', 'dinner', 'snack')
+const skippedMeals: Check = v => Array.isArray(v) && v.every(meal) && new Set(v).size === v.length
 
 const labels: Record<Table, string> = {
   foods: '食材', recipes: '食譜', mealPlans: '飲食計畫', mealLogs: '飲食紀錄', bodyLogs: '體態紀錄',
@@ -50,7 +53,8 @@ const fields: { [T in Table]: Record<keyof Data[T][number], Check> } = {
   recipes: { id, name, items: Array.isArray, notes: optional(text) },
   mealPlans: { dayOfMonth: integer(1, 31), recipeId: id },
   mealLogs: {
-    id, date: recorded, name, meal: oneOf('breakfast', 'lunch', 'dinner', 'snack'), detail: optional(text),
+    id, date: recorded, name, meal, detail: optional(text),
+    dishId: optional(name), dishName: optional(name), grams: optional(nonnegative),
     kcal: nonnegative, protein: optional(nonnegative), carbs: optional(nonnegative), fat: optional(nonnegative),
     recipeId: optional(id), source: optional(oneOf('ai')), portion: optional(positive), edited: optional(bool),
     slot: optional(oneOf('drink', ...groups)),
@@ -83,13 +87,14 @@ const fields: { [T in Table]: Record<keyof Data[T][number], Check> } = {
     source: optional(oneOf('plan', 'manual', 'calibrated', 'workout', 'baseline')), weeklyWorkoutGoal: optional(workoutDays),
     weeklyCardioMinutes: optional(v => v === null || nonnegative(v)), kind: optional(oneOf('new', 'adjust')), note: optional(text),
   },
-  dayMarks: { date: recorded, dietDone: bool },
+  dayMarks: { date: recorded, dietDone: optional(bool), skippedMeals: optional(skippedMeals) },
 }
 
 const fieldNames: Record<string, string> = {
   date: '日期', name: '名稱', kcal: '熱量', protein: '蛋白質', carbs: '碳水', fat: '脂肪',
   id: '識別碼', recipeId: '食譜編號', foodId: '食材編號', exerciseId: '動作編號', dayOfMonth: '每月日期',
   grams: '用量', meal: '餐別', items: '食材清單', source: '來源', portion: '份量', slot: '早餐項目',
+  dishId: '餐點識別碼', dishName: '餐點名稱', skippedMeals: '未食用餐次',
   weight: '重量', waist: '腰圍', bodyFat: '體脂率', sets: '訓練組數', reps: '次數或秒數', plan: '課表',
   kcalGoal: '每日熱量目標', tdee: '每日消耗', targetBodyFat: '目標體脂率', weeklyWorkoutGoal: '每週重訓目標',
   proteinGoal: '蛋白質目標', carbGoal: '碳水目標', fatGoal: '脂肪目標', sex: '性別', birthYear: '出生年', heightCm: '身高',
@@ -133,7 +138,6 @@ function validateData(raw: Row, version: number): Data {
   const foodIds = new Set(data.foods.map(r => r.id))
   const recipeIds = new Set(data.recipes.map(r => r.id))
   const exerciseIds = new Set(data.exercises.map(r => r.id))
-  const mealDates = new Set(data.mealLogs.map(r => r.date))
   for (const r of data.recipes) {
     for (const item of r.items) {
       checkFields(item, { foodId: id, grams: positive }, '食譜 ' + r.id + ' 的食材')
@@ -147,8 +151,23 @@ function validateData(raw: Row, version: number): Data {
   for (const r of data.mealPlans) {
     if (!recipeIds.has(r.recipeId)) throw new BackupError('每月 ' + r.dayOfMonth + ' 日的排程缺少對應食譜。')
   }
+  const eaten = new Map<string, Set<string>>()
+  const dishes = new Map<string, string>()
+  for (const r of data.mealLogs) {
+    if (!eaten.has(r.date)) eaten.set(r.date, new Set())
+    eaten.get(r.date)!.add(r.meal)
+    // 舊紀錄沒有匯入批次，不從相鄰編號或同餐的 AI 來源猜測分組。
+    if (r.dishId == null && r.dishName == null) continue
+    if (!r.dishId || !r.dishName) throw new BackupError('飲食紀錄 ' + r.id + ' 缺少餐點識別碼或餐點名稱。')
+    const key = r.date + ':' + r.meal + ':' + r.dishId
+    if (dishes.has(key) && dishes.get(key) !== r.dishName) throw new BackupError(r.date + ' 的同一道餐點名稱不一致。')
+    dishes.set(key, r.dishName)
+  }
   for (const r of data.dayMarks) {
-    if (!mealDates.has(r.date)) throw new BackupError(r.date + ' 的確認狀態缺少對應飲食紀錄。')
+    if (r.dietDone == null && !r.skippedMeals?.length) throw new BackupError(r.date + ' 缺少確認狀態或未食用餐次。')
+    const recordedMeals = eaten.get(r.date)
+    if (r.dietDone != null && !recordedMeals) throw new BackupError(r.date + ' 的確認狀態缺少對應飲食紀錄。')
+    if (r.skippedMeals?.some(m => recordedMeals?.has(m))) throw new BackupError(r.date + ' 的未食用餐次已有飲食紀錄。')
   }
   for (const s of data.sessions) {
     for (const item of s.plan ?? []) {
@@ -186,10 +205,10 @@ export function parseBackup(source: string) {
   let file: unknown
   try { file = JSON.parse(source) } catch { throw new BackupError('檔案不是完整的 JSON。') }
   if (!object(file) || file.app !== 'fitness-coach' || !object(file.data)) throw new BackupError('請選擇小芽的備份檔。')
-  if (file.version !== 1 && file.version !== 2 && file.version !== VERSION) throw new BackupError('不支援這個備份版本。')
+  if (file.version !== 1 && file.version !== 2 && file.version !== 3 && file.version !== VERSION) throw new BackupError('不支援這個備份版本。')
   const data = validateData(file.data, file.version)
   // 舊檔沒有早餐偏好，不能沿用匯入裝置的選項或今天的排除紀錄。
-  const breakfast = file.version === VERSION ? breakfastState(file.breakfast, data.breakfastOptions, false) : null
+  const breakfast = file.version >= 3 ? breakfastState(file.breakfast, data.breakfastOptions, false) : null
   return { data, breakfast }
 }
 

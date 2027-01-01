@@ -8,14 +8,15 @@ import { db, type MealLog, type MealType } from '../db'
 import { currentMeal, type MealIntent } from '../mealDrafts'
 import { useLocalDay } from '../hooks'
 import { mealBudget } from '../budget'
-import { coachTips, type CoachTip } from '../coach'
+import { groupDishes } from '../dishes'
+import { nextRecordMeal, coachTips, type CoachTip } from '../coach'
 import { goalSource } from '../goals'
 import { todayWorkout } from '../workout'
 import DayConfirm from './DayConfirm'
 import BreakfastCard, { type BreakfastHandle } from './BreakfastCard'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, formatDate, hasMacroGap, logName, recentWeight, parseYmd, r0, r1, sumMacros,
+  addDays, formatDate, hasMacroGap, recentWeight, parseYmd, r0, r1, sumMacros,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -42,7 +43,9 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const { review, data: reviewData, settings } = weekly
   const todayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today])
   const logs = todayLogs ?? []
-  const breakfast = useBreakfast(today, todayLogs)
+  const skippedMeals = reviewData?.marks.find(m => m.date === today)?.skippedMeals ?? []
+  const breakfast = useBreakfast(today, todayLogs, skippedMeals)
+  const dishes = groupDishes(logs)
   // 「這一週」一律指含今天在內的最近 7 天，和每週回顧一致；用週一歸零的話，週一早上會顯示本週什麼都沒做
   const monday = addDays(today, -6)
   const weekSessions =
@@ -80,7 +83,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const tips: CoachTip[] = ready
     ? coachTips({
         settings, logs, strengthDays: trainedDays.size,
-        workout, budget: mealBudget(settings, logs),
+        workout, budget: mealBudget(settings, logs, [], skippedMeals),
         breakfastPending: breakfast.pending.length, dayDone,
         yesterdayPending: marks.get(yesterday) == null && reviewData.mealLogs.some((l) => l.date === yesterday),
         weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
@@ -122,7 +125,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
       </section>
 
       <section className="home-sticker-actions" aria-label="快速記錄">
-        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
+        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: nextRecordMeal(skippedMeals) ?? currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
         <button className="home-sticker-action training" onClick={() => onNavigate('training', workout.status === 'active' ? 'continue' : undefined)}>
           <Icon name="training" size={48} /><strong>訓練</strong>
           <small>{workout.status === 'done' ? `已完成 ${workout.sets} 組` : workout.status === 'active' ? '繼續訓練' : '記錄組數'}</small>
@@ -181,12 +184,12 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
           <button type="button" className="home-fold-toggle" aria-expanded={mealsOpen} aria-controls="daily-meal-list"
             onClick={() => setShowMeals(!mealsOpen)}>
             <span className="grow">今日飲食</span>
-            <span className="num">{dayDone && '✓ 已確認 · '}{logs.length} 筆</span>
+            <span className="num">{dayDone && '✓ 已確認 · '}{dishes.length} 筆</span>
           </button>
         </h2>
         <ul className="list" id="daily-meal-list" hidden={!mealsOpen}>
           {MEAL_ORDER.map((meal) => (
-            <MealRow key={meal} label={MEAL_LABEL[meal]} logs={logs.filter((l) => l.meal === meal)} />
+            <MealRow key={meal} skipped={skippedMeals.includes(meal)} label={MEAL_LABEL[meal]} logs={logs.filter((l) => l.meal === meal)} />
           ))}
         </ul>
       </section>
@@ -257,12 +260,12 @@ function StickerRing({ value, max }: { value: number; max: number }) {
   )
 }
 
-function MealRow({ label, logs }: { label: string; logs: MealLog[] }) {
+function MealRow({ label, logs, skipped }: { label: string; logs: MealLog[]; skipped: boolean }) {
   return (
     <li>
       <div className="grow">
         <strong>{label}</strong>
-        <div className="sub">{logs.length ? logs.map(logName).join('、') : '尚未記錄'}</div>
+        <div className="sub">{logs.length ? groupDishes(logs).map(d => d.name).join('、') : skipped ? '本餐未食用' : '尚未記錄'}</div>
       </div>
       <span className="num">{logs.length ? `${r0(sumMacros(logs).kcal)} kcal` : '—'}</span>
     </li>

@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { db, type MealLog, type MealType } from '../db'
-import { clearConfirmation, RECONFIRM } from '../meals'
+import { newDishId } from '../dishes'
+import { syncDayMark, RECONFIRM } from '../meals'
 import { useMealDraft } from '../mealDrafts'
 import DraftNotice from './DraftNotice'
 import { logDetail, ymd } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 
-const PORTIONS = [0.5, 0.75, 1, 1.5, 2, 3]
+const PORTIONS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3]
 
 export const MACRO_FIELDS = [
   ['kcal', '熱量 kcal（必填）'], ['protein', '蛋白質 g'], ['carbs', '碳水 g'], ['fat', '脂肪 g'],
@@ -52,7 +53,13 @@ export function MacroInputs({ value, onChange, focus }: { value: MacroText; focu
 }
 
 /** 修改已記錄的一筆餐點：改的是這筆紀錄本身，不影響食譜和食材庫 */
-export default function EditMeal({ log, onClose, fill, gapCount }: { log: MealLog; fill: boolean; gapCount: number; onClose: (msg?: string) => void }) {
+export default function EditMeal({ log, onClose, fill, gapCount, onRemove }: {
+  log: MealLog
+  fill: boolean
+  gapCount: number
+  onClose: (msg?: string) => void
+  onRemove?: () => Promise<boolean>
+}) {
   const startPortion = log.portion ?? 1
   const state = useMealDraft('edit:' + log.id, {
     name: log.name, meal: log.meal, portion: startPortion, typed: {} as Partial<MacroText>,
@@ -72,20 +79,22 @@ export default function EditMeal({ log, onClose, fill, gapCount }: { log: MealLo
     if (!parsed || !name.trim() || log.date > ymd(new Date())) return
     // 沒動過的欄位保留原本的精確值，不因為畫面只顯示到小數一位而被四捨五入
     const keep = (k: keyof MacroText) => (values[k] === initial[k] ? scaled(k) : parsed[k])
-    const changed = MACRO_FIELDS.some(([k]) => values[k] !== initial[k])
     // 補填原本空白的欄位不算覆寫；改掉已知的數值才會和原本的描述對不上
     const overridden = MACRO_FIELDS.some(([k]) => log[k] != null && values[k] !== initial[k])
     try {
       const reset = await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
         const kcal = keep('kcal')!
+        // 移到其他餐別時獨立成一筆，不能順帶移動或改名其餘食材。
+        const detach = meal !== log.meal && log.dishId && (await db.mealLogs.where('date').equals(log.date)
+          .filter(row => row.meal === log.meal && row.dishId === log.dishId).count()) > 1
         const updated = await db.mealLogs.update(log.id, {
+          ...(detach ? { dishId: newDishId(), dishName: name.trim() } : {}),
           name: name.trim(), meal, kcal, protein: keep('protein'), carbs: keep('carbs'), fat: keep('fat'),
           portion: portion === 1 ? undefined : portion,
-          ...(changed ? { source: undefined } : {}),
           ...(overridden ? { edited: true } : {}),
         })
         if (!updated) throw new Error('找不到餐點')
-        return kcal !== log.kcal && clearConfirmation(log.date)
+        return syncDayMark(log.date, [meal], kcal !== log.kcal)
       })
       clear()
       onClose('已更新這筆紀錄。' + (reset ? RECONFIRM : ''))
@@ -97,10 +106,11 @@ export default function EditMeal({ log, onClose, fill, gapCount }: { log: MealLo
   return (
     <section className="card">
       <div className="row between add-head">
-        <h2>編輯餐點</h2>
+        <h2>{log.dishId ? '編輯食材' : '編輯餐點'}</h2>
         <button className="btn small" onClick={() => onClose()}>返回日誌</button>
       </div>
       <p className="note">{log.date} · {MEAL_LABEL[log.meal]}{fill && gapCount > 0 && ` · 尚有 ${gapCount} 筆待補填`}</p>
+      {log.dishName && <p className="note">{log.dishName} · 只調整這項食材{log.grams != null && `（${fmtNum(log.grams * portion)} g）`}</p>}
       <label className="field" style={{ margin: '14px 0 10px' }}>
         名稱
         <input value={name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -130,6 +140,10 @@ export default function EditMeal({ log, onClose, fill, gapCount }: { log: MealLo
       {(log.recipeId != null || log.slot != null) && <p className="note">只會改這一筆紀錄，不會動到食譜或早餐選項。</p>}
       {error && <p className="planner-error" role="alert">{error}</p>}
       <button className="btn primary block" style={{ marginTop: 12 }} disabled={!parsed || !name.trim()} onClick={save}>儲存</button>
+      {onRemove && <button type="button" className="dish-remove-item" onClick={async () => {
+        if (await onRemove()) clear()
+        else setError('移除失敗，請再試一次。')
+      }}>移除這項食材</button>}
       <DraftNotice {...state} />
     </section>
   )

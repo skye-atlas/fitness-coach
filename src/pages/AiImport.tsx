@@ -1,12 +1,17 @@
 import { useMemo, useState } from 'react'
-import { LABEL_PROMPT, MEAL_PROMPT, parseLabel, parseMeal, type ImportItem } from '../aiImport'
+import { LABEL_PROMPT, MEAL_PROMPT, parseLabel } from '../aiImport'
 import { Icon, MacroStats, NumInput } from '../components'
 import { db, type Food } from '../db'
-import { foodMacros, hasMacroGap, macroText, r0, r1, type PartialMacros } from '../nutrition'
+import { hasMacroGap, macroText, r0, r1 } from '../nutrition'
 import MealPreview, { type PreviewContext } from './MealPreview'
 
+import { computeDish, dishEntries, draftDishes, mealDraft, type ComputedDish, type DishDraft, type ImportedEntry, type ImportDraft } from '../importDishes'
+import './ai-dishes.css'
+
+export type { ImportedEntry, ImportDraft } from '../importDishes'
+
 /** 複製提示詞、貼上回覆這兩步，一餐匯入與營養標示匯入共用 */
-export function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string; step1?: string }) {
+export function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string; step1?: string; compact?: boolean }) {
   const { prompt, text, onText, what } = props
   const done = props.step1 ? '已複製。到 AI 聊天裡貼上送出。' : '已複製。到 AI 聊天裡貼上，並附上照片。'
   const [copied, setCopied] = useState('')
@@ -46,7 +51,13 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
 
   return (
     <>
-      <ol className="ai-steps">
+      {props.compact ? <>
+        <p className="muted">將提示詞和{what}交給 AI，再貼上完整回覆。</p>
+        <div className="grid2">
+          <button className="btn small" onClick={copy}>複製提示詞</button>
+          <button className="btn small" onClick={paste}>從剪貼簿貼上</button>
+        </div>
+      </> : <ol className="ai-steps">
         <li>
           <span>{props.step1 ?? `複製提示詞，貼到你慣用的 AI 聊天，並附上${what}。`}</span>
           <button className="btn small" onClick={copy}>複製提示詞</button>
@@ -55,7 +66,7 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
           <span>把 AI 的回覆整段複製，貼回這裡。</span>
           <button className="btn small" onClick={paste}>從剪貼簿貼上</button>
         </li>
-      </ol>
+      </ol>}
       {copied && <p className="note" role="status">{copied}</p>}
       <details className="ai-prompt">
         <summary>查看提示詞</summary>
@@ -63,7 +74,7 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
       </details>
       <textarea
         className="ai-paste"
-        rows={4}
+        rows={props.compact ? 2 : 4}
         placeholder="在這裡貼上 AI 的回覆"
         aria-label="AI 的回覆"
         value={text}
@@ -73,102 +84,140 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
   )
 }
 
-interface Row {
-  name: string
-  grams: number
-  base: ImportItem
-}
+const PORTIONS = [[100, '整份'], [75, '¾ 份'], [50, '½ 份'], [25, '¼ 份']] as const
 
-export interface ImportedEntry {
-  name: string
-  detail?: string
-  m: PartialMacros
-}
+function DishEditor({ dish, index, onUpdate, onRemove }: {
+  dish: ComputedDish; index: number; onUpdate: (patch: Partial<DishDraft>) => void; onRemove: () => void
+}) {
+  const { draft, name, rows, error, kcal } = dish
+  const [panel, setPanel] = useState(draft.legacy ? 'items' : '')
+  const types = (['soup', 'sauce'] as const).filter(kind => rows.some(r => r.base.kind === kind))
+  const summary = [
+    draft.people > 1 ? `${draft.people} 人均分` : '',
+    ...types.map(k => draft[k] == null ? '' : `${k === 'soup' ? '湯汁' : '醬料'} ${draft[k]}%`),
+  ].filter(Boolean)
+  const updateRow = (i: number, patch: Partial<DishDraft['rows'][number]>) =>
+    onUpdate({ rows: draft.rows.map((row, j) => i === j ? { ...row, ...patch } : row) })
 
-/** 一餐匯入：解析後可調整每一項的重量，名稱和食材庫相同的項目改用食材庫的數值 */
-export interface ImportDraft { text: string; rows: Row[]; error: string }
+  return <section className="ai-dish" aria-label={`第 ${index + 1} 道餐點`}>
+    <div className="row">
+      <input aria-label="餐點名稱" value={name} onChange={e => onUpdate({ name: e.target.value })} />
+      <strong className="num">{error ? '待調整' : `${r0(kcal)} kcal`}</strong>
+    </div>
+    <div className="ai-portions" role="group" aria-label="實際食用份量">
+      {PORTIONS.map(([percent, label]) =>
+        <button key={percent} aria-pressed={!draft.custom && draft.percent === percent}
+          onClick={() => onUpdate({ percent, custom: false })}>{label}</button>)}
+      <button aria-pressed={!!draft.custom} onClick={() => onUpdate({ custom: true })}>自訂</button>
+    </div>
+    {draft.custom && <label className="ai-setting">自訂份量（%）
+      <NumInput value={draft.percent} onChange={percent => onUpdate({ percent })} />
+    </label>}
+    {!!summary.length && <p className="note">{summary.join(' · ')}</p>}
+    <div className="ai-options">
+      <button aria-expanded={panel === 'items'} onClick={() => setPanel(panel === 'items' ? '' : 'items')}>
+        食材明細（{rows.length} 項）
+      </button>
+      <button aria-expanded={panel === 'options'} onClick={() => setPanel(panel === 'options' ? '' : 'options')}>
+        進階設定
+      </button>
+    </div>
+    {panel === 'options' && <div>
+      <label className="ai-setting">共食人數
+        <NumInput min={1} step={1} value={draft.people} onChange={people => onUpdate({ people })} />
+      </label>
+      {types.map(k => <label className="ai-setting" key={k}>
+        {k === 'soup' ? '湯汁攝取量' : '醬料攝取量'}
+        <select value={draft[k] ?? ''} onChange={e => onUpdate({ [k]: e.target.value === '' ? undefined : Number(e.target.value) })}>
+          <option value="">跟著整份比例</option>
+          <option value="0">{k === 'soup' ? '沒喝' : '沒吃'}</option>
+          <option value="25">少量（¼）</option>
+          <option value="50">一半</option>
+          <option value="100">全部</option>
+        </select>
+      </label>)}
+      <p className="note">{types.length > 0 && '湯汁或醬料可另外指定占原量的比例。'}共食時，各項再按人數均分。</p>
+    </div>}
+    {panel === 'items' && <div>
+      <p className="note">調整原始重量，實吃份量會自動換算。</p>
+      <ul className="list ai-dish-items">
+        {rows.map((r, i) => <li key={i}>
+          <div className="row">
+            <input value={r.name} aria-label="品項名稱" onChange={e => updateRow(i, { name: e.target.value })} />
+            {r.base.grams > 0 || r.grams > 0 ? <>
+              <NumInput className="narrow" ariaLabel={`${r.name} 重量（g）`} value={r.grams} onChange={grams => updateRow(i, { grams })} />
+              <span className="muted">g</span>
+            </> : <span className="muted">無重量</span>}
+            <button className="icon-btn" aria-label={`移除 ${r.name}`}
+              onClick={() => rows.length > 1 ? onUpdate({ rows: draft.rows.filter((_, j) => j !== i) }) : onRemove()}>
+              <Icon name="trash" size={20} />
+            </button>
+          </div>
+          <div className="sub">{r.skip ? '本次未食用' : error ? '待調整' : <>
+            {r.actual > 0 && `實吃 ${+r1(r.actual)} g · `}{r0(r.m.kcal)} kcal · {macroText(r.m)}
+            {r.local && ' · 使用食材庫的數值'}
+          </>}</div>
+        </li>)}
+      </ul>
+      {rows.some(r => r.base.note) && <details className="ai-notes">
+        <summary>查看估算依據</summary>
+        {rows.map((r, i) => r.base.note && <p key={i}><strong>{r.name}</strong>　{r.base.note}</p>)}
+      </details>}
+      {rows.length > 1 && <button className="btn small danger" onClick={onRemove}>移除整道</button>}
+    </div>}
+    {error && <p className="planner-error" role="alert">{error}</p>}
+  </section>
+}
 
 export function MealImport(props: {
   context: PreviewContext
   foods: Food[]; mealLabel: string; onAdd: (entries: ImportedEntry[]) => void
   value: ImportDraft; onChange: (draft: ImportDraft) => void; saving: boolean
 }) {
-  const { foods, mealLabel, onAdd, value, onChange } = props
-  const { text, rows, error } = value
-  const setRows = (rows: Row[]) => onChange({ ...value, rows })
-
-  function load(t: string) {
-    const res = parseMeal(t)
-    onChange(res.ok
-      ? { text: t, rows: res.value.map((it) => ({ name: it.name, grams: it.grams, base: it })), error: '' }
-      : { text: t, rows: [], error: res.error })
-  }
-
-  const byName = useMemo(() => new Map(foods.map((f) => [f.name, f])), [foods])
-
-  const computed = rows.map((r) => {
-    const local = byName.get(r.name.trim())
-    // 食材庫有同名食材就用自己的數值；否則依 AI 給的數字按重量等比例換算
-    const k = r.base.grams > 0 ? r.grams / r.base.grams : 1
-    const scale = (n: number | undefined) => (n == null ? undefined : n * k)
-    const m: PartialMacros = local
-      ? foodMacros(local, r.grams)
-      : { kcal: r.base.kcal * k, protein: scale(r.base.protein), carbs: scale(r.base.carbs), fat: scale(r.base.fat) }
-    return { ...r, local: !!local, m }
+  const { foods, mealLabel, value, onChange } = props
+  const byName = useMemo(() => new Map(foods.map(f => [f.name, f])), [foods])
+  const [showReply, setShowReply] = useState(false)
+  const drafts = draftDishes(value)
+  const dishes = drafts.map(d => computeDish(d, byName))
+  const valid = dishes.every(d => !d.error)
+  const items = dishes.flatMap(d => d.active.map(r => r.m))
+  const update = (index: number, patch: Partial<DishDraft>) => onChange({
+    ...value, rows: [], dishes: drafts.map((d, i) => i === index ? { ...d, ...patch } : d),
   })
-  const invalidWeight = computed.some((c) => (c.base.grams > 0 || c.local) && c.grams <= 0)
-  const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const checks = dishes.flatMap(({ name, questions, draft }, index) =>
+    questions.map(question => ({ index, name, question, checked: draft.checked ?? [] })))
+  const pending = checks.filter(c => !c.checked.includes(c.question)).length
 
   return (
-    <div className="ai-import">
-      <PromptAndPaste prompt={MEAL_PROMPT} text={text} onText={load} what="餐點照片和補充說明" />
-      {error && <p className="planner-error" role="alert">{error}</p>}
-
-      {computed.length > 0 && (
-        <>
-          <h3>確認內容（{computed.length} 項）</h3>
-          <ul className="list ai-items">
-            {computed.map((c, i) => (
-              <li key={i}>
-                <div className="grow">
-                  <input value={c.name} aria-label="品項名稱" onChange={(e) => update(i, { name: e.target.value })} />
-                  <div className="sub">
-                    {r0(c.m.kcal)} kcal · {macroText(c.m)}
-                    {c.local && ' · 使用食材庫的數值'}
-                  </div>
-                  {c.base.note && <div className="sub">AI 的假設：{c.base.note}</div>}
-                  {!c.local && c.base.suspect && <div className="sub ai-warn">熱量和三大營養素對不上，建議回頭問 AI 或自行修正。</div>}
-                </div>
-                {c.base.grams > 0 || c.local ? (
-                  <>
-                    <NumInput className="narrow" ariaLabel={`${c.name} 重量（g）`} value={c.grams} onChange={(n) => update(i, { grams: n })} />
-                    <span className="muted">g</span>
-                  </>
-                ) : (
-                  <span className="muted">未提供重量</span>
-                )}
-                <button className="icon-btn" aria-label={`移除 ${c.name}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-                  <Icon name="trash" size={20} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="note">照片為估算值，修改重量可同步換算營養。{computed.some((c) => hasMacroGap(c.m)) && '缺少的營養素可稍後補填。'}</p>
-          {invalidWeight
-            ? <p className="planner-error" role="alert">請填入大於 0 的重量，或移除沒吃的品項。</p>
-            : <MealPreview {...props.context} items={computed.map((c) => c.m)} />}
-          <button
-            className="btn primary block"
-            style={{ marginTop: 12 }}
-            disabled={props.saving || invalidWeight}
-            onClick={() =>
-              onAdd(computed.map((c) => ({ name: c.grams > 0 ? `${c.name.trim() || '未命名'} ${c.grams}g` : c.name.trim() || '未命名', detail: c.base.note, m: c.m })))
-            }
-          >
-            加入{mealLabel}（{computed.length} 項）
-          </button>
-        </>
-      )}
+    <div className="ai-import ai-meal">
+      {dishes.length > 0 && <button type="button" className="home-fold-toggle ai-reply-toggle" aria-expanded={showReply}
+        onClick={() => setShowReply(!showReply)}>
+        <span className="grow">{showReply ? '收合 AI 回覆' : '查看或修改 AI 回覆'}</span>
+      </button>}
+      {(!dishes.length || showReply) && <>
+        {dishes.length > 0 && <p className="note">修改原文會重新解析餐點，並重設手動調整的份量和名稱。</p>}
+        <PromptAndPaste compact prompt={MEAL_PROMPT} text={value.text} onText={t => onChange(mealDraft(t))} what="餐點照片" />
+      </>}
+      {value.error && <p className="planner-error" role="alert">{value.error}</p>}
+      {checks.length > 0 && <details className="ai-questions" open={pending > 0}>
+        <summary>{pending ? `有 ${pending} 項需要確認` : `已確認 ${checks.length} 項`}</summary>
+        {checks.map(({ index, name, question, checked }) => <label key={index + question}>
+          <input type="checkbox" checked={checked.includes(question)}
+            onChange={e => update(index, { checked: e.target.checked ? [...checked, question] : checked.filter(q => q !== question) })} />
+          <span>{dishes.length > 1 && <strong>{name}　</strong>}{question}</span>
+        </label>)}
+      </details>}
+      {dishes.length > 0 && <>
+        <h3>確認實際食用份量</h3>
+        {dishes.map((d, i) => <DishEditor key={i} dish={d} index={i} onUpdate={patch => update(i, patch)}
+          onRemove={() => onChange({ ...value, rows: [], dishes: drafts.filter((_, j) => i !== j) })} />)}
+        {items.some(hasMacroGap) && <p className="note">缺少的營養素可稍後補填。</p>}
+        {valid && <MealPreview {...props.context} items={items} />}
+        <button className="btn primary block" style={{ marginTop: 12 }} disabled={props.saving || !valid}
+          onClick={() => props.onAdd(dishes.flatMap(dishEntries))}>
+          加入{mealLabel}（{drafts[0].legacy ? `${items.length} 項` : `${dishes.length} 道`}）
+        </button>
+      </>}
     </div>
   )
 }
