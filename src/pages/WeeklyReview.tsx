@@ -3,12 +3,12 @@ import { useState } from 'react'
 import { db } from '../db'
 import { addGoalRecord } from '../goals'
 import { useSettings } from '../hooks'
-import { addDays, isPositiveFinite, r0, ymd } from '../nutrition'
+import { addDays, isPositiveFinite, planBasis, r0, ymd } from '../nutrition'
 import { buildPlan, phasePreview } from '../plan'
 import { weeklyReview } from '../review'
 
 const signed = (n: number, digits = 2) => `${n > 0 ? '+' : ''}${n.toFixed(digits)}`
-const GO_LABEL = { diet: '前往飲食日誌', training: '前往訓練', body: '記錄體重' } as const
+const GO_LABEL = { diet: '前往飲食日誌', training: '前往訓練', body: '記錄體重', waist: '記錄腰圍' } as const
 
 /** 回顧需要的資料與結果；首頁的小芽提示也用同一份 */
 export function useWeeklyReview() {
@@ -46,12 +46,12 @@ export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
 
   // 轉為維持：熱量調回每日消耗，營養素依目前體重重算
   const { latest, count7 } = r.weight
-  const weight = latest?.weight
+  const weight = planBasis(data.bodyLogs, today).weight
   const showEnergy = r.goTo === 'body' && r.verdict !== 'need-weight'
   const age = settings.birthYear ? new Date().getFullYear() - settings.birthYear : undefined
   const plan =
     weight != null && settings.sex && age && settings.heightCm
-      ? buildPlan({ sex: settings.sex, age, heightCm: settings.heightCm, weight, tdee: settings.tdee, goalType: 'weight', targetWeight: weight, pace: 'gentle' })
+      ? buildPlan({ sex: settings.sex, age, heightCm: settings.heightCm, weight, tdee: settings.tdee, goalType: 'weight', targetWeight: weight, pace: 'gentle', hold: true })
       : null
   const next = plan?.ok
     ? { kcal: plan.kcal, protein: plan.protein, carbs: plan.carbs, fat: plan.fat }
@@ -71,14 +71,15 @@ export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
       }, settings)
       await db.settings.update('main', {
         kcalGoal: next.kcal, proteinGoal: next.protein, carbGoal: next.carbs, fatGoal: next.fat,
-        phase: 'maintain', goalType: 'weight', targetWeight, planStartDate: today, planStartWeight: weight,
+        phase: 'maintain', goalType: 'weight', targetWeight, planStartDate: today, planStartWeight: weight, calDeferUntil: undefined,
       })
     })
     setConfirming(false)
     setMsg(`已轉為維持階段：每日 ${next.kcal} kcal。`)
   }
 
-  const waistText = r.waist ? ` · 腰圍 ${signed(r.waist.change, 1)} cm` : ''
+  const recomp = settings.phase === 'recomp'
+  const waistText = r.waist && !recomp ? ` · 腰圍 ${signed(r.waist.change, 1)} cm` : ''
   const facts: [label: string, value: string, sub: string][] = [
     [
       '飲食',
@@ -102,9 +103,14 @@ export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
         `近 7 天 ${count7} 筆${r.weight.avg7 != null ? `，平均 ${r.weight.avg7.toFixed(1)} kg` : ''}${waistText}`,
       ].filter(Boolean).join(' · '),
     ],
+    ...(recomp ? [[
+      '腰圍',
+      r.waist ? `${signed(r.waist.change, 1)} cm` : '紀錄不足',
+      r.waist ? `近 28 天 ${r.waist.from.toFixed(1)} → ${r.waist.to.toFixed(1)} cm` : '近 28 天至少量兩次、相隔 10 天以上',
+    ] satisfies [string, string, string]] : []),
     [
       '肌力表現',
-      r.strength.compared ? (r.strength.dropped.length ? `${r.strength.dropped.length} 個動作下滑` : '持平或進步') : '還無法比較',
+      r.strength.compared ? (r.strength.dropped.length ? `${r.strength.dropped.length} 個動作下滑` : r.strength.state === 'down' ? '略為下滑' : '持平或進步') : '還無法比較',
       r.strength.compared
         ? r.strength.dropped.length
           ? r.strength.dropped.slice(0, 2).map((d) => `${d.name} −${d.pct}%`).join('、')
@@ -143,7 +149,7 @@ export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
           confirming ? (
             <div className="adjust-preview">
               <h3>轉為維持階段</h3>
-              <p>{phasePreview(today, latest.date, weight, weight)}</p>
+              <p>{phasePreview(today, weight, weight)}</p>
               <ul className="list">
                 {([
                   ['每日熱量目標', settings.kcalGoal, next.kcal, 'kcal'],
@@ -171,12 +177,12 @@ export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
         )}
         {r.goTo && r.verdict !== 'reached' && (
           <button className="btn block" style={{ marginTop: 10 }}
-            onClick={() => r.goTo === 'body' ? onNavigate('body', showEnergy ? 'energy' : 'measure') : onNavigate(r.goTo!)}
+            onClick={() => r.goTo === 'body' || r.goTo === 'waist' ? onNavigate('body', showEnergy ? 'energy' : 'measure') : onNavigate(r.goTo!)}
           >{showEnergy ? '前往能量分析' : GO_LABEL[r.goTo]}</button>
         )}
         {r.planChanged && <p className="note">這段期間在 {r.planChanged.slice(5)} 調整過計畫：飲食照每天當時的目標比，運動以調整後的為準。</p>}
         {r.changedToday && <p className="note">今天調整的計畫從今天起算，不影響這次的飲食與運動回顧。</p>}
-        <p className="note">回顧只提供建議，不會自己更改計畫。飲食和運動看到昨天為止的 7 天，體重和腰圍看最近 21 天的趨勢。</p>
+        <p className="note">回顧只提供建議，不會自己更改計畫。飲食和運動看到昨天為止的 7 天，體重{recomp ? '看最近 21 天、腰圍看最近 28 天' : '和腰圍看最近 21 天'}的趨勢。</p>
       </div>
     </section>
   )

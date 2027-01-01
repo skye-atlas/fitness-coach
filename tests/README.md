@@ -34,6 +34,8 @@
 
 新版另以 [daily-balance](./daily-balance.spec.ts) 驗證當日剩餘量及記完後的回顧，以 [preview](./preview.spec.ts) 核對四種新增方式的餐前預覽與實際寫入。[home-fold](./home-fold.spec.ts) 涵蓋首頁收合、展開與跨頁早餐確認，[meal-shortcuts](./meal-shortcuts.spec.ts) 驗證簡化新增入口與手動帶入舊資料。
 
+[recomp](./recomp.spec.ts) 涵蓋每日消耗校正與體態重組：不尋常飲食日的批次確認與還原、資料門檻與參考範圍、每次只調一半且最多 150 kcal、間隔 14 天、重組期間暫緩調低熱量的各種情況、規劃採用近 14 天平均、切換到重組的預覽與取消，以及每週回顧的判定結果。
+
 [reimport](./reimport.spec.ts) 測試單道或同批取代、跨分頁編輯衝突、交易失敗復原、餐點轉食譜與醬料缺值。[training-analysis](./training-analysis.spec.ts) 核對歷史動作比較、計次與計時、近期推薦與替換。[cardio](./cardio.spec.ts) 驗證同條件表現比較。
 
 [ai-dishes](./ai-dishes.spec.ts) 核對多道料理、舊格式與未送出草稿，驗證共食、湯汁、醬料、疑問提示與營養缺值。[dish-journal](./dish-journal.spec.ts) 涵蓋改名、合併、拆分、重用、同名餐點與整道刪除復原。[empty-meals](./empty-meals.spec.ts) 檢查空白餐次、營養缺值與小芽提醒。

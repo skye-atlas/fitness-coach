@@ -223,7 +223,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
           </section>
         })}
         {!logs.length && <p className="muted" style={{ marginTop: 10 }}>這天還沒有紀錄。</p>}
-        {!isToday && done === false && <p className="note">這天曾標為沒記完，未納入統計。</p>}
+        {!isToday && done === false && <p className="note">這天曾標為沒記完，未納入統計。補齊後可到「體態 → 能量分析」改為計入。</p>}
         {isToday && logs.length > 0 && (
           <div className="day-done">
             <button

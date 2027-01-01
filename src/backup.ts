@@ -75,7 +75,7 @@ const fields: { [T in Table]: Record<keyof Data[T][number], Check> } = {
     heightCm: optional(v => number(v) && v >= 120 && v <= 220), activity: optional(oneOf(...Object.keys(ACTIVITY))),
     goalType: optional(oneOf('weight', 'bodyFat')), targetWeight: optional(positive), pace: optional(oneOf('gentle', 'standard')),
     weeklyCardioMinutes: optional(nonnegative), tdeeSource: optional(oneOf('estimate', 'calibrated', 'manual')),
-    phase: optional(oneOf('cut', 'maintain')), planStartDate: optional(date), planStartWeight: optional(positive),
+    phase: optional(oneOf('cut', 'maintain', 'recomp')), calDeferUntil: optional(date), planStartDate: optional(date), planStartWeight: optional(positive),
   },
   breakfastOptions: { id, name, foodId: id, grams: positive, group: oneOf(...groups) },
   cardioLogs: {
@@ -99,7 +99,7 @@ const fieldNames: Record<string, string> = {
   weight: '重量', waist: '腰圍', bodyFat: '體脂率', sets: '訓練組數', reps: '次數或秒數', plan: '課表',
   kcalGoal: '每日熱量目標', tdee: '每日消耗', targetBodyFat: '目標體脂率', weeklyWorkoutGoal: '每週重訓目標',
   proteinGoal: '蛋白質目標', carbGoal: '碳水目標', fatGoal: '脂肪目標', sex: '性別', birthYear: '出生年', heightCm: '身高',
-  phase: '計畫階段', dietDone: '確認狀態', group: '早餐分類', activity: '日常活動量', minutes: '分鐘數',
+  phase: '計畫階段', calDeferUntil: '延後評估日期', dietDone: '確認狀態', group: '早餐分類', activity: '日常活動量', minutes: '分鐘數',
 }
 
 function checkFields(row: unknown, schema: Fields, where: string): asserts row is Row {

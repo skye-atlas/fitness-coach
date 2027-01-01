@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react'
 import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat, type Series } from '../components'
 import { db, type BodyLog, type Settings } from '../db'
 import { useLocalDay, useSettings } from '../hooks'
-import { addGoalRecord, goalSource, tdeeSourceLabel } from '../goals'
-import { addDays, CAL_MIN, CAL_WINDOW, calibrateTdee, daysBetween, isPositiveFinite, KCAL_PER_KG, movingAverage, r0, r1, recentWeight, ymd } from '../nutrition'
-import { buildPlan, milestones } from '../plan'
+import { addDays, daysBetween, isPositiveFinite, KCAL_PER_KG, movingAverage, r0, r1, recentWeight, ymd } from '../nutrition'
+import { milestones } from '../plan'
+import Energy from './Energy'
+import { useWeeklyReview } from './WeeklyReview'
 import './plan-layout.css'
 
 export default function Body({ intent }: { intent?: string }) {
@@ -86,6 +87,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   const nextIdx = steps.findIndex((m) => !m.reached)
   const next = steps[nextIdx]
   const showFatGoal = settings.goalType === 'bodyFat' && settings.phase !== 'maintain'
+  const cutting = (settings.phase ?? 'cut') === 'cut'
   const currentBf = bf && (!settings.planStartDate || bf.date >= settings.planStartDate) ? bf : undefined
   const waists = logs.filter((l) => l.waist != null && (!settings.planStartDate || l.date >= settings.planStartDate))
 
@@ -100,7 +102,7 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   // 預期線：從計畫起始日的體重出發，照目前的熱量赤字往下，到目標體重為止（維持階段或沒有赤字時不畫）
   const deficit = settings.tdee - settings.kcalGoal
   const expected: { x: number; y: number }[] = []
-  if (metric === 'weight' && pts.length >= 2 && settings.phase !== 'maintain' && deficit > 0 && settings.planStartDate && settings.planStartWeight) {
+  if (metric === 'weight' && pts.length >= 2 && cutting && deficit > 0 && settings.planStartDate && settings.planStartWeight) {
     const perDay = deficit / KCAL_PER_KG
     const floor = settings.targetWeight != null && settings.targetWeight < settings.planStartWeight ? settings.targetWeight : -Infinity
     const at = (d: string) => Math.max(floor, settings.planStartWeight! - perDay * daysBetween(settings.planStartDate!, d))
@@ -164,14 +166,16 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
         <h2>目標進度</h2>
         {showFatGoal && (
           <p className="body-fat-target num">
-            <strong>目標體脂率 {settings.targetBodyFat}%</strong>
+            <strong>{cutting ? '目標' : '長期參考'}體脂率 {settings.targetBodyFat}%</strong>
             <span>{currentBf ? `${currentBf.date} 測得 ${r1(currentBf.bodyFat!)}%` : '本階段尚未量測體脂率'}</span>
           </p>
         )}
         {settings.planStartDate && (
           <p className="note">本階段近 7 天 {count} 筆體重紀錄{!count && weighing ? `，上次量測於 ${weighing.date}。` : ''}</p>
         )}
-        {settings.phase === 'maintain' ? (
+        {settings.phase === 'recomp' ? (
+          <RecompProgress average={avg} />
+        ) : settings.phase === 'maintain' ? (
           <>
             <p>
               <strong>維持階段</strong>
@@ -273,165 +277,29 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
   )
 }
 
-// ── 能量分析 ─────────────────────────────────────────────
-
-function Energy({ today, logs, settings }: { today: string; logs: BodyLog[]; settings: Settings }) {
-  // 舊紀錄可能明確排除某天，餐點與標記都載入後才推算。
-  const diet = useLiveQuery(async () => {
-    const from = addDays(today, -(CAL_WINDOW - 1))
-    const [mealLogs, marks] = await Promise.all([
-      db.mealLogs.where('date').between(from, today, true, true).toArray(),
-      db.dayMarks.where('date').between(from, today, true, true).toArray(),
-    ])
-    return { mealLogs, marks }
-  }, [today])
-  const history = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
-  const [previewing, setPreviewing] = useState(false)
-  const [msg, setMsg] = useState('')
-
-  if (!diet) return null
-  const cal = calibrateTdee(logs, diet.mealLogs, today, diet.marks)
-  const newTdee = cal.ok ? Math.round(cal.tdee! / 10) * 10 : settings.tdee
-  const tdeeGap = newTdee - settings.tdee
-  const ready: [label: string, have: number, need: number, unit: string][] = [
-    ['體重紀錄', cal.weighDays, CAL_MIN.weighDays, '筆'],
-    ['體重紀錄的時間跨度', cal.spanDays, CAL_MIN.spanDays, '天'],
-    ['計入的飲食天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
-  ]
-
-  // 採用推算值後的熱量與營養素：目標和速度不變，只換每日消耗重算
-  const weight = [...logs].reverse().find((l) => l.weight != null)?.weight
-  const bodyFat = [...logs].reverse().find((l) => l.bodyFat != null)?.bodyFat
-  const age = settings.birthYear ? new Date().getFullYear() - settings.birthYear : undefined
-  const plan =
-    cal.ok && settings.sex && age && settings.heightCm && weight != null && settings.targetWeight
-      ? buildPlan({
-          sex: settings.sex, age, heightCm: settings.heightCm, weight, bodyFat, tdee: newTdee,
-          goalType: 'weight', pace: settings.pace ?? 'gentle',
-          // 維持階段沒有要減的重量：目標就是目前的體重，熱量會等於每日消耗
-          targetWeight: settings.phase === 'maintain' ? weight : settings.targetWeight,
-        })
-      : null
-  // 還沒用「規劃目標」建立過計畫：維持同樣的赤字，差額由碳水吸收
-  const fallbackKcal = Math.round((newTdee - (settings.tdee - settings.kcalGoal)) / 10) * 10
-  const next = plan?.ok
-    ? { kcal: plan.kcal, protein: plan.protein, carbs: plan.carbs, fat: plan.fat, notes: plan.notes }
-    : {
-        kcal: fallbackKcal, protein: settings.proteinGoal, fat: settings.fatGoal,
-        carbs: Math.max(0, Math.round((fallbackKcal - settings.proteinGoal * 4 - settings.fatGoal * 9) / 4)),
-        notes: ['還沒有用「規劃目標」建立計畫，這裡維持原本的每日赤字，蛋白質與脂肪不變，差額由碳水調整。'],
-      }
-  // 原值有效仍可能在取整或扣掉既有赤字時歸零，不允許用備用公式繞過計畫檢查。
-  const canAdjust = cal.ok && isPositiveFinite(newTdee) && (plan == null || plan.ok)
-    && isPositiveFinite(next.kcal) && [next.protein, next.carbs, next.fat].every(n => Number.isFinite(n) && n >= 0)
-  const rows: [label: string, from: number, to: number, unit: string][] = [
-    ['每日消耗', settings.tdee, newTdee, 'kcal'],
-    ['每日熱量目標', settings.kcalGoal, next.kcal, 'kcal'],
-    ['蛋白質', settings.proteinGoal, next.protein, 'g'],
-    ['碳水', settings.carbGoal, next.carbs, 'g'],
-    ['脂肪', settings.fatGoal, next.fat, 'g'],
-  ]
-
-  async function applyAdjust() {
-    if (!canAdjust || !previewing || tdeeGap === 0) return
-    const note = `近 ${cal.windowDays} 天計入 ${cal.loggedDays} 天飲食紀錄，平均攝取 ${r0(cal.avgIntake!)} kcal，體重每週 ${signed(cal.kgPerWeek!, 2)} kg`
-    await db.transaction('rw', db.settings, db.goalHistory, async () => {
-      await addGoalRecord({
-        date: today, kcalGoal: next.kcal, proteinGoal: next.protein, carbGoal: next.carbs, fatGoal: next.fat, tdee: newTdee,
-        startWeight: settings.planStartWeight ?? weight ?? 0, targetWeight: settings.targetWeight ?? 0,
-        source: 'calibrated', kind: 'adjust', note,
-      }, settings)
-      // 微調：起始日與起始體重不動，里程碑的進度延續
-      await db.settings.update('main', { tdee: newTdee, tdeeSource: 'calibrated', kcalGoal: next.kcal, proteinGoal: next.protein, carbGoal: next.carbs, fatGoal: next.fat })
-    })
-    setPreviewing(false)
-    setMsg(`已調整：每日消耗 ${newTdee} kcal、每日熱量目標 ${next.kcal} kcal，並記入目標歷史。`)
-  }
-
+/** 體態重組看腰圍和肌力，不列體重里程碑。結論和首頁的每週回顧是同一份 */
+function RecompProgress({ average }: { average?: number }) {
+  const { settings, review } = useWeeklyReview()
+  if (!review) return null
+  const { waist, strength } = review
+  const strengthText = strength.state === 'up' ? '進步' : strength.state === 'down' ? '下滑' : strength.state === 'flat' ? '持平' : '待累積'
   return (
-    <section className="card body-energy">
-      <h2>每日能量消耗</h2>
-      {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
-      <div className="grid3">
-        <Stat label="目前採用" value={r0(settings.tdee)} unit="kcal" />
-        <Stat label="依紀錄推算" value={canAdjust ? r0(cal.tdee!) : '—'} unit={canAdjust ? 'kcal' : undefined} />
-        <Stat label="每日攝取目標" value={r0(settings.kcalGoal)} unit="kcal" />
+    <>
+      <p>
+        <strong>體態重組</strong>
+        {settings.planStartDate && <span className="muted"> · {settings.planStartDate} 起</span>}
+      </p>
+      <div className="body-steps">
+        <Stat label="腰圍（近 28 天）" value={waist ? signed(waist.change) : '待量測'} unit={waist ? 'cm' : undefined} />
+        <Stat label="肌力表現" value={strengthText} />
+        <Stat label="7 日平均體重" value={average == null ? '待量測' : r1(average)} unit={average == null ? undefined : 'kg'} />
       </div>
-      <details className="plan-disclosure">
-        <summary>查看數值來源與計算方式</summary>
-        <p>目前採用的每日消耗來自{tdeeSourceLabel(settings)}，每日攝取目標來自{goalSource(settings, history).label}。兩者對應的計畫赤字為 {r0(Math.max(0, settings.tdee - settings.kcalGoal))} kcal。</p>
-        <p>推算採用近 {cal.windowDays} 天的飲食紀錄與體重變化。跨日後有記錄的日子會自動計入，漏記可能讓推算偏低。</p>
-        {canAdjust && <p>平均每日攝取 {r0(cal.avgIntake!)} − 每日體重變化 {signed(cal.kgPerWeek! / 7, 3)} kg × {KCAL_PER_KG} kcal ≈ {r0(cal.tdee!)} kcal。這是簡化的估算，體重也會受水分影響。</p>}
-      </details>
-
-      <h3>資料準備程度（近 {cal.windowDays} 天）</h3>
-      {ready.map(([label, have, need, unit]) => (
-        <div className="macro" key={label}>
-          <div className="row between">
-            <span>{have >= need ? '✓ ' : ''}{label}</span>
-            <span className="num muted">{have} / {need} {unit}</span>
-          </div>
-          <Bar value={have} max={need} />
-        </div>
-      ))}
-      {cal.partialDays > 0 && (
-        <p className="note">
-          另有 {cal.partialDays} 天未計入，包括今天尚未記完或過去曾標為沒記完的日期。
-        </p>
-      )}
-
-      {canAdjust ? (
-        <>
-          <h3>推算結果</h3>
-          <div className="grid2">
-            <Stat label="平均每日攝取" value={r0(cal.avgIntake!)} unit="kcal" />
-            <Stat label="體重趨勢" value={signed(cal.kgPerWeek!, 2)} unit="kg/週" />
-          </div>
-          {Math.abs(tdeeGap) > 100 ? (
-            <p className="tdee-alert" role="status">
-              依紀錄推算的每日消耗比目前採用的{tdeeGap > 0 ? '高' : '低'} {Math.abs(tdeeGap)} kcal。{tdeeGap < 0 ? '照目前的熱量目標，實際赤字比預期小，進度會比估算慢。' : '照目前的熱量目標，實際赤字比預期大。'}可以先預覽調整後的計畫再決定；不按確認就不會改動任何數字。
-            </p>
-          ) : (
-            <p className="muted" style={{ marginTop: 8 }}>推算值和目前採用的只差 {Math.abs(tdeeGap)} kcal，不建議為這點差距調整計畫，維持現狀即可。</p>
-          )}
-
-          {previewing ? (
-            <div className="adjust-preview">
-              <h3>調整後的計畫</h3>
-              <ul className="list">
-                {rows.map(([label, from, to, unit]) => (
-                  <li key={label}>
-                    <span className="grow">{label}</span>
-                    <span className="num">
-                      {from} → <strong>{to}</strong> {unit}
-                      {to !== from && <span className="muted">（{signed(to - from, 0)}）</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {next.notes.length > 0 && <ul className="planner-notes">{next.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-              <p className="note">目標體重、起始日與里程碑都不變，只是把熱量算得更貼近你實際的消耗。調整會記入目標歷史，過去的飲食日誌仍然對照當時的目標。</p>
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn grow" onClick={() => setPreviewing(false)}>維持目前計畫</button>
-                <button className="btn primary grow" onClick={applyAdjust}>確認調整</button>
-              </div>
-            </div>
-          ) : (
-            tdeeGap !== 0 && (
-              <button className="btn block" style={{ marginTop: 10 }} onClick={() => { setPreviewing(true); setMsg('') }}>
-                預覽調整後的計畫
-              </button>
-            )
-          )}
-        </>
-      ) : cal.invalidEnergy || cal.ok ? (
-        <p className="planner-error" role="alert">
-          {cal.reason ?? plan?.error ?? '調整後的熱量或營養數值無效。'}已保留原計畫。請核對近 {cal.windowDays} 天的體重、飲食熱量及紀錄日期。
-        </p>
-      ) : (
-        <p className="muted" style={{ marginTop: 10 }}>資料還不夠，暫時維持目前採用的數值。{cal.reason}沒記錄飲食的日子不會被當成 0 kcal，只是不計入。</p>
-      )}
-    </section>
+      <p className="review-verdict">
+        <strong>{review.headline}</strong>
+        <span>{review.detail}</span>
+      </p>
+      <p className="note">重組期間體重持平或微幅上升都正常，不設目標體重。每週量一次腰圍，固定在早上、同一個位置。</p>
+    </>
   )
 }
 
@@ -507,8 +375,8 @@ function EntryForm({ today, logs }: { today: string; logs: BodyLog[] }) {
  * 想看某個體脂率對應多少體重，再切到體脂率。
  */
 function Simulator({ latest, settings }: { latest: BodyLog[]; settings: Settings }) {
-  const maintain = settings.phase === 'maintain'
-  const planned = settings.planStartDate && !maintain ? settings.targetWeight : undefined
+  const hold = settings.phase === 'maintain' ? '維持體重' : settings.phase === 'recomp' ? '體態重組' : ''
+  const planned = settings.planStartDate && !hold ? settings.targetWeight : undefined
   const lastW = latest.find((l) => l.weight != null)?.weight
   const lastBf = latest.find((l) => l.bodyFat != null)?.bodyFat
   const [weight, setWeight] = useState(lastW ?? 60)
@@ -540,8 +408,8 @@ function Simulator({ latest, settings }: { latest: BodyLog[]; settings: Settings
     <details className="card">
       <summary>自由試算（不影響正式計畫）</summary>
       <p className="note">
-        {maintain
-          ? '你目前的計畫是維持體重，沒有要減的量；這裡只是假設「如果要減」的試算。'
+        {hold
+          ? `你目前的計畫是${hold}，沒有要減的量；這裡只是假設「如果要減」的試算。`
           : planned
             ? `從目前計畫的目標 ${r1(planned)} kg 開始，改這裡的數字不會動到計畫。`
             : '還沒有建立計畫，先用預設的目標體脂率試算。'}

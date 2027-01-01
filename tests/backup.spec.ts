@@ -86,6 +86,21 @@ test('匯出的備份可還原全部資料，重開後日誌沿用各日目標�
   await expect(page.getByRole('button', { name: /記完/ })).toHaveCount(0)
 })
 
+test('體態重組計畫與延後評估的日期可備份還原，無效日期在覆蓋前擋下', async ({ page }) => {
+  const recomp = structuredClone(backup) as { data: Record<string, unknown[]> }
+  recomp.data.settings = [{ id: 'main', ...plan, phase: 'recomp', goalType: 'bodyFat', calDeferUntil: '2026-03-16' }]
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify(recomp)))
+  const saved = await exportFile(page)
+  expect(saved.data.settings).toEqual(recomp.data.settings)
+  await importFile(page, Buffer.from(JSON.stringify(backup)))
+  expect((await exportFile(page)).data.settings).toEqual(data.settings)
+  await importFile(page, saved.buffer)
+  await checkRejected(page, recomp.data as unknown as typeof data, [
+    [{ ...backup, data: { ...recomp.data, settings: [{ ...recomp.data.settings[0] as object, calDeferUntil: '2026-13-40' }] } }, /設定/],
+  ])
+})
+
 test('匯入過程中寫入失敗，先前的紀錄與目標歷史完整保留', async ({ page }) => {
   await navigate(page, '設定')
   const initial = await exportFile(page)

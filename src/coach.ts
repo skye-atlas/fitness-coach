@@ -30,6 +30,8 @@ export interface CoachInput {
   breakfastPending: number
   dayDone: boolean
   weighedToday: boolean
+  /** 體態重組期間，超過一週沒有量腰圍 */
+  waistDue: boolean
   verdict: Verdict
 }
 
@@ -44,6 +46,9 @@ const VERDICT_TIPS: Partial<Record<Verdict, Omit<CoachTip, 'key' | 'action' | 'g
   drifting: { title: '體重還在變動', message: '維持階段的體重還在變動，回顧裡有說明下一步。' },
   recomp: { title: '方向是對的', message: '體重持平，但腰圍在縮小，方向是對的。', more: '有在重訓時，體重不一定跟著掉。先維持現狀。' },
   'on-track': { title: '照計畫進行中', message: '這週照計畫進行，維持現在的方式就好。', more: '不需要調整也是一種好結果。' },
+  'recomp-improving': { title: '體態在改善', message: '腰圍在縮小，肌力也維持住了，方向是對的。', more: '體重沒有下降也沒關係，照現在的方式就好。' },
+  'recomp-training': { title: '訓練有進步', message: '腰圍穩定、肌力在上升，照計畫繼續。' },
+  'recomp-check': { title: '先看一下狀況', message: '最近的腰圍或肌力和目標方向不同，回顧裡有說明先檢查什麼。', more: '不用急著少吃。' },
   stable: { title: '體重很穩定', message: '維持階段運作正常，照現在的方式就好。' },
 }
 
@@ -141,6 +146,13 @@ export function coachTips(i: CoachInput): CoachTip[] {
     tips.push({
       key: 'weight', title: '量一次體重吧', message: '體重紀錄再多幾筆，我才看得出趨勢。',
       more: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', go: { tab: 'body', param: 'measure' },
+    })
+  }
+
+  if (i.waistDue) {
+    tips.push({
+      key: 'waist', title: '量一次腰圍吧', message: '體態重組主要看腰圍，每週量一次就夠了。',
+      more: '固定在早上、同一個位置量，前後才好比較。', action: '記錄腰圍', go: { tab: 'body', param: 'measure' },
     })
   }
 

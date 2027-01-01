@@ -150,28 +150,42 @@ export function movingAverage(logs: BodyLog[]): { date: string; value: number }[
   })
 }
 
-export interface Calibration {
-  ok: boolean
-  reason?: string
-  invalidEnergy?: boolean
-  weighDays: number
-  /** 視窗內第一筆與最後一筆體重相隔幾天 */
-  spanDays: number
-  /** 有餐點紀錄且計入推算的天數 */
-  loggedDays: number
-  /** 有餐點紀錄但未計入推算的天數 */
-  partialDays: number
-  windowDays: number
-  avgIntake?: number
-  kgPerWeek?: number
-  tdee?: number
+/** 規劃目標時，體重與體脂率取最近幾天的平均（含今天） */
+export const BASIS_DAYS = 14
+
+export interface PlanBasis {
+  weight?: number
+  bodyFat?: number
+  /** 採用了哪些量測，給使用者看的說明 */
+  text: string
 }
 
-/** 校正需要的最少資料量 */
-export const CAL_MIN = { weighDays: 6, spanDays: 14, loggedDays: 14 }
-
-/** 反推每日消耗時往回看的天數（含今天） */
-export const CAL_WINDOW = 28
+/**
+ * 規劃用的體重與體脂率。單次體脂可以差到兩個百分點，推算的目標體重會跟著跳，所以用近期平均。
+ * 體脂率以同一天的體重加權，等於平均去脂體重除以平均體重。近期沒有量測時才退回最近一次。
+ */
+export function planBasis(logs: BodyLog[], today: string): PlanBasis {
+  const from = addDays(today, -(BASIS_DAYS - 1))
+  const past = logs.filter((l) => l.date <= today).sort((a, b) => b.date.localeCompare(a.date))
+  const weights = past.filter((l) => l.weight != null && isPositiveFinite(l.weight))
+  const fats = past.filter((l) => l.bodyFat != null)
+  const ws = weights.filter((l) => l.date >= from)
+  const fs = fats.filter((l) => l.date >= from)
+  const pairs = fs.filter((l) => l.weight != null)
+  const sum = (rows: BodyLog[], f: (l: BodyLog) => number) => rows.reduce((s, l) => s + f(l), 0)
+  const weight = ws.length ? sum(ws, (l) => l.weight!) / ws.length : weights[0]?.weight
+  const bodyFat = pairs.length ? sum(pairs, (l) => l.weight! * l.bodyFat!) / sum(pairs, (l) => l.weight!)
+    : fs.length ? sum(fs, (l) => l.bodyFat!) / fs.length : fats[0]?.bodyFat
+  const part = (label: string, value: number | undefined, unit: string, count: number, last?: string) =>
+    value == null ? '' : count ? `${label} ${r1(value)}${unit}（近 ${BASIS_DAYS} 天 ${count} 筆平均）` : `${label} ${r1(value)}${unit}（近 ${BASIS_DAYS} 天沒有量測，採用 ${last}）`
+  return {
+    weight, bodyFat,
+    text: [
+      part('體重', weight, ' kg', ws.length, weights[0]?.date),
+      part('體脂率', bodyFat, '%', pairs.length || fs.length, fats[0]?.date),
+    ].filter(Boolean).join('、'),
+  }
+}
 
 /** 攝取低於當天目標的這個比例時，提醒可能有漏記，不決定是否計入統計 */
 export const PARTIAL_RATIO = 0.6
@@ -193,36 +207,4 @@ export function intakeByDay(mealLogs: MealLog[], marks: DayMark[], today: string
     byDay.set(date, (byDay.get(date) ?? 0) + kcal)
   }
   return { byDay, partialDays: excluded.size }
-}
-
-/**
- * 用最近 28 天的體重趨勢（線性迴歸斜率）與平均攝取熱量反推 TDEE。
- * 資料不足時不給數字，避免被水分波動誤導。
- */
-export function calibrateTdee(bodyLogs: BodyLog[], mealLogs: MealLog[], today: string, marks: DayMark[]): Calibration {
-  const windowDays = CAL_WINDOW
-  const from = addDays(today, -(windowDays - 1))
-  const ws = bodyLogs.filter((l) => l.weight != null && l.date >= from && l.date <= today)
-  const { byDay, partialDays } = intakeByDay(mealLogs, marks, today, from, today)
-  const spanDays = ws.length ? daysBetween(ws[0].date, ws[ws.length - 1].date) : 0
-  const base = { weighDays: ws.length, spanDays, loggedDays: byDay.size, partialDays, windowDays }
-  if (ws.length < CAL_MIN.weighDays || spanDays < CAL_MIN.spanDays) {
-    return { ok: false, reason: `需要至少 ${CAL_MIN.weighDays} 次體重紀錄，且橫跨 ${CAL_MIN.spanDays} 天以上。`, ...base }
-  }
-  if (byDay.size < CAL_MIN.loggedDays) {
-    return { ok: false, reason: `需要至少 ${CAL_MIN.loggedDays} 天的飲食紀錄才能推算。`, ...base }
-  }
-  const xs = ws.map((l) => daysBetween(from, l.date))
-  const ys = ws.map((l) => l.weight!)
-  const mx = xs.reduce((a, b) => a + b, 0) / xs.length
-  const my = ys.reduce((a, b) => a + b, 0) / ys.length
-  const sxx = xs.reduce((s, x) => s + (x - mx) ** 2, 0)
-  const sxy = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0)
-  const slope = sxy / sxx // kg / 天
-  const avgIntake = [...byDay.values()].reduce((a, b) => a + b, 0) / byDay.size
-  const tdee = avgIntake - slope * KCAL_PER_KG
-  if (!isPositiveFinite(avgIntake) || !isPositiveFinite(tdee)) {
-    return { ok: false, ...base, invalidEnergy: true, reason: '平均攝取或推算消耗不是有效的正數。' }
-  }
-  return { ok: true, ...base, avgIntake, kgPerWeek: slope * 7, tdee }
 }

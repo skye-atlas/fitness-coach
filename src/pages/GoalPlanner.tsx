@@ -3,12 +3,16 @@ import { useRef, useState } from 'react'
 import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
 import { addGoalRecord, goalRecordLabel, goalSource, tdeeSourceLabel } from '../goals'
-import { KCAL_PER_KG, r0, r1, recentWeight, ymd } from '../nutrition'
+import { KCAL_PER_KG, planBasis, r0, r1, recentWeight, ymd } from '../nutrition'
 import {
   ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, phasePreview, PROTEIN_PER_KG,
   type Activity, type GoalType, type Pace, type Sex,
 } from '../plan'
 import './plan-layout.css'
+
+/** 計畫的方向；settings.phase 沒有值時視為減脂 */
+type Mode = NonNullable<Settings['phase']>
+const HOLD_LABEL = { maintain: '維持體重', recomp: '體態重組' } as const
 
 function PlanNumbers({ kcal, tdee, protein, carbs, fat }: {
   kcal: number; tdee: number; protein: number; carbs: number; fat: number
@@ -34,15 +38,21 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const bodyLogs = useLiveQuery(() => db.bodyLogs.orderBy('date').reverse().toArray(), []) ?? []
   const history = useLiveQuery(() => db.goalHistory.orderBy('date').reverse().toArray(), []) ?? []
   const { latest } = recentWeight(bodyLogs, today)
-  const weight = latest?.weight
-  const bodyFat = bodyLogs.find((l) => l.date <= today && l.bodyFat != null)?.bodyFat
+  const latestBodyFat = bodyLogs.find((l) => l.date <= today && l.bodyFat != null)?.bodyFat
+  // 規劃一律用近期平均，單次量測的起伏不會讓目標跟著跳
+  const basis = planBasis(bodyLogs, today)
+  const { weight, bodyFat } = basis
   const source = goalSource(settings, history)
+  // history 由新到舊；手動改過或校正過就不再是這份計算基準
+  const current = history.filter((h) => h.source !== 'workout').reduce<typeof history[number] | undefined>((a, h) => (!a || h.date > a.date || (h.date === a.date && h.id > a.id) ? h : a), undefined)
+  const planNote = current?.source === 'plan' ? current.note : undefined
 
   const [planning, setPlanning] = useState(false)
   const [goalType, setGoalType] = useState<GoalType>(settings.goalType ?? 'weight')
-  // 維持體重：不需要目標數字，熱量等於每日消耗
-  const [maintainMode, setMaintainMode] = useState(settings.phase === 'maintain')
-  const phaseChanged = !!settings.planStartDate && (settings.phase === 'maintain') !== maintainMode
+  // 維持體重與體態重組：不需要目標體重，熱量等於每日消耗
+  const [mode, setMode] = useState<Mode>(settings.phase ?? 'cut')
+  const hold = mode === 'cut' ? null : mode
+  const phaseChanged = !!settings.planStartDate && (settings.phase ?? 'cut') !== mode
   const [target, setTarget] = useState('')
   const [pace, setPace] = useState<Pace>(settings.pace ?? 'gentle')
   const [tdeeMode, setTdeeMode] = useState<'estimate' | 'current'>(settings.tdeeSource === 'calibrated' ? 'current' : 'estimate')
@@ -69,9 +79,14 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const tdee = tdeeMode === 'estimate' && estimate ? estimate.value : settings.tdee
 
   const targetNum = Number(target)
+  // 重組的目標體脂率是選填的長期參考，不影響熱量
+  const refBodyFat = mode === 'recomp' && target.trim() !== '' ? targetNum : undefined
+  const minBodyFat = MIN_BODY_FAT[sex ?? 'female']
+  const badRef = refBodyFat != null && !(refBodyFat >= minBodyFat && refBodyFat < 100)
   const plan =
-    profileDone && weight != null && maintainMode
-      ? buildPlan({ sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType: 'weight', pace, targetWeight: weight })
+    profileDone && weight != null && hold
+      ? badRef ? null
+      : buildPlan({ sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType: 'weight', pace, targetWeight: weight, hold: true })
       : profileDone && weight != null && target.trim() !== '' && targetNum > 0
         ? buildPlan({
             sex: sex!, age: age!, heightCm: heightCm!, weight, bodyFat, tdee, goalType, pace,
@@ -95,7 +110,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
 
   function openPlanner() {
     setGoalType(settings.goalType ?? 'weight')
-    setMaintainMode(settings.phase === 'maintain')
+    setMode(settings.phase ?? 'cut')
     setTarget(
       settings.goalType === 'bodyFat' ? String(settings.targetBodyFat) : settings.targetWeight ? String(settings.targetWeight) : '',
     )
@@ -114,37 +129,39 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   async function apply(choice: 'new' | 'adjust') {
     if (!plan?.ok || weight == null) return
     const kind = phaseChanged ? 'new' : choice
-    const targetWeight = Math.round(plan.targetWeight * 10) / 10
+    const targetWeight = mode === 'recomp' ? undefined : Math.round(plan.targetWeight * 10) / 10
+    const targetBodyFat = refBodyFat ?? plan.targetBodyFat
+    const note = [hold && HOLD_LABEL[hold], `依${basis.text}計算`].filter(Boolean).join('。')
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
       await save({
         kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
         tdee, tdeeSource: tdeeMode === 'estimate' ? 'estimate' : settings.tdeeSource,
-        goalType: maintainMode ? 'weight' : goalType, phase: maintainMode ? 'maintain' : 'cut',
-        pace, targetWeight, targetBodyFat: plan.targetBodyFat ?? settings.targetBodyFat,
+        goalType: refBodyFat != null ? 'bodyFat' : hold ? 'weight' : goalType, phase: mode,
+        pace, targetWeight, targetBodyFat: targetBodyFat ?? settings.targetBodyFat,
         weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio,
-        ...(kind === 'new' ? { planStartDate: today, planStartWeight: weight } : {}),
+        ...(kind === 'new' ? { planStartDate: today, planStartWeight: weight, calDeferUntil: undefined } : {}),
       })
       await addGoalRecord({
         date: today, kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
-        tdee, startWeight: kind === 'new' ? weight : (settings.planStartWeight ?? weight), targetWeight,
-        targetBodyFat: plan.targetBodyFat, source: 'plan', kind, weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio, ...(maintainMode ? { note: '維持體重' } : {}),
+        tdee, startWeight: kind === 'new' ? weight : (settings.planStartWeight ?? weight), targetWeight: targetWeight ?? 0,
+        targetBodyFat, source: 'plan', kind, weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio, note,
       }, settings)
     })
     setPlanning(false)
     setMsg(kind === 'new'
-      ? `新階段從今天開始：每日 ${plan.kcal} kcal，里程碑從 ${r1(weight)} kg 重新起算。`
+      ? `新階段從今天開始：每日 ${plan.kcal} kcal，${hold ? `起始體重 ${r1(weight)} kg` : `里程碑從 ${r1(weight)} kg 重新起算`}。`
       : `計畫已調整：每日 ${plan.kcal} kcal，原本的起始日與進度保留。`)
     // 規劃表單收起後頁面會變短，原本的位置會停在不相干的地方；捲回這張卡片，才看得到套用的結果
     requestAnimationFrame(() => planCard.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
 
   // 套用前列出和現行計畫不同的地方，避免不小心改到沒打算改的項目
-  const goalText = (maintain: boolean, type: GoalType, kg: number, bf?: number) =>
-    maintain ? `維持 ${r1(kg)} kg` : `${r1(kg)} kg${type === 'bodyFat' && bf ? `（體脂 ${bf}%）` : ''}`
+  const goalText = (m: Mode, type: GoalType, kg: number, bf?: number) =>
+    m === 'recomp' ? `體態重組${type === 'bodyFat' && bf ? `（參考體脂 ${bf}%）` : ''}` : m === 'maintain' ? `維持 ${r1(kg)} kg` : `${r1(kg)} kg${type === 'bodyFat' && bf ? `（體脂 ${bf}%）` : ''}`
   const diff: [label: string, from: string, to: string][] = plan?.ok && settings.planStartDate
     ? ([
-        ['目標', goalText(settings.phase === 'maintain', settings.goalType ?? 'weight', settings.targetWeight ?? 0, settings.targetBodyFat), goalText(maintainMode, goalType, plan.targetWeight, plan.targetBodyFat)],
-        ...(maintainMode || settings.phase === 'maintain' ? [] : [['減脂速度', PACE[settings.pace ?? 'gentle'].label, PACE[pace].label]]),
+        ['目標', goalText(settings.phase ?? 'cut', settings.goalType ?? 'weight', settings.targetWeight ?? 0, settings.targetBodyFat), goalText(mode, refBodyFat != null ? 'bodyFat' : hold ? 'weight' : goalType, plan.targetWeight, refBodyFat ?? plan.targetBodyFat)],
+        ...(hold || (settings.phase ?? 'cut') !== 'cut' ? [] : [['減脂速度', PACE[settings.pace ?? 'gentle'].label, PACE[pace].label]]),
         ['每日消耗', `${settings.tdee} kcal`, `${tdee} kcal`],
         ['每日熱量', `${settings.kcalGoal} kcal`, `${plan.kcal} kcal`],
         ['蛋白質', `${settings.proteinGoal} g`, `${plan.protein} g`],
@@ -208,13 +225,13 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         {(badYear || badHeight) && <p role="alert" className="planner-error">
           {badYear && `出生年請填 1920 到 ${currentYear} 之間的整數。`}{badHeight && '身高請填 120 到 220 cm。'}超出範圍的欄位尚未儲存。
         </p>}
-        {activity && <p className="note">{ACTIVITY[activity].label}：{ACTIVITY[activity].hint}。不確定就選低一級，高估活動量會讓計畫沒有效果。</p>}
+        {activity && <p className="note">{ACTIVITY[activity].label}：{ACTIVITY[activity].hint}。不確定時選最接近平常生活的一級；這只是起始估算，之後會用你的紀錄校正。</p>}
         <div className="grid3" style={{ marginTop: 10 }}>
-          <Stat label="目前體重" value={weight != null ? r1(weight) : '—'} unit={weight != null ? 'kg' : undefined} />
-          <Stat label="體脂率" value={bodyFat != null ? r1(bodyFat) : '—'} unit={bodyFat != null ? '%' : undefined} />
-          <Stat label="BMI" value={weight != null && heightCm && !badHeight ? r1(bmi(heightCm, weight)) : '—'} />
+          <Stat label="目前體重" value={latest?.weight != null ? r1(latest.weight) : '—'} unit={latest?.weight != null ? 'kg' : undefined} />
+          <Stat label="體脂率" value={latestBodyFat != null ? r1(latestBodyFat) : '—'} unit={latestBodyFat != null ? '%' : undefined} />
+          <Stat label="BMI" value={latest?.weight != null && heightCm && !badHeight ? r1(bmi(heightCm, latest.weight)) : '—'} />
         </div>
-        <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。</p>
+        <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。{basis.text && `規劃目標時採用${basis.text}。`}</p>
       </section>
 
       <section ref={planCard} className="card plan-card" aria-label="目前計畫" style={planning ? { borderColor: 'var(--accent)' } : undefined}>
@@ -222,7 +239,10 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
         {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
         {settings.planStartDate ? (
           <p className="plan-target">
-            {settings.phase !== 'maintain' && settings.goalType === 'bodyFat' ? (
+            {settings.phase === 'recomp' ? (
+              <><strong>體態重組</strong>
+                {settings.goalType === 'bodyFat' && <span className="muted">長期參考體脂率 {settings.targetBodyFat}%</span>}</>
+            ) : settings.phase !== 'maintain' && settings.goalType === 'bodyFat' ? (
               <><strong>目標體脂率 {settings.targetBodyFat}%</strong>
                 {settings.targetWeight != null && <span className="muted">推算體重 {r1(settings.targetWeight)} kg</span>}</>
             ) : (
@@ -242,6 +262,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           {settings.planStartDate && <p>本階段從 {settings.planStartDate} 開始{settings.planStartWeight != null && `，起始體重 ${r1(settings.planStartWeight)} kg`}。</p>}
           {settings.phase !== 'maintain' && curWeeks != null && <p>依最近體重估算，理論達成時間約 {curWeeks} 週。</p>}
           <p>數值來源：{source.label}</p>
+          {planNote && <p>計算基準：{planNote}。</p>}
           <p>每日消耗來自{tdeeSourceLabel(settings)}。</p>
         </details>
 
@@ -255,16 +276,29 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             {!profileDone && <p className="note" role="status">請先在上方填完性別、出生年、身高與活動量。</p>}
             {weight == null && <p className="note" role="status">請先到「體態」頁記錄一筆體重。</p>}
 
-            <Seg
-              value={maintainMode ? 'maintain' : goalType}
+            <div className="plan-modes"><Seg
+              value={hold ?? goalType}
               onChange={(v) => {
-                setMaintainMode(v === 'maintain')
-                if (v !== 'maintain') { setGoalType(v); setTarget('') }
+                if (v === 'maintain' || v === 'recomp') setMode(v)
+                else { setMode('cut'); setGoalType(v) }
+                setTarget('')
               }}
-              options={[{ value: 'weight', label: '目標體重' }, { value: 'bodyFat', label: '目標體脂率' }, { value: 'maintain', label: '維持體重' }]}
-            />
-            {maintainMode && <p className="note">維持體重：熱量等於每日消耗，不設赤字。蛋白質與脂肪仍依體重計算。</p>}
-            {!maintainMode && <>
+              options={[
+                { value: 'recomp', label: '體態重組' }, { value: 'weight', label: '目標體重' },
+                { value: 'bodyFat', label: '目標體脂率' }, { value: 'maintain', label: '維持體重' },
+              ]}
+            /></div>
+            {mode === 'recomp' && <>
+              <p className="note">體態重組：熱量等於每日消耗，不設目標體重。成效看腰圍和肌力，體重持平或微幅上升都正常。適合體重正常、想增肌減脂的人。</p>
+              <label className="field">
+                目標體脂率 %（選填，長期參考）
+                <input type="number" inputMode="decimal" step="0.1" value={target} aria-invalid={badRef} onChange={(e) => setTarget(e.target.value)} />
+              </label>
+              {badRef && <p className="planner-error" role="alert">目標體脂率請填 {minBodyFat}% 以上、小於 100%，或留空。</p>}
+              <p className="note">每週固定時間量一次腰圍，才能判斷有沒有進展。</p>
+            </>}
+            {mode === 'maintain' && <p className="note">維持體重：熱量等於每日消耗，不設赤字。蛋白質與脂肪仍依體重計算。</p>}
+            {!hold && <>
             <label className="field">
               {goalType === 'weight' ? '目標體重 kg' : `目標體脂率 %（不低於 ${MIN_BODY_FAT[sex ?? 'female']}%）`}
               <input type="number" inputMode="decimal" step="0.1" value={target} onChange={(e) => setTarget(e.target.value)} />
@@ -287,7 +321,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             />
             {tdeeMode === 'estimate' && estimate && (
               <p className="note">
-                公式估算約 {estimate.value} kcal，合理範圍 {estimate.low}–{estimate.high}。這只是起始值；累積兩到四週的體重與飲食紀錄後，請用體態頁的校正值重新規劃。
+                公式估算約 {estimate.value} kcal，合理範圍 {estimate.low}–{estimate.high}。這只是起始值；累積兩到四週的體重與飲食紀錄後，到體態頁的「能量分析」依紀錄校正。
               </p>
             )}
 
@@ -316,13 +350,13 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
               <div className="planner-result" role="status">
                 <h3>試算結果</h3>
                 <PlanNumbers kcal={plan.kcal} tdee={tdee} protein={plan.protein} carbs={plan.carbs} fat={plan.fat} />
-                <div className="grid3 plan-projection">
+                {!hold && <div className="grid3 plan-projection">
                   <Stat label="目標體重" value={r1(plan.targetWeight)} unit="kg" />
                   <Stat label="每日赤字" value={r0(plan.deficit)} unit="kcal" />
                   <Stat label="理論時間" value={plan.weeks != null ? `約 ${plan.weeks}` : '—'} unit={plan.weeks != null ? '週' : undefined} />
-                </div>
+                </div>}
                 {sex && age && heightCm && weight != null && (
-                  <p className="note">基礎代謝約 {r0(bmr(sex, age, heightCm, weight))} kcal · 每週約減 {plan.kgPerWeek.toFixed(2)} kg</p>
+                  <p className="note">基礎代謝約 {r0(bmr(sex, age, heightCm, weight))} kcal{!hold && ` · 每週約減 ${plan.kgPerWeek.toFixed(2)} kg`}</p>
                 )}
                 {otherPlan?.ok && (
                   <p className="planner-compare">
@@ -375,6 +409,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
               <p className="note" role="status">
                 {!profileDone ? '還不能套用：請先填完上方的個人資料。'
                   : weight == null ? '還不能套用：請先到「體態」頁記錄一筆體重。'
+                  : hold && !plan ? '還不能套用：請修正目標體脂率，或留空。'
                   : !plan ? `還不能套用：請輸入${goalType === 'weight' ? '目標體重' : '目標體脂率'}。`
                   : '還不能套用：請依上方的說明調整目標。'}
               </p>
@@ -392,13 +427,13 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                 {diff.length > 0 && <p className="note">沒列出的項目維持不變。</p>}
               </div>
             )}
-            {plan?.ok && latest?.weight != null && (
-              <p className="note">{settings.planStartDate && !phaseChanged ? '若選「開始新階段」，' : ''}{phasePreview(today, latest.date, latest.weight, plan.targetWeight)}</p>
+            {plan?.ok && weight != null && (
+              <p className="note">{settings.planStartDate && !phaseChanged ? '若選「開始新階段」，' : ''}{phasePreview(today, weight, mode === 'recomp' ? undefined : plan.targetWeight)}</p>
             )}
             {settings.planStartDate ? (
               <>
                 <p className="note">{phaseChanged
-                  ? '切換減脂與維持時會開始新階段，先前的紀錄仍會保留。'
+                  ? '切換計畫類型時會開始新階段，先前的紀錄仍會保留。'
                   : `「調整目前計畫」保留 ${settings.planStartDate} 起的進度。「開始新階段」會重新計算里程碑。`}</p>
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className={phaseChanged ? 'btn primary grow' : 'btn grow'} disabled={!plan?.ok} onClick={() => apply('new')}>開始新階段</button>

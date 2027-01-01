@@ -88,6 +88,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
         workout,
         breakfastPending: breakfast.pending.length, dayDone,
         weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
+        waistDue: settings.phase === 'recomp' && !bodyLogs.some((l) => l.waist != null && l.date > addDays(today, -7) && l.date <= today),
         verdict: review.verdict,
       })
     : [{ key: 'loading', title: '我看一下今天的紀錄', message: '…', action: '查看飲食', go: { tab: 'diet' } }]

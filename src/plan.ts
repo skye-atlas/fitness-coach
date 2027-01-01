@@ -13,9 +13,9 @@ export type Activity = 'sedentary' | 'light' | 'moderate' | 'active'
 export type Pace = 'gentle' | 'standard'
 export type GoalType = 'weight' | 'bodyFat'
 
-/** 設定與每週回顧使用同一個起點說明，避免將最近量測和七日平均混為一談。 */
-export function phasePreview(start: string, measured: string, weight: number, target: number) {
-  return `新階段從 ${start} 起算。起始體重 ${r1(weight)} kg（採用 ${measured} 最近一次量測），目標 ${r1(target)} kg。`
+/** 設定與每週回顧使用同一個起點說明。起始體重和熱量用同一份近期平均。 */
+export function phasePreview(start: string, weight: number, target?: number) {
+  return `新階段從 ${start} 起算。起始體重 ${r1(weight)} kg（近期平均），${target == null ? '不設目標體重' : `目標 ${r1(target)} kg`}。`
 }
 
 export const ACTIVITY: Record<Activity, { label: string; hint: string; factor: number }> = {
@@ -66,6 +66,8 @@ export interface PlanInput {
   targetWeight?: number
   targetBodyFat?: number
   pace: Pace
+  /** 維持體重或體態重組：熱量等於每日消耗，不必解釋為何沒有赤字 */
+  hold?: boolean
 }
 
 export interface Plan {
@@ -120,7 +122,11 @@ export function buildPlan(i: PlanInput): Plan {
   let kcal: number
   if (toLose <= 0.2) {
     kcal = i.tdee
-    notes.push('目前體重已達到或低於目標，熱量設為維持體重。')
+    if (!i.hold) notes.push('目前體重已達到或低於目標，熱量設為維持體重。')
+    if (kcal < base) {
+      kcal = base
+      notes.push(`每日消耗低於基礎代謝（約 ${Math.round(base)} kcal），熱量先用基礎代謝。請核對每日消耗是否合理。`)
+    }
   } else {
     kcal = i.tdee * (1 - Math.min(PACE[i.pace].deficit, MAX_DEFICIT))
     if (kcal < base) {

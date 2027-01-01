@@ -2,7 +2,7 @@ import { isCardio } from './cardio'
 import type { BodyLog, CardioLog, DayMark, Exercise, GoalRecord, MealLog, Settings, WorkoutSession } from './db'
 import { goalsOn, workoutGoalsOn } from './goals'
 import { addDays, daysBetween, intakeByDay, isPositiveFinite, KCAL_PER_KG, recentWeight } from './nutrition'
-import { e1rm } from './workout'
+import { strengthTrend, waistTrend, type StrengthTrend, type WaistTrend } from './trends'
 
 /**
  * 每週回顧：把過去一週的執行情況和體重趨勢放在一起，給一個結論。
@@ -32,11 +32,8 @@ const SLOW_RATIO = 0.5
 const STABLE = 0.0035
 /** 平均攝取和目標差多少 kcal 以內算「接近目標」 */
 const NEAR_KCAL = 100
-/** 主要動作的估計最大肌力掉多少算下滑 */
-const STRENGTH_DROP = 0.05
-/** 腰圍：趨勢期間內至少兩筆、相隔這麼多天，縮小達這個公分數才算「在下降」（量測誤差約 0.5 cm） */
-const WAIST_SPAN = 10
-const WAIST_DROP = 0.5
+/** 體態重組看腰圍的天數：變化慢，比體重多看一週，也和能量校正的視窗一致 */
+const RECOMP_WAIST_DAYS = 28
 
 export type Verdict =
   | 'no-data' // 幾乎沒有紀錄
@@ -51,6 +48,11 @@ export type Verdict =
   | 'slow-tdee' // 落後，但攝取接近目標
   | 'stable' // 維持階段：穩定
   | 'drifting' // 維持階段：體重在漂移
+  // 體態重組：看腰圍和肌力，不看體重有沒有下降
+  | 'recomp-improving' // 體態改善：腰圍下降，肌力維持或進步
+  | 'recomp-training' // 訓練進步：腰圍穩定，肌力進步
+  | 'recomp-watch' // 持續觀察：變化不明顯或資料不足
+  | 'recomp-check' // 需要檢視：肌力下滑，或腰圍和體重一起上升
 
 export interface Review {
   from: string
@@ -63,17 +65,16 @@ export interface Review {
   /** 今天才調整計畫：這次回顧仍以調整前的為準 */
   changedToday: boolean
   weight: { perWeek: number | null; expectedPerWeek: number | null; avg7: number | null; weighs: number; count7: number; latest?: BodyLog }
-  strength: { compared: number; dropped: { name: string; pct: number }[] }
+  strength: StrengthTrend
   /** 趨勢期間內腰圍的變化（最後一筆 − 第一筆）；紀錄不足時為 null */
-  waist: { change: number; from: number; to: number } | null
+  waist: WaistTrend | null
   verdict: Verdict
   /** 一句結論 */
   headline: string
   /** 補充說明與建議的下一步 */
   detail: string
   /** 建議前往的頁面 */
-  goTo?: 'diet' | 'training' | 'body'
-  maintain: boolean
+  goTo?: 'diet' | 'training' | 'body' | 'waist'
 }
 
 /** 線性迴歸斜率（每天變化量） */
@@ -82,21 +83,6 @@ function slope(points: { x: number; y: number }[]): number {
   const my = points.reduce((s, p) => s + p.y, 0) / points.length
   const sxx = points.reduce((s, p) => s + (p.x - mx) ** 2, 0)
   return sxx === 0 ? 0 : points.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0) / sxx
-}
-
-
-/** 各動作在某段期間內的最佳表現 */
-function bestByExercise(sessions: WorkoutSession[], from: string, to: string): Map<number, number> {
-  const out = new Map<number, number>()
-  for (const s of sessions) {
-    if (s.date < from || s.date > to) continue
-    for (const set of s.sets) {
-      if (!(set.weight > 0) || !(set.reps > 0)) continue
-      const v = e1rm(set.weight, set.reps)
-      if (v > (out.get(set.exerciseId) ?? 0)) out.set(set.exerciseId, v)
-    }
-  }
-  return out
 }
 
 export function weeklyReview(input: {
@@ -114,6 +100,7 @@ export function weeklyReview(input: {
   const to = addDays(today, -1)
   const from = addDays(to, -(DIET_DAYS - 1))
   const maintain = settings.phase === 'maintain'
+  const recomp = settings.phase === 'recomp'
 
   // ── 飲食：到昨天為止的 7 天，逐日對照當時的目標 ──
   const { byDay, partialDays } = intakeByDay(input.mealLogs, input.marks, today, from, to)
@@ -152,34 +139,20 @@ export function weeklyReview(input: {
     deficitSum += g.tdee - g.kcalGoal
   }
   const deficit = deficitSum / (daysBetween(trendFrom, today) + 1)
-  const expectedPerWeek = !maintain && deficit > 0 ? -(deficit * 7) / KCAL_PER_KG : maintain ? 0 : null
+  const expectedPerWeek = !maintain && !recomp && deficit > 0 ? -(deficit * 7) / KCAL_PER_KG : maintain ? 0 : null
 
-  // ── 腰圍：和體重看同一段期間，比較第一筆和最後一筆 ──
-  const waists = input.bodyLogs.filter((l) => l.waist != null && l.date >= trendFrom && l.date <= today).sort((a, b) => a.date.localeCompare(b.date))
-  const waist =
-    waists.length >= 2 && daysBetween(waists[0].date, waists[waists.length - 1].date) >= WAIST_SPAN
-      ? { change: waists[waists.length - 1].waist! - waists[0].waist!, from: waists[0].waist!, to: waists[waists.length - 1].waist! }
-      : null
+  // ── 腰圍：減脂和體重看同一段期間；重組看 28 天 ──
+  const recompFrom = addDays(today, -(RECOMP_WAIST_DAYS - 1))
+  const waist = waistTrend(input.bodyLogs, recomp ? recompFrom : trendFrom, today)
 
-  // ── 肌力表現：最近 14 天和之前 28 天都做過的動作，比較最佳表現 ──
-  const recent = bestByExercise(sessions, addDays(today, -13), today)
-  const earlier = bestByExercise(sessions, addDays(today, -41), addDays(today, -14))
-  const names = new Map(input.exercises.map((e) => [e.id, e.name]))
-  const dropped: { name: string; pct: number }[] = []
-  let compared = 0
-  for (const [id, now] of recent) {
-    const before = earlier.get(id)
-    if (!before) continue
-    compared += 1
-    const change = now / before - 1
-    if (change <= -STRENGTH_DROP) dropped.push({ name: names.get(id) ?? '動作', pct: Math.round(-change * 100) })
-  }
-  dropped.sort((a, b) => b.pct - a.pct)
+  // ── 肌力表現 ──
+  const strength = strengthTrend(sessions, input.exercises, today)
+  const { dropped } = strength
 
   // ── 結論 ──
   const weight = avg7
   const strengthNote =
-    dropped.length >= 2 && !maintain && deficit > 0
+    dropped.length >= 2 && !maintain && !recomp && deficit > 0
       ? `另外，${dropped.slice(0, 2).map((d) => d.name).join('、')}等 ${dropped.length} 個動作的表現比前幾週下滑，可能是赤字偏大或恢復不足，留意睡眠與蛋白質。`
       : ''
   let verdict: Verdict
@@ -187,13 +160,46 @@ export function weeklyReview(input: {
   let detail: string
   let goTo: Review['goTo']
 
-  const reached = !maintain && settings.targetWeight != null && settings.planStartWeight != null
+  const reached = !maintain && !recomp && settings.targetWeight != null && settings.planStartWeight != null
     && settings.planStartWeight > settings.targetWeight && avg7 != null && avg7 <= settings.targetWeight
 
   if (reached) {
     verdict = 'reached'
     headline = `7 日平均體重 ${avg7!.toFixed(1)} kg，已經到達目標 ${settings.targetWeight!.toFixed(1)} kg。`
     detail = '繼續維持赤字不是必要的。可以轉為維持階段，把熱量調回每日消耗。'
+  } else if (recomp) {
+    // 重組不以體重下降為目標，體重或飲食紀錄不足也能先看腰圍和肌力；只有減太快仍優先提醒
+    const gaining = perWeek != null && avg7 != null && perWeek > avg7 * STABLE
+    const waistText = waist && `腰圍 ${waist.from.toFixed(1)} → ${waist.to.toFixed(1)} cm`
+    if (perWeek != null && avg7 != null && perWeek < -avg7 * TOO_FAST) {
+      verdict = 'too-fast'
+      headline = `體重每週下降 ${Math.abs(perWeek).toFixed(2)} kg，超過體重的 1%，速度偏快。`
+      detail = '體態重組不需要快速減重，減太快比較容易流失肌肉。先確認有沒有吃到每日熱量目標。'
+      goTo = 'diet'
+    } else if (strength.state === 'down' || (waist?.state === 'up' && (gaining || strength.state === 'flat'))) {
+      verdict = 'recomp-check'
+      headline = strength.state === 'down' ? '需要檢視：主要動作的表現比前幾週下滑。' : '需要檢視：腰圍在上升。'
+      detail = strength.state === 'down'
+        ? `${dropped.length ? `${dropped.slice(0, 2).map((d) => d.name).join('、')}等動作退步較多。` : ''}先看睡眠、恢復和有沒有吃夠，再考慮減少訓練量。${waist?.state === 'up' ? '腰圍也在上升，' : ''}不急著改熱量。`
+        : `${waistText}${gaining ? `，體重每週 +${perWeek!.toFixed(2)} kg` : '，肌力沒有明顯進步'}。先核對飲食份量和訓練執行，再到能量分析看推算值。`
+      goTo = strength.state === 'down' ? 'training' : 'body'
+    } else if (waist?.state === 'down' && strength.state) {
+      verdict = 'recomp-improving'
+      headline = `體態改善：${waistText}，肌力${strength.state === 'up' ? '也在進步' : '維持住了'}。`
+      detail = '照目前的計畫繼續，體重持平或微幅上升都不需要減熱量。'
+    } else if (waist?.state === 'flat' && strength.state === 'up') {
+      verdict = 'recomp-training'
+      headline = '訓練進步：腰圍穩定，肌力在上升。'
+      detail = '訓練有效，維持目前的計畫。剛開始訓練時肌力進步不一定代表長肌肉，繼續看腰圍的走向。'
+    } else {
+      verdict = 'recomp-watch'
+      const missing = [!waist && '腰圍（至少兩筆、相隔 10 天）', !strength.state && '肌力（至少兩個動作隔兩週各做過一次）'].filter(Boolean).join('和')
+      headline = missing ? '持續觀察：還在累積資料。' : '持續觀察：目前變化還不明顯。'
+      detail = missing
+        ? `還缺${missing}的紀錄。每週固定時間量一次腰圍，就能看出走向。${waist?.state === 'down' ? '目前腰圍在下降，是好的方向。' : ''}`
+        : '體態重組的變化比較慢，先照計畫走，隔幾週再看。'
+      if (!waist) goTo = 'waist'
+    }
   } else if (avg7 == null && (latest || settings.planStartDate)) {
     verdict = 'need-weight'
     headline = '本階段近 7 天沒有體重紀錄。'
@@ -250,11 +256,11 @@ export function weeklyReview(input: {
     headline = `進度比預期慢，平均攝取比目標少 ${Math.round(-diff)} kcal。`
     detail = `過去 7 天計入 ${completeDays} 天的飲食紀錄。請先核對這些日期的餐點與份量，僅憑目前紀錄還無法判斷原因。`
     goTo = 'body'
-  } else if (waist && waist.change <= -WAIST_DROP && !dropped.length && perWeek <= weight * STABLE) {
+  } else if (waist?.state === 'down' && !dropped.length && perWeek <= weight * STABLE) {
     // 體重沒照預期降，但腰圍在縮小、肌力沒退步、體重也沒有明顯上升：有在重訓時常見，不該當成落後
     verdict = 'recomp'
     headline = `體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg，比預期的 ${expectedPerWeek.toFixed(2)} kg 慢，但腰圍從 ${waist.from.toFixed(1)} 降到 ${waist.to.toFixed(1)} cm。`
-    detail = `${compared ? '肌力表現也沒有退步，' : ''}比較像是脂肪在減少、同時保住肌肉，體重才沒有跟著掉。先照目前的計畫繼續，不需要減熱量。${diff != null && diff > NEAR_KCAL ? `這週平均攝取比目標多 ${Math.round(diff)} kcal，拉回目標會更穩。` : ''}`
+    detail = `${strength.compared ? '肌力表現也沒有退步，' : ''}比較像是脂肪在減少、同時保住肌肉，體重才沒有跟著掉。先照目前的計畫繼續，不需要減熱量。${diff != null && diff > NEAR_KCAL ? `這週平均攝取比目標多 ${Math.round(diff)} kcal，拉回目標會更穩。` : ''}`
   } else if (diff != null && diff > NEAR_KCAL) {
     verdict = 'slow-intake'
     headline = `進度比預期慢：體重每週 ${perWeek > 0.004 ? '+' : ''}${perWeek.toFixed(2)} kg，預期約 ${expectedPerWeek.toFixed(2)} kg。`
@@ -274,8 +280,8 @@ export function weeklyReview(input: {
     training: { strengthDays, strengthGoal: workoutGoals.strength, cardioMinutes, cardioGoal: workoutGoals.cardio },
     planChanged, changedToday: changes.includes(today),
     weight: { perWeek, expectedPerWeek, avg7, weighs: ws.length, count7, latest },
-    strength: { compared, dropped },
+    strength,
     waist,
-    verdict, headline, detail, goTo, maintain,
+    verdict, headline, detail, goTo,
   }
 }

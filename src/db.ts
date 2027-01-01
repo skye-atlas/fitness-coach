@@ -146,8 +146,13 @@ export interface Settings {
   weeklyCardioMinutes?: number
   /** TDEE 的來源：公式估算、體態頁校正、或手動輸入 */
   tdeeSource?: 'estimate' | 'calibrated' | 'manual'
-  /** 目前的階段：cut 減脂（沒有這欄時也視為減脂）、maintain 維持體重 */
-  phase?: 'cut' | 'maintain'
+  /**
+   * 目前的階段：cut 減脂（沒有這欄時也視為減脂）、maintain 維持體重、
+   * recomp 體態重組（熱量等於每日消耗，不設目標體重；goalType 是 bodyFat 時，目標體脂率只當長期參考）
+   */
+  phase?: 'cut' | 'maintain' | 'recomp'
+  /** 體態重組期間延後調低熱量，到這天再評估 */
+  calDeferUntil?: string
   /** 計畫生效日與當時的體重，里程碑由此起算 */
   planStartDate?: string
   planStartWeight?: number
@@ -179,7 +184,10 @@ export interface GoalRecord {
   note?: string
 }
 
-/** true 代表主動結束今天的紀錄。過去有飲食紀錄的日子自動計入，舊版明確標為 false 的日子除外。 */
+/**
+ * dietDone：今天是 true 代表主動結束紀錄。過去有飲食紀錄的日子自動計入；
+ * 校正前確認過的日子會留下標記，true 是確實吃這樣，false 是有漏記或重複、不納入統計。
+ */
 export interface DayMark {
   date: string // YYYY-MM-DD
   dietDone?: boolean

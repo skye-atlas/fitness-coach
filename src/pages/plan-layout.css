@@ -132,3 +132,7 @@ main .plan-disclosure > summary {
   .body-energy .grid3 .stat { padding-inline: 3px; }
   .body-energy .grid3 .stat-value { font-size: 15px; }
 }
+
+/* 四種計畫類型在手機寬度排成兩列 */
+.plan-modes .seg { display: grid; grid-template-columns: 1fr 1fr; }
+.plan-modes .seg button { min-height: 44px; }
