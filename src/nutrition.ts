@@ -42,6 +42,23 @@ export function macroText(m: PartialMacros): string {
  */
 export const isLegacyBlank = (m: PartialMacros) => m.kcal > 20 && m.protein === 0 && m.carbs === 0 && m.fat === 0
 
+/** 一筆紀錄的名稱；份量不是 1 份時加上倍率 */
+export const logName = (l: Pick<MealLog, 'name' | 'portion'>) => (l.portion != null && l.portion !== 1 ? `${l.name} ×${l.portion}` : l.name)
+
+/**
+ * 一筆紀錄的描述。食譜與固定早餐的描述是 App 產生的克數，跟著份量換算；
+ * AI 或自己寫的文字不改。營養數值被手動覆寫過時註明，避免克數和數值看起來互相矛盾。
+ */
+export function logDetail(l: MealLog): string {
+  if (!l.detail) return ''
+  const k = l.portion ?? 1
+  const generated = l.recipeId != null || l.slot != null
+  const text = k !== 1 && generated
+    ? l.detail.replace(/(\d+(?:\.\d+)?)(?=(?:g|mL)(?:＋|$))/g, (n) => String(Math.round(Number(n) * k * 10) / 10))
+    : l.detail
+  return l.edited ? `原始描述：${text}（數值已手動改過）` : text
+}
+
 /** 食材的計量單位文字 */
 export const unitOf = (food: Food | undefined) => (food?.unit === 'ml' ? 'mL' : 'g')
 

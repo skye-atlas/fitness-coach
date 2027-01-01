@@ -19,7 +19,7 @@ export default function Body({ onOpenDay }: { onOpenDay: (date: string) => void 
     <>
       <PageTitle icon="body" title="體態與目標" />
       <div className="subtabs" role="tablist">
-        {([['overview', '成長總覽'], ['energy', '能量與模擬']] as const).map(([value, label]) => (
+        {([['overview', '成長總覽'], ['energy', '能量分析']] as const).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>{label}</button>
         ))}
       </div>
@@ -29,7 +29,7 @@ export default function Body({ onOpenDay }: { onOpenDay: (date: string) => void 
         <>
           <DayConfirm onOpenDay={onOpenDay} />
           <Energy today={today} logs={logs} mealLogs={mealLogs} settings={settings} />
-          <Simulator latest={[...logs].reverse()} tdee={settings.tdee} intake={settings.kcalGoal} targetBf={settings.targetBodyFat} />
+          <Simulator latest={[...logs].reverse()} settings={settings} />
         </>
       )}
     </>
@@ -157,7 +157,7 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
             {avg != null && settings.planStartWeight != null && (
               <p className="muted">目前 7 日平均 {r1(avg)} kg（{signed(avg - settings.planStartWeight)} kg）</p>
             )}
-            <p className="note">維持階段看的是體重是否穩定。上下 1 kg 以內的起伏多半是水分，不需要調整；持續往同一個方向走兩三週，再到「能量與模擬」看推算值。</p>
+            <p className="note">維持階段看的是體重是否穩定。上下 1 kg 以內的起伏多半是水分，不需要調整；持續往同一個方向走兩三週，再到「能量分析」看推算值。</p>
           </>
         ) : steps.length ? (
           <>
@@ -441,37 +441,59 @@ function EntryForm({ today, logs }: { today: string; logs: BodyLog[] }) {
   )
 }
 
-function Simulator(props: { latest: BodyLog[]; tdee: number; intake: number; targetBf: number }) {
-  const lastW = props.latest.find((l) => l.weight != null)?.weight
-  const lastBf = props.latest.find((l) => l.bodyFat != null)?.bodyFat
+/**
+ * 自由試算：預設收合，從正式計畫的目標開始。有計畫時以目標體重為準，結果才會和設定頁的「目前計畫」一致；
+ * 想看某個體脂率對應多少體重，再切到體脂率。
+ */
+function Simulator({ latest, settings }: { latest: BodyLog[]; settings: Settings }) {
+  const maintain = settings.phase === 'maintain'
+  const planned = settings.planStartDate && !maintain ? settings.targetWeight : undefined
+  const lastW = latest.find((l) => l.weight != null)?.weight
+  const lastBf = latest.find((l) => l.bodyFat != null)?.bodyFat
   const [weight, setWeight] = useState(lastW ?? 60)
   const [bf, setBf] = useState(lastBf ?? 30)
-  const [target, setTarget] = useState(props.targetBf)
-  const [tdee, setTdee] = useState(props.tdee)
-  const [intake, setIntake] = useState(props.intake)
+  const [target, setTarget] = useState(settings.targetBodyFat)
+  const [mode, setMode] = useState<'weight' | 'bodyFat'>(planned ? 'weight' : 'bodyFat')
+  const [targetKg, setTargetKg] = useState(planned ?? lastW ?? 60)
+  const [tdee, setTdee] = useState(settings.tdee)
+  const [intake, setIntake] = useState(settings.kcalGoal)
   const [lbmDelta, setLbmDelta] = useState(0)
 
   useEffect(() => { if (lastW != null) setWeight(lastW) }, [lastW])
   useEffect(() => { if (lastBf != null) setBf(lastBf) }, [lastBf])
-  useEffect(() => setTarget(props.targetBf), [props.targetBf])
-  useEffect(() => setTdee(props.tdee), [props.tdee])
-  useEffect(() => setIntake(props.intake), [props.intake])
+  useEffect(() => setTarget(settings.targetBodyFat), [settings.targetBodyFat])
+  useEffect(() => { setMode(planned ? 'weight' : 'bodyFat'); if (planned) setTargetKg(planned) }, [planned])
+  useEffect(() => setTdee(settings.tdee), [settings.tdee])
+  useEffect(() => setIntake(settings.kcalGoal), [settings.kcalGoal])
 
   const fat = (weight * bf) / 100
   const lbm = weight - fat
-  const valid = target > 0 && target < bf && bf < 100
-  const targetWeight = (lbm + lbmDelta) / (1 - target / 100)
-  const fatToLose = fat - (targetWeight * target) / 100
+  const targetWeight = mode === 'weight' ? targetKg : (lbm + lbmDelta) / (1 - target / 100)
+  const fatToLose = weight - targetWeight + lbmDelta
+  const endBf = targetWeight > 0 ? ((fat - fatToLose) / targetWeight) * 100 : 0
+  const valid = bf > 0 && bf < 100 && (mode === 'weight' ? targetKg > 0 && targetKg < weight && endBf > 0 : target > 0 && target < bf)
   const deficit = tdee - intake
   const weeks = deficit > 0 ? (fatToLose * KCAL_PER_KG) / (deficit * 7) : Infinity
 
   return (
-    <section className="card">
-      <h2>減脂情境模擬</h2><p className="note">此處調整僅用於試算。正式目標在設定頁編輯。</p><p>{lastW == null || lastBf == null ? '缺少的測量值以示例參數試算。' : '起始參數採用最近的體重與體脂紀錄。'}</p><details><summary>調整模擬參數</summary>
+    <details className="card">
+      <summary>自由試算（不影響正式計畫）</summary>
+      <p className="note">
+        {maintain
+          ? '你目前的計畫是維持體重，沒有要減的量；這裡只是假設「如果要減」的試算。'
+          : planned
+            ? `從目前計畫的目標 ${r1(planned)} kg 開始，改這裡的數字不會動到計畫。`
+            : '還沒有建立計畫，先用預設的目標體脂率試算。'}
+        正式目標在設定頁編輯。
+      </p>
+      {(lastW == null || lastBf == null) && <p className="note">還沒有{lastW == null ? '體重' : ''}{lastW == null && lastBf == null ? '與' : ''}{lastBf == null ? '體脂' : ''}紀錄，先用範例數字代替，結果不代表你的狀況。</p>}
+      <Seg value={mode} onChange={setMode} options={[{ value: 'weight', label: '目標體重' }, { value: 'bodyFat', label: '目標體脂率' }]} />
       <div className="grid3">
         <label className="field">目前體重 kg<NumInput value={weight} step={0.1} onChange={setWeight} /></label>
         <label className="field">目前體脂 %<NumInput value={bf} step={0.1} onChange={setBf} /></label>
-        <label className="field">目標體脂 %<NumInput value={target} step={0.5} onChange={setTarget} /></label>
+        {mode === 'weight'
+          ? <label className="field">目標體重 kg<NumInput key="kg" value={targetKg} step={0.1} onChange={setTargetKg} /></label>
+          : <label className="field">目標體脂 %<NumInput key="bf" value={target} step={0.5} onChange={setTarget} /></label>}
       </div>
       <div className="grid3" style={{ marginTop: 10 }}>
         <label className="field">TDEE kcal<NumInput value={tdee} step={10} onChange={setTdee} /></label>
@@ -487,25 +509,26 @@ function Simulator(props: { latest: BodyLog[]; tdee: number; intake: number; tar
         </label>
       </div>
       <p className="muted" style={{ marginTop: 10 }}>
-        目前脂肪 {r1(fat)} kg · 去脂體重 {r1(lbm)} kg
+        目前脂肪約 {r1(fat)} kg · 去脂體重約 {r1(lbm)} kg
       </p>
-      </details>
       {valid ? (
         <div className="grid2 sim-results">
-          <Stat label="理論目標體重" value={targetWeight.toFixed(2)} unit="kg" />
-          <Stat label="需減少脂肪" value={fatToLose.toFixed(2)} unit="kg" />
+          {mode === 'weight'
+            ? <Stat label="屆時體脂率" value={`約 ${r1(endBf)}`} unit="%" />
+            : <Stat label="預估目標體重" value={`約 ${r1(targetWeight)}`} unit="kg" />}
+          <Stat label="需減少脂肪" value={`約 ${r1(fatToLose)}`} unit="kg" />
           <Stat label="每日熱量赤字" value={r0(deficit)} unit="kcal" />
-          <Stat label="理論所需時間" value={Number.isFinite(weeks) ? r0(Math.ceil(weeks)) : '—'} unit="週" />
+          <Stat label="理論所需時間" value={Number.isFinite(weeks) ? `約 ${r0(Math.ceil(weeks))}` : '—'} unit="週" />
         </div>
       ) : (
-        <p className="muted">目標體脂率需低於目前體脂率。</p>
+        <p className="muted">{mode === 'weight' ? '目標體重要低於目前體重，而且不能超過可減少的脂肪量。' : '目標體脂率需低於目前體脂率。'}</p>
       )}
       {valid && deficit <= 0 && <p className="muted" style={{ marginTop: 8 }}>目前攝取不低於 TDEE，沒有熱量赤字。</p>}
       <p className="note">
         簡化線性模型（每公斤脂肪約 7700 kcal），未納入代謝適應與水分波動，實際通常比估算慢。
         家用體脂計的體脂率誤差可達數個百分點，建議搭配腰圍與體重趨勢一起判斷。
       </p>
-    </section>
+    </details>
   )
 }
 

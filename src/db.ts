@@ -53,6 +53,10 @@ export interface MealLog {
   recipeId?: number
   /** 資料來源；'ai' 表示由 AI 回覆匯入的估算值，沒標的是手動、食譜或食材計算 */
   source?: 'ai'
+  /** 份量倍率；kcal 與營養素已經乘過，name 與 detail 是 1 份的描述。沒有這欄就是 1 份 */
+  portion?: number
+  /** 營養數值被手動覆寫過，和 detail 的食材克數不再對得起來 */
+  edited?: boolean
   /** 由固定早餐一鍵記錄寫入時標記是哪一項（drink / egg / yogurt / fruit） */
   slot?: string
 }
@@ -104,6 +108,8 @@ export interface WorkoutSession {
   /** 預定課表（計畫）；sets 才是實際完成的紀錄 */
   plan?: PlanItem[]
   sets: WorkoutSet[]
+  /** 使用者按了「完成訓練」或提前結束；沒做完課表也算完成，不再提醒續練 */
+  finished?: boolean
 }
 
 export interface Settings {
@@ -149,9 +155,12 @@ export interface GoalRecord {
   targetBodyFat?: number
   /**
    * 這筆是怎麼來的：規劃目標算出來的（舊紀錄沒有這欄，同樣視為 plan）、在進階設定手動改的、
-   * 依體態頁的推算值校正的，或第一次留歷史時補存的「在那之前的數值」。
+   * 依體態頁的推算值校正的、只改了運動安排的，或第一次留歷史時補存的「在那之前的數值」。
    */
-  source?: 'plan' | 'manual' | 'calibrated' | 'baseline'
+  source?: 'plan' | 'manual' | 'calibrated' | 'workout' | 'baseline'
+  /** 當時的運動安排；較早的紀錄沒有存。有氧 null 代表當時沒有設定 */
+  weeklyWorkoutGoal?: number
+  weeklyCardioMinutes?: number | null
   /** new：開始新階段，起始日與起始體重從這天重新起算；adjust：微調，進度延續（舊紀錄沒有這欄，視為 new） */
   kind?: 'new' | 'adjust'
   /** 調整的依據，例如校正時用的平均攝取與體重趨勢 */

@@ -34,7 +34,7 @@ const NUTRITION: NumericKey[] = ['kcalGoal', 'proteinGoal', 'carbGoal', 'fatGoal
 /**
  * 手動調整目標數值。先改草稿、按儲存才生效：
  * 儲存前會用和「規劃目標」相同的限制檢查一次，超出時列出原因並要求確認；
- * 熱量、營養素或每日消耗有變動時，同樣留一筆目標歷史。
+ * 熱量、營養素、每日消耗或每週重訓天數有變動時，同樣留一筆目標歷史。
  */
 function ManualGoals({ settings }: { settings: Settings }) {
   const today = ymd(new Date())
@@ -59,17 +59,18 @@ function ManualGoals({ settings }: { settings: Settings }) {
   async function save() {
     if (warnings.length && !window.confirm(`這組數值超出規劃目標時會套用的限制：\n\n${warnings.map((w) => '・' + w).join('\n')}\n\n確定要照這組數值儲存嗎？`)) return
     const nutritionChanged = NUTRITION.some((k) => draft[k] !== settings[k])
+    const workoutChanged = draft.weeklyWorkoutGoal !== settings.weeklyWorkoutGoal
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
-      if (nutritionChanged) {
+      if (nutritionChanged || workoutChanged) {
         await addGoalRecord({
           date: today, kcalGoal: draft.kcalGoal, proteinGoal: draft.proteinGoal, carbGoal: draft.carbGoal, fatGoal: draft.fatGoal,
           tdee: draft.tdee, startWeight: weight ?? settings.planStartWeight ?? 0, targetWeight: settings.targetWeight ?? 0,
-          targetBodyFat: draft.targetBodyFat, source: 'manual', kind: 'adjust',
+          targetBodyFat: draft.targetBodyFat, source: nutritionChanged ? 'manual' : 'workout', kind: 'adjust', weeklyWorkoutGoal: draft.weeklyWorkoutGoal,
         }, settings)
       }
       await db.settings.put({ ...settings, ...draft, ...(draft.tdee !== settings.tdee ? { tdeeSource: 'manual' as const } : {}) })
     })
-    setMsg(nutritionChanged ? '已儲存，並記入目標歷史。' : '已儲存。')
+    setMsg(nutritionChanged || workoutChanged ? '已儲存，並記入目標歷史。' : '已儲存。')
   }
 
   return (

@@ -1,6 +1,6 @@
 import { isCardio } from './cardio'
 import type { BodyLog, CardioLog, DayMark, Exercise, GoalRecord, MealLog, Settings, WorkoutSession } from './db'
-import { goalsOn } from './goals'
+import { goalsOn, workoutGoalsOn } from './goals'
 import { addDays, daysBetween, KCAL_PER_KG, movingAverage } from './nutrition'
 import { e1rm } from './workout'
 
@@ -55,7 +55,12 @@ export interface Review {
   from: string
   to: string
   diet: { completeDays: number; partialDays: number; avgIntake: number | null; goal: number; diff: number | null }
+  /** 和飲食同一段期間（到昨天為止的 7 天），目標用期間最後一天生效的安排 */
   training: { strengthDays: number; strengthGoal: number; cardioMinutes: number; cardioGoal: number | null }
+  /** 期間內最後一次調整計畫的日期；沒有調整過是 null */
+  planChanged: string | null
+  /** 今天才調整計畫：這次回顧仍以調整前的為準 */
+  changedToday: boolean
   weight: { perWeek: number | null; expectedPerWeek: number | null; avg7: number | null; weighs: number }
   strength: { compared: number; dropped: { name: string; pct: number }[] }
   /** 趨勢期間內腰圍的變化（最後一筆 − 第一筆）；紀錄不足時為 null */
@@ -127,15 +132,17 @@ export function weeklyReview(input: {
     }
   }
   const avgIntake = completeDays ? intakeSum / completeDays : null
-  const goal = completeDays ? goalSum / completeDays : settings.kcalGoal
+  const goal = completeDays ? goalSum / completeDays : goalsOn(to, history, settings).kcalGoal
   const diff = avgIntake != null ? avgIntake - goal : null
 
-  // ── 訓練：最近 7 天（含今天） ──
-  const tFrom = addDays(today, -6)
-  const strengthDays = new Set(sessions.filter((s) => s.date >= tFrom && s.date <= today && s.sets.length > 0).map((s) => s.date)).size
+  // ── 訓練：和飲食同一段期間，今天還沒過完不算 ──
+  const strengthDays = new Set(sessions.filter((s) => s.date >= from && s.date <= to && s.sets.length > 0).map((s) => s.date)).size
   const cardioMinutes = input.cardio
-    .filter((l) => l.date >= tFrom && l.date <= today && isCardio(l.activity))
+    .filter((l) => l.date >= from && l.date <= to && isCardio(l.activity))
     .reduce((s, l) => s + l.minutes, 0)
+  const workoutGoals = workoutGoalsOn(to, history, settings)
+  const changes = history.filter((h) => h.source !== 'baseline' && h.date >= from && h.date <= today).map((h) => h.date).sort()
+  const planChanged = changes.filter((d) => d <= to).pop() ?? null
 
   // ── 體重趨勢 ──
   const wFrom = addDays(today, -(TREND_DAYS - 1))
@@ -147,7 +154,14 @@ export function weeklyReview(input: {
   const perWeek = enoughWeight ? slope(ws.map((l) => ({ x: daysBetween(wFrom, l.date), y: l.weight! }))) * 7 : null
   const ma = movingAverage(input.bodyLogs.filter((l) => l.date <= today).sort((a, b) => a.date.localeCompare(b.date)))
   const avg7 = ma.length ? ma[ma.length - 1].value : null
-  const deficit = settings.tdee - settings.kcalGoal
+  // 預期速度用每一天當時的計畫平均，今天改目標才不會回頭改寫過去三週的評價；新階段只從起始日算起
+  const planFrom = settings.planStartDate && settings.planStartDate > trendFrom && settings.planStartDate <= today ? settings.planStartDate : trendFrom
+  let deficitSum = 0
+  for (let d = planFrom; d <= today; d = addDays(d, 1)) {
+    const g = goalsOn(d, history, settings)
+    deficitSum += g.tdee - g.kcalGoal
+  }
+  const deficit = deficitSum / (daysBetween(planFrom, today) + 1)
   const expectedPerWeek = !maintain && deficit > 0 ? -(deficit * 7) / KCAL_PER_KG : maintain ? 0 : null
 
   // ── 腰圍：和體重看同一段期間，比較第一筆和最後一筆 ──
@@ -256,7 +270,8 @@ export function weeklyReview(input: {
   return {
     from, to,
     diet: { completeDays, partialDays, avgIntake, goal, diff },
-    training: { strengthDays, strengthGoal: settings.weeklyWorkoutGoal, cardioMinutes, cardioGoal: settings.weeklyCardioMinutes ?? null },
+    training: { strengthDays, strengthGoal: workoutGoals.strength, cardioMinutes, cardioGoal: workoutGoals.cardio },
+    planChanged, changedToday: changes.includes(today),
     weight: { perWeek, expectedPerWeek, avg7, weighs: ws.length },
     strength: { compared, dropped },
     waist,

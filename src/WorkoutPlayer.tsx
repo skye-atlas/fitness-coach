@@ -188,10 +188,17 @@ export default function WorkoutPlayer(props: {
     const id = selectedExercise?.id
     if (!id) return
     const next = [...plan, { exerciseId: id, sets: addSets, reps: '10–12' }]
-    await db.sessions.update(session.id, { plan: next })
+    // 加了新動作就是還要繼續練，不再算已完成
+    await db.sessions.update(session.id, { plan: next, finished: undefined })
     setAdding(false)
     setAddId(0)
     go(next.length - 1)
+  }
+
+  /** 完成訓練：課表沒做完也算數，之後不再提醒續練 */
+  async function finish() {
+    if (session.sets.length) await db.sessions.update(session.id, { finished: true })
+    onClose()
   }
 
   const hint = item && prev && !timed ? progressionHint(prev.sets, item.reps) : ''
@@ -200,7 +207,7 @@ export default function WorkoutPlayer(props: {
     <div className="wp" role="dialog" aria-modal="true" aria-label="訓練模式">
       <div className="wp-inner">
         <header className="wp-top">
-          <button className="wp-ghost" onClick={onClose}>結束</button>
+          <button className="wp-ghost" onClick={onClose} aria-label="先離開，之後可以繼續">離開</button>
           <div className="wp-progress">
             <small>{session.title ?? '訓練'}</small>
             <strong>{plan.length ? `動作 ${idx + 1} / ${plan.length}` : '尚未加入動作'}</strong>
@@ -340,11 +347,12 @@ export default function WorkoutPlayer(props: {
             <footer className="wp-nav">
               <button className="wp-ghost" disabled={idx === 0} onClick={() => go(idx - 1)}>上一個</button>
               {isLast ? (
-                <button className={exerciseDone ? 'wp-primary' : 'wp-ghost'} onClick={onClose}>完成訓練</button>
+                <button className={exerciseDone ? 'wp-primary' : 'wp-ghost'} onClick={finish}>完成訓練</button>
               ) : (
                 <button className={exerciseDone ? 'wp-primary' : 'wp-ghost'} onClick={() => go(idx + 1)}>下一個動作</button>
               )}
             </footer>
+            {!isLast && session.sets.length > 0 && <button className="wp-link" onClick={finish}>就練到這裡，提前完成</button>}
           </>
         )}
       </div>

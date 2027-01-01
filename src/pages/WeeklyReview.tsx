@@ -87,7 +87,7 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
       '體重',
       r.weight.perWeek != null ? `每週 ${signed(r.weight.perWeek)} kg` : '紀錄不足',
       r.weight.perWeek != null
-        ? `${r.weight.expectedPerWeek != null ? `預期 ${signed(r.weight.expectedPerWeek)} kg · ` : ''}7 日平均 ${r.weight.avg7?.toFixed(1) ?? '—'} kg${waistText}`
+        ? `近 21 天 · ${r.weight.expectedPerWeek != null ? `預期 ${signed(r.weight.expectedPerWeek)} kg · ` : ''}7 日平均 ${r.weight.avg7?.toFixed(1) ?? '—'} kg${waistText}`
         : `近 21 天 ${r.weight.weighs} 筆${waistText}`,
     ],
     [
@@ -153,7 +153,9 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
       {r.goTo && r.verdict !== 'reached' && (
         <button className="btn block" style={{ marginTop: 10 }} onClick={() => onNavigate(r.goTo!)}>{GO_LABEL[r.goTo]}</button>
       )}
-      <p className="note">回顧只提供建議，不會自己更改計畫。飲食看到昨天為止的 7 天，體重和腰圍看最近 21 天的趨勢。</p>
+      {r.planChanged && <p className="note">這段期間在 {r.planChanged.slice(5)} 調整過計畫：飲食照每天當時的目標比，運動以調整後的為準。</p>}
+      {r.changedToday && <p className="note">今天調整的計畫從今天起算，不影響這次的飲食與運動回顧。</p>}
+      <p className="note">回顧只提供建議，不會自己更改計畫。飲食和運動看到昨天為止的 7 天，體重和腰圍看最近 21 天的趨勢。</p>
     </section>
   )
 }

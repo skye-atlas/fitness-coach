@@ -68,6 +68,11 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
     setTarget(
       settings.goalType === 'bodyFat' ? String(settings.targetBodyFat) : settings.targetWeight ? String(settings.targetWeight) : '',
     )
+    // 每次打開都重新帶入現行計畫：表單第一次建立時設定還沒讀完，留著初始值會把原本的安排蓋成預設值
+    setPace(settings.pace ?? 'gentle')
+    setTdeeMode(settings.tdeeSource === 'calibrated' || settings.tdeeSource === 'manual' ? 'current' : 'estimate')
+    setStrength(settings.weeklyWorkoutGoal)
+    setCardio(settings.weeklyCardioMinutes ?? 60)
     setMsg('')
     setPlanning(true)
   }
@@ -90,7 +95,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       await addGoalRecord({
         date: today, kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
         tdee, startWeight: kind === 'new' ? weight : (settings.planStartWeight ?? weight), targetWeight,
-        targetBodyFat: plan.targetBodyFat, source: 'plan', kind, ...(maintainMode ? { note: '維持體重' } : {}),
+        targetBodyFat: plan.targetBodyFat, source: 'plan', kind, weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio, ...(maintainMode ? { note: '維持體重' } : {}),
       }, settings)
     })
     setPlanning(false)
@@ -100,6 +105,25 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
     // 規劃表單收起後頁面會變短，原本的位置會停在不相干的地方；捲回這張卡片，才看得到套用的結果
     requestAnimationFrame(() => planCard.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
+
+  // 套用前列出和現行計畫不同的地方，避免不小心改到沒打算改的項目
+  const goalText = (maintain: boolean, type: GoalType, kg: number, bf?: number) =>
+    maintain ? `維持 ${r1(kg)} kg` : `${r1(kg)} kg${type === 'bodyFat' && bf ? `（體脂 ${bf}%）` : ''}`
+  const diff: [label: string, from: string, to: string][] = plan?.ok && settings.planStartDate
+    ? ([
+        ['目標', goalText(settings.phase === 'maintain', settings.goalType ?? 'weight', settings.targetWeight ?? 0, settings.targetBodyFat), goalText(maintainMode, goalType, plan.targetWeight, plan.targetBodyFat)],
+        ...(maintainMode || settings.phase === 'maintain' ? [] : [['減脂速度', PACE[settings.pace ?? 'gentle'].label, PACE[pace].label]]),
+        ['每日消耗', `${settings.tdee} kcal`, `${tdee} kcal`],
+        ['每日熱量', `${settings.kcalGoal} kcal`, `${plan.kcal} kcal`],
+        ['蛋白質', `${settings.proteinGoal} g`, `${plan.protein} g`],
+        ['碳水', `${settings.carbGoal} g`, `${plan.carbs} g`],
+        ['脂肪', `${settings.fatGoal} g`, `${plan.fat} g`],
+        ['每週肌力', `${settings.weeklyWorkoutGoal} 天`, `${strength} 天`],
+        ['每週有氧', settings.weeklyCardioMinutes == null ? '未設定' : `${settings.weeklyCardioMinutes} 分鐘`, `${cardio} 分鐘`],
+      ] as [string, string, string][]).filter(([, a, b]) => a !== b)
+    : []
+  /** 下拉選單要包含目前的值，否則手動設過的數字會顯示成別的選項 */
+  const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
 
   // 目前計畫的理論達成時間：用最新體重重算
   const curDeficit = settings.tdee - settings.kcalGoal
@@ -235,13 +259,13 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
               <label className="field">
                 每週肌力訓練
                 <select value={strength} onChange={(e) => setStrength(Number(e.target.value))}>
-                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 天</option>)}
+                  {withCurrent([1, 2, 3, 4, 5], strength).map((n) => <option key={n} value={n}>{n} 天</option>)}
                 </select>
               </label>
               <label className="field">
                 每週有氧
                 <select value={cardio} onChange={(e) => setCardio(Number(e.target.value))}>
-                  {[0, 30, 60, 90, 120, 150].map((n) => <option key={n} value={n}>{n} 分鐘</option>)}
+                  {withCurrent([0, 30, 60, 90, 120, 150], cardio).map((n) => <option key={n} value={n}>{n} 分鐘</option>)}
                 </select>
               </label>
             </div>
@@ -323,10 +347,23 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                   : '還不能套用：請依上方的說明調整目標。'}
               </p>
             )}
+            {plan?.ok && settings.planStartDate && (
+              <div className="adjust-preview">
+                <h3>和目前計畫的差異</h3>
+                {diff.length ? (
+                  <ul className="list">
+                    {diff.map(([label, from, to]) => (
+                      <li key={label}><span className="grow">{label}</span><span className="num">{from} → <strong>{to}</strong></span></li>
+                    ))}
+                  </ul>
+                ) : <p className="note">和目前計畫相同，沒有變動。</p>}
+                {diff.length > 0 && <p className="note">沒列出的項目維持不變。</p>}
+              </div>
+            )}
             {settings.planStartDate ? (
               <>
                 <p className="note">
-                  「調整目前計畫」只換掉熱量、營養素和目標，{settings.planStartDate} 起的進度照舊；「開始新階段」會把起始日和起始體重改成今天，里程碑重新起算。只是想微調的話選前者。
+                  「調整目前計畫」只換掉上面列出的項目，{settings.planStartDate} 起的進度照舊；「開始新階段」會把起始日和起始體重改成今天，里程碑重新起算。只是想微調的話選前者。
                 </p>
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn grow" disabled={!plan?.ok} onClick={() => apply('new')}>開始新階段</button>
@@ -354,6 +391,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                   <strong>{h.source === 'baseline' ? '最初的設定' : `${h.date} 起 · ${goalRecordLabel(h)}`}</strong>
                   <div className="sub">
                     {h.targetWeight > 0 && h.startWeight > 0 ? `${r1(h.startWeight)} → ${r1(h.targetWeight)} kg${h.targetBodyFat != null ? `（體脂 ${h.targetBodyFat}%）` : ''} · ` : ''}每日消耗 {h.tdee}
+                    {h.weeklyWorkoutGoal != null && <><br />每週肌力 {h.weeklyWorkoutGoal} 天{h.weeklyCardioMinutes != null && ` · 有氧 ${h.weeklyCardioMinutes} 分鐘`}</>}
                     {h.note && <><br />{h.note}</>}
                   </div>
                 </div>

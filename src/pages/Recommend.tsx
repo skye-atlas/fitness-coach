@@ -5,17 +5,34 @@ import { addDays } from '../nutrition'
 import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Condition, type Focus } from '../recommend'
 import { previousRecord, progressionHint, sessionFor } from '../workout'
 
+/** 今天選的身體狀態：當天有效，離開再回來不用重選 */
+const CONDITION_KEY = 'train-condition'
+
+function savedCondition(today: string): Condition {
+  try {
+    const v = JSON.parse(localStorage.getItem(CONDITION_KEY) ?? 'null') as { date: string; value: Condition } | null
+    return v?.date === today && v.value === 'tired' ? 'tired' : 'normal'
+  } catch {
+    return 'normal'
+  }
+}
+
 export default function Recommend(props: {
   exercises: Exercise[]
   sessions: WorkoutSession[]
   today: string
   onStart: (sessionId: number) => void
+  /** 一進來就展開，例如從首頁按「排今天的課表」 */
+  defaultOpen?: boolean
+  /** 今天已經練完，這份是追加的 */
+  extra?: boolean
+  onCollapse?: () => void
 }) {
-  const { exercises, sessions, today, onStart } = props
-  const [open, setOpen] = useState(false)
+  const { exercises, sessions, today, onStart, extra } = props
+  const [open, setOpen] = useState(!!props.defaultOpen)
   const [focus, setFocus] = useState<Focus | 'auto'>('auto')
   const [minutes, setMinutes] = useState(45)
-  const [condition, setCondition] = useState<Condition>('normal')
+  const [condition, setCondition] = useState<Condition>(() => savedCondition(today))
   // 每一格目前選到第幾個候選動作（按「換一個」會往後輪）
   const [offsets, setOffsets] = useState<Record<number, number>>({})
 
@@ -35,7 +52,6 @@ export default function Recommend(props: {
   })
 
   const plan = toPlan(rec.slots, chosen)
-  const trainedToday = sessions.some((s) => s.date === today && s.sets.length > 0)
   const virtual = { id: -1, date: today } as WorkoutSession
 
   function change<T>(setter: (v: T) => void, v: T) {
@@ -63,8 +79,8 @@ export default function Recommend(props: {
   return (
     <section className="card" style={{ borderColor: 'var(--accent)' }}>
       <div className="row between">
-        <h2>今日課表推薦</h2>
-        <button className="btn small" onClick={() => setOpen(false)}>收合</button>
+        <h2>{extra ? '追加訓練' : '今日課表推薦'}</h2>
+        <button className="btn small" onClick={() => { setOpen(false); props.onCollapse?.() }}>收合</button>
       </div>
       <div className="row">
         <label className="field grow">
@@ -85,7 +101,11 @@ export default function Recommend(props: {
       </div>
       <label className="field" style={{ marginTop: 10 }}>
         今天的狀態（選填）
-        <select value={condition} onChange={(e) => change(setCondition, e.target.value as Condition)}>
+        <select value={condition} onChange={(e) => {
+          const value = e.target.value as Condition
+          change(setCondition, value)
+          localStorage.setItem(CONDITION_KEY, JSON.stringify({ date: today, value }))
+        }}>
           <option value="normal">正常</option>
           <option value="tired">比較累、沒睡好或還在痠</option>
         </select>
@@ -96,7 +116,7 @@ export default function Recommend(props: {
         <br />
         {rec.reason}
       </p>
-      {trainedToday && <p className="note">今天已經有重訓紀錄了，再練前先確認身體狀況。開始後會接在今天的紀錄後面。</p>}
+      {extra && <p className="note">今天已經練完一次了，再練前先確認身體狀況。開始後會接在今天的紀錄後面，做過的動作會再加上這裡的組數。</p>}
 
       <ol className="rec-list">
         {rec.slots.map((slot, i) => {

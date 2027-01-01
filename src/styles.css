@@ -897,3 +897,8 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
 .meal-budget p { margin: 0; }
 .meal-budget-main { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 20px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .meal-budget .note { margin-top: 6px; color: #3d4f42; }
+
+/* ── 今天的訓練狀態 ── */
+.workout-today { border-color: var(--accent); }
+.workout-today p { margin-bottom: 8px; }
+#breakfast-card, #day-confirm, #weekly-review { scroll-margin-top: 12px; }

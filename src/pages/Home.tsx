@@ -6,12 +6,15 @@ import { isCardio } from '../cardio'
 import { useBreakfast } from '../breakfast'
 import { db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
+import { mealBudget } from '../budget'
+import { coachTips, type CoachTip } from '../coach'
 import { goalSource } from '../goals'
+import { todayWorkout } from '../workout'
 import DayConfirm from './DayConfirm'
 import MealBudget from './MealBudget'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, formatDate, hasMacroGap, movingAverage, parseYmd, r0, r1, sumMacros, ymd,
+  addDays, formatDate, hasMacroGap, logName, movingAverage, parseYmd, r0, r1, sumMacros, ymd,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -25,7 +28,7 @@ export const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
 export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body' | 'settings', date?: string) => void }) {
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
-  const [showExtraTip, setShowExtraTip] = useState(false)
+  const [heard, setHeard] = useState({ top: '', at: 0 })
   const today = ymd(new Date())
   const dayOfMonth = parseYmd(today).getDate()
   const settings = useSettings()
@@ -68,7 +71,6 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
   const ma = movingAverage(bodyLogs)
   const latest = [...bodyLogs].reverse().find((l) => l.weight != null)
   const trainedDays = new Set(weekSessions.filter((s) => s.sets.length > 0).map((s) => s.date))
-  const trainedToday = trainedDays.has(today)
   const activeDates = new Set(activityDates)
   let streakDate = activeDates.has(today) ? today : addDays(today, -1)
   let streak = 0
@@ -76,34 +78,29 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
     streak++
     streakDate = addDays(streakDate, -1)
   }
-  // 小芽一次只給一個下一步：今天還沒記東西就先記；否則看每週回顧的結論，有需要處理的事就先講那件
-  type Coach = { message: string; tip: string; action: string; tab: 'diet' | 'training' | 'body' | 'review' }
-  const v = review?.verdict
-  const strengthLeft = review ? review.training.strengthGoal - review.training.strengthDays : 0
-  const coach: Coach = logs.length === 0
-    ? { message: '先記下今天的一餐，我陪你慢慢累積。', tip: '不用一次填完，從最容易記得的那餐開始。', action: '記錄一餐', tab: 'diet' }
-    : v === 'reached'
-      ? { message: '到達目標體重了！可以考慮轉為維持。', tip: '維持階段把熱量調回每日消耗，確認後才會套用。', action: '看每週回顧', tab: 'review' }
-      : v === 'too-fast'
-        ? { message: '這幾週體重掉得偏快，我們放慢一點。', tip: '減太快比較容易流失肌肉，也難長期維持。', action: '看每週回顧', tab: 'review' }
-        : v === 'slow-intake'
-          ? { message: '這週吃得比目標多一些，先拉回來就好。', tip: '不需要改計畫，也不用補償性少吃。', action: '看每週回顧', tab: 'review' }
-          : v === 'slow-tdee' || v === 'drifting'
-            ? { message: '體重走勢和預期不太一樣，先別急著少吃。', tip: '可能是每日消耗估得不準，回顧裡有說明下一步。', action: '看每週回顧', tab: 'review' }
-            : !trainedToday && strengthLeft > 0
-              ? { message: `近 7 天肌力還差 ${strengthLeft} 天，今天想練嗎？`, tip: '時間不多或比較累，推薦課表可以選減量。', action: '排今天的課表', tab: 'training' }
-              : v === 'need-weight'
-                ? { message: '這幾天量一次體重，我才看得出趨勢。', tip: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', tab: 'body' }
-                : v === 'need-diet'
-                  ? { message: '這週把飲食記完整，下週就能一起看進度。', tip: '記完的日子要確認「已記完」，才會計入回顧。', action: '前往飲食日誌', tab: 'diet' }
-                  : v === 'recomp'
-                    ? { message: '體重持平，但腰圍在縮小，方向是對的。', tip: '有在重訓時，體重不一定跟著掉。先維持現狀。', action: '看每週回顧', tab: 'review' }
-                  : v === 'on-track' || v === 'stable'
-                    ? { message: '這週照計畫進行，維持現在的方式就好。', tip: '不需要調整也是一種好結果。', action: '看每週回顧', tab: 'review' }
-                    : { message: '今天的紀錄都在這裡，做得很踏實。', tip: '休息也是訓練的一部分，明天再接著來。', action: '查看飲食', tab: 'diet' }
+  // 小芽的提示：資料都讀到才判斷，避免先閃過一個不對的提示
+  const ready = reviewData != null && review != null && breakfast.ready
+  const marks = new Map(reviewData?.marks.map((m) => [m.date, m.dietDone]))
+  const yesterday = addDays(today, -1)
+  const tips: CoachTip[] = ready
+    ? coachTips({
+        settings, logs, strengthDays: trainedDays.size,
+        workout: todayWorkout(reviewData.sessions, today),
+        budget: mealBudget(settings, logs, pending),
+        breakfastPending: pending.length,
+        dayDone: marks.get(today) === true,
+        yesterdayPending: marks.get(yesterday) == null && reviewData.mealLogs.some((l) => l.date === yesterday),
+        weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
+        verdict: review.verdict,
+      })
+    : [{ key: 'loading', title: '我看一下今天的紀錄', message: '…', action: '查看飲食', go: { tab: 'diet' } }]
+  // 點小芽依序聽：主要提示 → 它的補充 → 下一個提示…；主要提示換了就從頭開始
+  const lines = tips.flatMap((t) => [{ tip: t, text: t.message }, ...(t.more ? [{ tip: t, text: t.more }] : [])])
+  const at = heard.top === tips[0].key ? heard.at % lines.length : 0
+  const coach = lines[at].tip
   const coachGo = () => {
-    if (coach.tab === 'review') document.getElementById('weekly-review')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    else onNavigate(coach.tab)
+    if ('scroll' in coach.go) document.getElementById(coach.go.scroll)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    else onNavigate(coach.go.tab, coach.go.param)
   }
 
   return (
@@ -115,9 +112,9 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           <svg viewBox="0 0 24 24"><path d="M12 1.5c.9 6.3 4.2 9.6 10.5 10.5-6.3.9-9.6 4.2-10.5 10.5C11.1 16.2 7.8 12.9 1.5 12 7.8 11.1 11.1 7.8 12 1.5Z" fill="#ffd84a" stroke="#243329" strokeWidth="1.6" strokeLinejoin="round" /></svg>
         </span>
         <span className="home-sticker-eyebrow">小芽教練</span>
-        <h1 id="coach-title">{logs.length ? (trainedToday ? '今天的紀錄' : '今天想動一動嗎？') : '先記下今天的一餐'}</h1>
-        <p key={showExtraTip ? 'tip' : 'message'} className="home-sticker-message coach-message" aria-live="polite">{showExtraTip ? coach.tip : coach.message}</p>
-        <button className="home-sticker-character" type="button" onClick={() => setShowExtraTip((value) => !value)} aria-label={showExtraTip ? '點小芽，返回今日提示' : '點小芽，聽另一個提示'}>
+        <h1 id="coach-title">{coach.title}</h1>
+        <p key={`${coach.key}-${at}`} className="home-sticker-message coach-message" aria-live="polite">{lines[at].text}</p>
+        <button className="home-sticker-character" type="button" onClick={() => setHeard({ top: tips[0].key, at: at + 1 })} aria-label="點小芽，聽下一個提示">
           <img src={coachSticker} alt="" width="320" height="350" />
         </button>
         <button className="home-sticker-cta" type="button" onClick={coachGo}>{coach.action}<span aria-hidden="true">↗</span></button>
@@ -160,7 +157,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
         </div>
       </section>
 
-      <section className="card home-sticker-card home-sticker-breakfast">
+      <section id="breakfast-card" className="card home-sticker-card home-sticker-breakfast">
         <div className="row between home-sticker-card-head">
           <img src={`${import.meta.env.BASE_URL}sticker-icons/food.svg`} alt="" width="38" height="38" />
           <h2>今日早餐</h2>
@@ -207,7 +204,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
             <span className="grow">
               <strong>{r.label}</strong>
               {r.logged ? (
-                <span className="sub">{r.logged.name} · 已記錄</span>
+                <span className="sub">{logName(r.logged)} · 已記錄</span>
               ) : (
                 <select aria-label={`${r.label}選項`} value={r.opt?.id ?? 0} onChange={(e) => choose(r.key, Number(e.target.value))}>
                   {r.opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -321,7 +318,7 @@ function MealRow({ label, logs }: { label: string; logs: MealLog[] }) {
     <li>
       <div className="grow">
         <strong>{label}</strong>
-        <div className="sub">{logs.length ? logs.map((l) => l.name).join('、') : '尚未記錄'}</div>
+        <div className="sub">{logs.length ? logs.map(logName).join('、') : '尚未記錄'}</div>
       </div>
       <span className="num">{logs.length ? `${r0(sumMacros(logs).kcal)} kcal` : '—'}</span>
     </li>

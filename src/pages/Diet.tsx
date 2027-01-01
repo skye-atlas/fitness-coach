@@ -7,7 +7,7 @@ import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
 import { useFoods, useSettings } from '../hooks'
 import {
-  addDays, foodMacros, formatDate, r0, recipeDetail, recipeMacros, sumMacros, ymd, type PartialMacros, hasMacroGap, macroText, PARTIAL_RATIO, unitOf } from '../nutrition'
+  addDays, foodMacros, formatDate, r0, recipeDetail, recipeMacros, sumMacros, ymd, type PartialMacros, logDetail, logName, hasMacroGap, macroText, PARTIAL_RATIO, unitOf } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { MealImport, type ImportedEntry } from './AiImport'
 import EditMeal, { fmtNum, MacroInputs, parseMacros, type MacroText } from './EditMeal'
@@ -93,10 +93,11 @@ function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: 
     const seen = new Map<string, (typeof all)[number]>()
     for (const l of all) {
       if (l.recipeId != null || l.slot != null) continue
-      const key = l.name.trim()
+      const key = logName(l).trim()
       if (key && !seen.has(key)) seen.set(key, l)
     }
-    return [...seen.values()]
+    // 帶入時用含份量的名稱，數值才對得上
+    return [...seen.values()].map((l) => ({ ...l, name: logName(l) }))
   }, []) ?? []
   const nameQuery = name.trim().toLowerCase()
   const suggestions = nameQuery
@@ -212,18 +213,18 @@ function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: 
               <ul className="list">
                 {items.map((l) => (
                   <li key={l.id}>
-                    <button type="button" className="log-edit" aria-label={`編輯 ${l.name}`} onClick={() => { setEditing(l); setFeedback('') }}>
+                    <button type="button" className="log-edit" aria-label={`編輯 ${logName(l)}`} onClick={() => { setEditing(l); setFeedback('') }}>
                       <span className="grow">
-                        {l.name}
+                        {logName(l)}
                         <span className="sub">
                           {l.source === 'ai' && <span className="ai-tag">AI 估算</span>}
                           {hasMacroGap(l) && <span className="gap-tag">待補填</span>}
-                          {l.detail ? `${l.detail} · ` : ''}{macroText(l)}
+                          {l.detail ? `${logDetail(l)} · ` : ''}{macroText(l)}
                         </span>
                       </span>
                       <span className="num">{r0(l.kcal)} kcal</span>
                     </button>
-                    <button className="icon-btn" aria-label={`刪除 ${l.name}`} onClick={() => remove(l)}><Icon name="trash" size={20} /></button>
+                    <button className="icon-btn" aria-label={`刪除 ${logName(l)}`} onClick={() => remove(l)}><Icon name="trash" size={20} /></button>
                   </li>
                 ))}
               </ul>

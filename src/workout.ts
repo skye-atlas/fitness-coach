@@ -104,9 +104,54 @@ export function setsByExercise(sets: WorkoutSet[]): [exerciseId: number, sets: W
 /** Epley 公式估計的最大肌力，只用來比較同一個動作前後的表現 */
 export const e1rm = (weight: number, reps: number) => weight * (1 + Math.min(reps, 12) / 30)
 
+/** 課表完成了幾組；超過課表的組數不算進分子，沒有課表就以實際組數為準 */
+export function sessionProgress(s: WorkoutSession): { done: number; total: number } {
+  if (!s.plan?.length) return { done: s.sets.length, total: s.sets.length }
+  let done = 0, total = 0
+  for (const p of s.plan) {
+    done += Math.min(p.sets, s.sets.filter((x) => x.exerciseId === p.exerciseId).length)
+    total += p.sets
+  }
+  return { done, total }
+}
+
+/**
+ * 一次訓練的狀態。一組都沒做是還沒開始；課表做完、或使用者按了完成就是完成。
+ * 只有今天的才可能是進行中：過去沒做完的不再提醒續練。
+ */
+export function sessionStatus(s: WorkoutSession, today: string): 'none' | 'active' | 'done' {
+  if (!s.sets.length) return 'none'
+  const { done, total } = sessionProgress(s)
+  return s.finished || done >= total || s.date !== today ? 'done' : 'active'
+}
+
+export interface TodayWorkout {
+  status: 'none' | 'active' | 'done'
+  /** 進行中或最後完成的那一筆 */
+  session?: WorkoutSession
+  done: number
+  total: number
+  /** 今天實際做的組數與動作數 */
+  sets: number
+  exercises: number
+}
+
+/** 今天的訓練狀態；首頁的小芽與訓練頁共用 */
+export function todayWorkout(sessions: WorkoutSession[], today: string): TodayWorkout {
+  const list = sessions.filter((s) => s.date === today && s.sets.length > 0)
+  const session = list.find((s) => sessionStatus(s, today) === 'active') ?? list[0]
+  const all = list.flatMap((s) => s.sets)
+  return {
+    status: session ? sessionStatus(session, today) : 'none', session,
+    ...(session ? sessionProgress(session) : { done: 0, total: 0 }),
+    sets: all.length, exercises: new Set(all.map((x) => x.exerciseId)).size,
+  }
+}
+
 /**
  * 取得某一天要記錄的那筆訓練：那天已經有紀錄就接著用（一天一筆），沒有才新建。
  * 接續時把新的課表接在原本的後面；原本沒有課表但已有紀錄的，先由已完成的組數還原課表。
+ * 原本那次已經完成時是追加訓練：做過的動作再加上新課表的組數，當時沒做完的部分不帶過來。
  */
 export async function sessionFor(date: string, plan: PlanItem[] = [], title?: string, keepPlan = false): Promise<number> {
   const existing = (await db.sessions.where('date').equals(date).toArray()).sort((a, b) => a.id - b.id)[0]
@@ -115,9 +160,17 @@ export async function sessionFor(date: string, plan: PlanItem[] = [], title?: st
   if (!existing) {
     return db.sessions.add({ date, sets: [], ...(plan.length ? { plan } : {}), ...(title ? { title } : {}) })
   }
-  const merged = withDone(existing.plan ?? [], existing)
-  for (const p of plan) if (!merged.some((x) => x.exerciseId === p.exerciseId)) merged.push(p)
+  const wasDone = sessionStatus(existing, date) === 'done'
+  const doneSets = (id: number) => existing.sets.filter((x) => x.exerciseId === id).length
+  let merged = withDone(existing.plan ?? [], existing)
+  if (wasDone && plan.length) merged = merged.map((p) => ({ ...p, sets: doneSets(p.exerciseId) })).filter((p) => p.sets > 0)
+  for (const p of plan) {
+    const i = merged.findIndex((x) => x.exerciseId === p.exerciseId)
+    if (i < 0) merged.push(p)
+    else merged[i] = { ...merged[i], sets: wasDone ? merged[i].sets + p.sets : Math.max(merged[i].sets, p.sets) }
+  }
   await db.sessions.update(existing.id, {
+    ...(plan.length ? { finished: undefined } : {}),
     ...(merged.length ? { plan: merged } : {}),
     ...(!existing.title && title && !existing.sets.length ? { title } : {}),
   })

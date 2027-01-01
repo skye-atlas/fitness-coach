@@ -56,7 +56,7 @@ export default function DayConfirm({ onOpenDay }: { onOpenDay: (date: string) =>
   }
 
   return (
-    <section className="card home-sticker-card day-confirm" aria-labelledby="day-confirm-title">
+    <section id="day-confirm" className="card home-sticker-card day-confirm" aria-labelledby="day-confirm-title">
       <h2 id="day-confirm-title">{last ? '昨天的飲食記完了嗎？' : '這幾天的飲食記完了嗎？'}</h2>
       {msg && <p className="note" role="status">{msg}</p>}
       {last && (
