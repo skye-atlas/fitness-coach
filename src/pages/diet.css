@@ -37,7 +37,7 @@ main > .add-meal-card { padding: 0 14px 14px; border: 1.5px solid var(--ink); }
   .meal-start .entry-nav { min-height: clamp(44px, 7dvh, 60px); }
   .meal-start .entry-title { margin-bottom: clamp(10px, 2.3dvh, 22px); font-size: clamp(23px, 3.4dvh, 27px); }
   .meal-start .ai-meal, .meal-start .ai-reply-field { display: flex; flex-direction: column; flex: auto; }
-  .meal-start .ai-meal > .btn.primary { min-height: clamp(46px, 7.5dvh, 58px); font-size: 16px; }
+  .meal-start .ai-clipboard .btn.primary { min-height: clamp(46px, 7.5dvh, 58px); font-size: 16px; }
   .meal-start .ai-reply-field { position: relative; margin-top: clamp(10px, 2dvh, 18px); }
   .meal-start .ai-paste { flex: auto; min-height: 112px; padding: 14px; }
   .meal-start .ai-paste:placeholder-shown:not(:focus) {

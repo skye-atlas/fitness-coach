@@ -185,6 +185,43 @@ test('設定頁將攝取和消耗並排，現行目標與規劃預覽互相獨�
   }))).toBe(true)
 })
 
+test('體態先列最近五筆，能展開一個月前的紀錄再收合，不影響趨勢與補登', async ({ page }) => {
+  const bodyLogs = Array.from({ length: 32 }, (_, ago) => ({
+    date: day(ago), weight: 60 + ago / 10, bodyFat: 28, waist: 75,
+  }))
+  await seedTimeline(page, { bodyLogs })
+  await navigate(page, '體態')
+  const history = page.getByRole('region', { name: '歷史紀錄' })
+  const trend = page.getByRole('region', { name: '變化趨勢' })
+  const dates = history.locator('time')
+  const recent = bodyLogs.slice(0, 5).map(l => l.date)
+  await expect(dates).toHaveText(recent)
+  await expect(trend).toContainText('32 筆量測')
+  await expect(history.getByRole('button', { name: '收合' })).toHaveCount(0)
+  await page.getByRole('button', { name: /記錄或更新身體數據/ }).tap()
+  await page.getByLabel('日期', { exact: true }).fill(day(31))
+  const weight = page.getByLabel('體重 kg')
+  await expect(weight).toHaveValue('63.1')
+  await weight.fill('63.5')
+  await page.getByRole('button', { name: '更新這天的紀錄' }).tap()
+  await expect(page.getByText('身體數據已儲存。')).toBeVisible()
+
+  for (const [more, count] of [[10, 15], [10, 25], [7, 32]]) {
+    await history.getByRole('button', { name: `再看 ${more} 筆` }).tap()
+    await expect(dates).toHaveCount(count)
+  }
+  await expect(history.getByRole('button', { name: /再看/ })).toHaveCount(0)
+  const oldest = history.getByRole('listitem').last()
+  await expect(oldest).toContainText('63.5 kg')
+  await oldest.getByRole('button', { name: `刪除 ${day(31)}` }).tap()
+  await expect(dates).toHaveCount(31)
+  await history.getByRole('button', { name: '收合' }).tap()
+  await expect(dates).toHaveText(recent)
+  await expect(history.getByRole('status')).toHaveText('顯示 5 / 31 筆')
+  await expect(trend).toContainText('31 筆量測')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('體態依選定指標與期間判斷筆數，單點不畫圖，兩筆才比較，七筆才畫移動平均', async ({ page }) => {
   await seedTimeline(page, {
     bodyLogs: [{ date: day(0), weight: 64, waist: 73 }, { date: day(1), weight: 66 }, { date: day(56), waist: 76 }],

@@ -1,8 +1,20 @@
-import { useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { BackupError, exportBackup, parseBackup, restoreBackup } from '../backup'
 import { rememberExport, useBackupStatus } from '../backupStatus'
 import { useLocalDay } from '../hooks'
 import { ymd } from '../nutrition'
+
+type BackupDownload = { url: string; filename: string; exportedAt: string; warning: string }
+
+function canShareFile(file: File) {
+  try {
+    return window.matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function'
+      && navigator.canShare?.({ files: [file] })
+  } catch {
+    return false
+  }
+}
 
 /** 獨立於個人資料與計畫。設定損壞時，錯誤畫面仍可載入這個還原入口。 */
 export function BackupPanel({ onRestore, activityDates = [] }: {
@@ -11,30 +23,55 @@ export function BackupPanel({ onRestore, activityDates = [] }: {
   const { day } = useLocalDay()
   const { label, due, count } = useBackupStatus(day, activityDates)
   const fileRef = useRef<HTMLInputElement>(null)
+  const resultRef = useRef<HTMLDivElement>(null)
+  const linkRef = useRef<HTMLAnchorElement>(null)
+  const [download, setDownload] = useState<BackupDownload>()
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // 保留同一份檔案供手動下載，直到換檔、匯入或離開設定頁。
+  useEffect(() => {
+    if (download) return () => URL.revokeObjectURL(download.url)
+  }, [download])
+
+  useLayoutEffect(() => {
+    if (msg) resultRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [msg, download, label])
+
+  function recordExport(file: BackupDownload, message: string) {
+    const note = file.warning || (rememberExport(file.exportedAt) ? '' : '瀏覽器無法儲存匯出時間。')
+    setMsg(message + note)
+  }
+
   async function exportData() {
     setBusy(true)
+    setDownload(undefined)
     setMsg('正在準備備份…')
     try {
-      const backup = await exportBackup()
-      const blob = new Blob([JSON.stringify(backup.file, null, 2)], { type: 'application/json' })
-      const filename = `fitness-backup-${ymd(new Date())}.json`
-      const file = new File([blob], filename, { type: 'application/json' })
-      const share = window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })
-      if (share) {
-        await navigator.share({ files: [file], title: '健身日誌備份' })
+      const { file, warning } = await exportBackup()
+      if (!fileRef.current) return
+      const filename = `fitness-backup-${ymd(new Date(file.exportedAt))}.json`
+      const json = new File([JSON.stringify(file, null, 2)], filename, { type: 'application/json' })
+      const ready = { url: URL.createObjectURL(json), filename, exportedAt: file.exportedAt, warning }
+      if (canShareFile(json)) {
+        setDownload(ready)
+        try {
+          await navigator.share({ files: [json], title: '健身日誌備份' })
+          recordExport(ready, '已交給分享工具，請確認檔案已存好。')
+        } catch (error) {
+          setMsg(error instanceof DOMException && error.name === 'AbortError'
+            ? '已取消匯出。需要時可直接下載。' : '分享未完成，請改用下方連結下載。')
+        }
       } else {
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(blob)
-        a.download = filename
-        try { a.click() } finally { URL.revokeObjectURL(a.href) }
+        // 自動下載和手動重試共用畫面上的連結，瀏覽器未觸發點擊時仍可操作。
+        flushSync(() => {
+          setDownload(ready)
+          setMsg('備份檔已建立，請點下方連結下載。')
+        })
+        linkRef.current?.click()
       }
-      const note = backup.warning || (rememberExport(backup.file.exportedAt) ? '' : '瀏覽器無法儲存匯出時間。')
-      setMsg((share ? '已交給分享工具，請確認檔案已存好。' : '已匯出備份檔。') + note)
-    } catch (error) {
-      setMsg(error instanceof DOMException && error.name === 'AbortError' ? '已取消匯出。' : '備份未完成，請確認瀏覽器儲存權限並重試。')
+    } catch {
+      setMsg(linkRef.current ? '自動下載未完成，請點下方連結下載。' : '備份未完成，請確認瀏覽器儲存權限並重試。')
     } finally {
       setBusy(false)
     }
@@ -42,6 +79,7 @@ export function BackupPanel({ onRestore, activityDates = [] }: {
 
   async function importData(file: File) {
     setBusy(true)
+    setDownload(undefined)
     setMsg('正在檢查備份…')
     try {
       const backup = parseBackup(await file.text())
@@ -83,7 +121,13 @@ export function BackupPanel({ onRestore, activityDates = [] }: {
           if (file) void importData(file)
         }}
       />
-      {msg && <p className="note" role="status">{msg}</p>}
+      {msg && <div className="backup-result" ref={resultRef}>
+        <div role="status">{msg}</div>
+        {download && <a ref={linkRef} href={download.url} download={download.filename}
+          onClick={() => recordExport(download, '已送出下載要求，請查看瀏覽器的下載項目。')}>
+          下載 {download.filename}
+        </a>}
+      </div>}
     </section>
   )
 }

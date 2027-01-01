@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { LABEL_PROMPT, MEAL_PROMPT, parseLabel } from '../aiImport'
 import { Icon, MacroStats, NumInput } from '../components'
 import { db, type Food } from '../db'
@@ -13,59 +13,72 @@ export type { ImportedEntry, ImportDraft } from '../importDishes'
 /** 複製提示詞、貼上回覆這兩步，一餐匯入與營養標示匯入共用 */
 export function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string; step1?: string; compact?: boolean }) {
   const { prompt, text, onText, what } = props
-  const done = props.step1 ? '已複製。到 AI 聊天裡貼上送出。' : '已複製。到 AI 聊天裡貼上，並附上照片。'
-  const [copied, setCopied] = useState('')
+  const [feedback, setFeedback] = useState<{ copy?: string; paste?: string }>()
+
+  useEffect(() => {
+    if (!props.compact || !feedback) return
+    const timer = window.setTimeout(() => setFeedback(undefined), 3000)
+    return () => window.clearTimeout(timer)
+  }, [props.compact, feedback])
 
   async function copy() {
+    let ok = false
     try {
       await navigator.clipboard.writeText(prompt)
-      setCopied(done)
+      ok = true
     } catch {
       // 部分瀏覽器（或未授權剪貼簿時）不支援上面的寫法，改用選取文字再複製的舊方法
+      const active = document.activeElement
       const ta = document.createElement('textarea')
       ta.value = prompt
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
+      ta.readOnly = true
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
       document.body.appendChild(ta)
       ta.select()
-      let ok = false
       try {
         ok = document.execCommand('copy')
       } catch {
         ok = false
       }
       ta.remove()
-      setCopied(ok ? done : '無法自動複製，請展開提示詞手動複製。')
+      if (active instanceof HTMLElement) active.focus({ preventScroll: true })
     }
+    const done = props.step1 ? '已複製。到 AI 聊天裡貼上送出。' : '已複製。到 AI 聊天裡貼上，並附上照片。'
+    if (props.compact) setFeedback({ copy: ok ? '✓ 已複製' : '請展開手動複製' })
+    else setFeedback({ copy: ok ? done : '無法自動複製，請展開提示詞手動複製。' })
   }
 
   async function paste() {
     try {
       const t = await navigator.clipboard.readText()
       if (t) {
-        setCopied('')
+        setFeedback(undefined)
         onText(t)
-      } else setCopied('剪貼簿是空的。')
+      } else setFeedback({ paste: '剪貼簿是空的。' })
     } catch {
-      setCopied('無法讀取剪貼簿，請在輸入框長按後選「貼上」。')
+      setFeedback({ paste: props.compact ? '無法讀取剪貼簿，請手動貼上' : '無法讀取剪貼簿，請在輸入框長按後選「貼上」。' })
     }
   }
 
-  const feedback = copied && <p className="note" role="status">{copied}</p>
   const promptBox = <textarea readOnly value={prompt} rows={8} aria-label="提示詞內容" onFocus={(e) => e.target.select()} />
   const replyHint = '在這裡貼上 AI 的回覆'
   const reply = <textarea className="ai-paste" rows={props.compact ? 2 : 4} placeholder={replyHint}
-    aria-label="AI 的回覆" value={text} onChange={(e) => { setCopied(''); onText(e.target.value) }} />
+    aria-label="AI 的回覆" value={text} onChange={(e) => { setFeedback(undefined); onText(e.target.value) }} />
 
   if (props.compact) return <>
-    <button type="button" className="btn primary block" onClick={paste}>從剪貼簿貼上 AI 回覆</button>
+    <div className="ai-clipboard">
+      <button type="button" className="btn primary block" onClick={paste}><span>從剪貼簿貼上 AI 回覆</span></button>
+      <span role="status">{feedback?.paste}</span>
+    </div>
     <div className="ai-reply-field">
       {reply}
       <span aria-hidden="true"><Icon name="diet" size={64} />{replyHint}</span>
     </div>
-    {feedback}
     <div className="ai-help">
-      <button type="button" className="btn small" onClick={copy}>複製 AI 提示詞</button>
+      <div className="ai-clipboard">
+        <button type="button" className="btn small" onClick={copy}><span>複製 AI 提示詞</span></button>
+        <span role="status">{feedback?.copy}</span>
+      </div>
       <details className="ai-prompt">
         <summary>使用說明與提示詞</summary>
         <p className="note">把提示詞和{what}一起傳給 AI，再將完整回覆貼在上方。核對餐點與份量後才會存入日誌。</p>
@@ -86,7 +99,7 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
           <button className="btn small" onClick={paste}>從剪貼簿貼上</button>
         </li>
       </ol>
-      {feedback}
+      {feedback && <p className="note" role="status">{feedback.copy ?? feedback.paste}</p>}
       <details className="ai-prompt">
         <summary>查看提示詞</summary>
         {promptBox}

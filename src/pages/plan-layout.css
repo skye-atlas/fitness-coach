@@ -96,6 +96,13 @@ main .plan-disclosure > summary {
 .plan-disclosure > summary .muted { margin-right: auto; font-size: 12px; font-weight: 500; }
 .plan-disclosure > summary:has(.muted)::after { margin-left: 0; }
 
+.body-history h2 { margin: 0; }
+.body-history .list li { padding-block: 4px; font-size: 14px; }
+.body-history li .grow { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; }
+.body-history li span, .body-history time { white-space: nowrap; }
+.body-history button { min-height: 44px; }
+.body-history .icon-btn { min-width: 44px; }
+
 /* 量測值以紫色淺底分組，同日配對的估算另外列在下方。 */
 .body-hero > .row { margin-bottom: 10px; }
 .body-hero > .row h2 { margin: 0; }
@@ -159,6 +166,25 @@ main .plan-disclosure > summary {
 .backup-stamp span, .body-trend .trend-sample span { color: var(--muted); font-size: 13px; }
 .backup-panel .muted { margin-block: 9px 12px; }
 .backup-panel .row { flex-wrap: wrap; }
+.backup-result {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 14px;
+  scroll-margin-bottom: calc(98px + env(safe-area-inset-bottom));
+}
+.backup-result a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: -6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
 .body-hero .first-measurement { margin-bottom: 12px; }
 .body-trend .trend-empty, .body-trend .trend-sample { margin: 10px 0 0; }
 .body-trend .chips .chip { min-height: 44px; }

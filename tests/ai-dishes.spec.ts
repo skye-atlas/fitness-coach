@@ -19,6 +19,39 @@ async function openImport(page: Page, resume = false) {
   await expect(page.getByRole('heading', { name: '新增晚餐' })).toBeVisible()
 }
 
+test('複製提示詞成功、被拒與重試都不改變貼上框或下方操作位置', async ({ page }, info) => {
+  await page.setViewportSize(info.project.name === 'compact' ? { width: 320, height: 568 } : { width: 528, height: 734 })
+  await openImport(page)
+  await page.evaluate(() => {
+    let attempts = 0
+    let clipboard = ''
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (text: string) => {
+        if (++attempts === 2) throw new DOMException('Denied', 'NotAllowedError')
+        clipboard = text
+      },
+      readText: async () => clipboard,
+    } })
+    document.execCommand = () => false
+  })
+  const copy = button(page, '複製 AI 提示詞')
+  const layout = () => page.locator('.add-meal-card, .ai-paste, .ai-help, .entry-other').evaluateAll(elements =>
+    elements.map(el => el.getBoundingClientRect().toJSON()))
+  const initial = await layout()
+  expect(initial).toHaveLength(4)
+  const status = page.locator('.ai-help').getByRole('status')
+  for (const result of ['已複製', '手動複製', '已複製']) {
+    await copy.tap()
+    await expect(status).toContainText(result)
+    await expect(status).toBeInViewport({ ratio: 1 })
+    expect(await layout()).toEqual(initial)
+    await expect(reply(page)).toHaveValue('')
+  }
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await page.getByLabel('提示詞內容').inputValue())
+  await expect(status).toBeEmpty()
+  expect(await layout()).toEqual(initial)
+})
+
 test('剪貼簿被拒時保留手動貼上的入口，重試成功只預覽，不自動寫入', async ({ page }) => {
   await openImport(page)
   // 隔離測試內容，不讀寫裝置本身的剪貼簿。
@@ -32,8 +65,10 @@ test('剪貼簿被拒時保留手動貼上的入口，重試成功只預覽，�
     } })
   })
   const paste = button(page, '從剪貼簿貼上 AI 回覆')
+  const initial = await reply(page).boundingBox()
   await paste.tap()
   await expect(page.getByText(/無法讀取剪貼簿/)).toBeVisible()
+  expect(await reply(page).boundingBox()).toEqual(initial)
   await expect(reply(page)).toBeEditable()
   await paste.tap()
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false')

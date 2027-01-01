@@ -3,6 +3,14 @@
 .ai-meal summary { cursor: pointer; padding: 12px 0; color: var(--accent); font-weight: 700; font-size: 13px; }
 .ai-meal .ai-prompt { margin: 0; }
 .ai-meal .ai-prompt textarea { margin: 0 0 8px; }
+/* 讓按鈕原始標籤決定尺寸，剪貼簿回饋不擠壓貼上區。 */
+.ai-clipboard { position: relative; }
+.ai-clipboard .btn:has(+ [role=status]:not(:empty)) span { opacity: 0; }
+.ai-clipboard [role=status] {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  pointer-events: none; font-size: 13px; font-weight: 700; color: var(--accent);
+}
+.ai-clipboard .primary + [role=status] { color: #fff; font-size: 14px; }
 .ai-reply-field { margin-top: 8px; }
 .ai-reply-field .ai-paste { display: block; }
 .ai-reply-field > span { display: none; }

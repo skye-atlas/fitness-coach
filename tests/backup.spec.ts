@@ -41,7 +41,7 @@ async function exportFile(page: Page) {
   await page.getByRole('button', { name: '匯出 JSON' }).click()
   const download = await pending
   expect(download.suggestedFilename()).toBe('fitness-backup-2026-03-02.json')
-  await expect(page.getByText('已匯出備份檔。')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: '已送出下載要求' })).toBeVisible()
   const buffer = await readFile(await download.path())
   const parsed = JSON.parse(buffer.toString())
   expect(parsed.app).toBe(backup.app)
@@ -115,6 +115,40 @@ test('有紀錄的日期累積滿七天才提醒，匯入舊備份不計為本�
   await expect(panel.getByText('建議匯出備份', { exact: false })).toHaveCount(0)
 })
 
+test('自動下載沒有反應時，導覽列上方仍可直接下載並還原同一份 JSON', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await navigate(page, '設定')
+  const panel = page.getByRole('region', { name: '資料備份' })
+  const link = panel.getByRole('link', { name: '下載 fitness-backup-2026-03-02.json' })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined })
+    // 模擬瀏覽器忽略程式觸發的下載，保留使用者實際點選連結的能力。
+    HTMLAnchorElement.prototype.click = () => {}
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  })
+  await panel.getByRole('button', { name: '匯出 JSON' }).tap()
+  await expect(panel.getByRole('status')).toContainText('請點下方連結下載')
+  await expect(panel.locator('.backup-stamp')).toHaveCount(0)
+  async function checkVisible() {
+    await expect(link).toBeInViewport({ ratio: 1 })
+    const top = await page.getByRole('navigation').evaluate(el => el.getBoundingClientRect().top)
+    expect(await link.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(top)
+    expect(await panel.getByRole('status').evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(top)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await checkVisible()
+  const pending = page.waitForEvent('download')
+  await link.tap()
+  const download = await pending
+  expect(download.suggestedFilename()).toBe('fitness-backup-2026-03-02.json')
+  const buffer = await readFile(await download.path())
+  expect(JSON.parse(buffer.toString()).app).toBe(backup.app)
+  await expect(panel.locator('.backup-stamp')).toContainText('上次匯出 2026-03-02 12:00')
+  await checkVisible()
+  await importFile(page, buffer)
+  await expect(link).toHaveCount(0)
+})
+
 test('取消分享、匯出失敗不重設上次成功匯出的時間', async ({ page }) => {
   await navigate(page, '設定')
   await exportFile(page)
@@ -136,10 +170,18 @@ test('取消分享、匯出失敗不重設上次成功匯出的時間', async ({
   await expect(panel.getByRole('status')).toContainText('已取消匯出')
   await expect(stamp).toHaveText('上次匯出 2026-03-02 12:00')
   await action.tap()
-  await expect(panel.getByRole('status')).toContainText('備份未完成')
+  await expect(panel.getByRole('status')).toContainText('分享未完成')
   await expect(stamp).toHaveText('上次匯出 2026-03-02 12:00')
-  await action.tap()
+  const retry = panel.getByRole('link', { name: '下載 fitness-backup-2026-03-03.json' })
+  const pending = page.waitForEvent('download')
+  await retry.tap()
+  const download = await pending
+  const contents = await readFile(await download.path(), 'utf8')
+  expect(JSON.parse(contents).app).toBe(backup.app)
   await expect(stamp).toHaveText('上次匯出 2026-03-03 19:30')
+  await page.clock.setFixedTime(new Date('2026-03-03T19:31:00+08:00'))
+  await action.tap()
+  await expect(stamp).toHaveText('上次匯出 2026-03-03 19:31')
   await expect(panel.getByRole('status')).toContainText('請確認檔案已存好')
 })
 

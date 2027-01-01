@@ -274,23 +274,44 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
         )}
       </section>}
 
-      <section className="card">
-        <h2>歷史紀錄</h2>
-        <ul className="list">
-          {newestFirst.slice(0, 30).map((l) => (
-            <li key={l.date}>
-              <span className="grow">{l.date}</span>
-              <span className="num">
-                {l.weight != null && `${r1(l.weight)} kg`}
-                {l.bodyFat != null && ` · ${r1(l.bodyFat)}%`}
-                {l.waist != null && ` · 腰 ${r1(l.waist)} cm`}
-              </span>
-              <button className="icon-btn" aria-label={`刪除 ${l.date}`} onClick={() => db.bodyLogs.delete(l.date)}><Icon name="trash" size={20} /></button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <MeasurementHistory newestFirst={newestFirst} />
     </>
+  )
+}
+
+const RECENT_COUNT = 5
+
+function MeasurementHistory({ newestFirst }: { newestFirst: BodyLog[] }) {
+  const [limit, setLimit] = useState(RECENT_COUNT)
+  const shown = newestFirst.slice(0, limit)
+  const more = Math.min(10, newestFirst.length - shown.length)
+
+  return (
+    <section className="card body-history" aria-label="歷史紀錄">
+      <div className="row between">
+        <h2>歷史紀錄</h2>
+        {newestFirst.length > RECENT_COUNT && <span className="muted num" role="status">顯示 {shown.length} / {newestFirst.length} 筆</span>}
+      </div>
+      <ul className="list num" id="measurement-history">
+        {shown.map(l => (
+          <li key={l.date}>
+            <time dateTime={l.date}>{l.date}</time>
+            <div className="grow">
+              {l.weight != null && <span>{r1(l.weight)} kg</span>}
+              {l.bodyFat != null && <span>{r1(l.bodyFat)}%</span>}
+              {l.waist != null && <span>腰 {r1(l.waist)} cm</span>}
+            </div>
+            <button className="icon-btn" aria-label={`刪除 ${l.date}`} onClick={() => db.bodyLogs.delete(l.date)}><Icon name="trash" size={20} /></button>
+          </li>
+        ))}
+      </ul>
+      {newestFirst.length > RECENT_COUNT && (
+        <div className="row">
+          {more > 0 && <button className="btn grow" aria-controls="measurement-history" onClick={() => setLimit(limit + more)}>再看 {more} 筆</button>}
+          {shown.length > RECENT_COUNT && <button className="btn grow" aria-controls="measurement-history" onClick={() => setLimit(RECENT_COUNT)}>收合</button>}
+        </div>
+      )}
+    </section>
   )
 }
 
