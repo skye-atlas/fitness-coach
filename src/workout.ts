@@ -1,5 +1,47 @@
 import { db, type Exercise, type PlanItem, type WorkoutSession, type WorkoutSet } from './db'
 
+// 舊版內建棒式沒有 timed。新輸入預設以秒計，舊組數仍按原有的旗標解讀。
+export const isPlank = (e: Exercise) => e.media === 'Plank' || e.name === '棒式'
+export const isTimed = (e?: Exercise) => e?.timed ?? (!!e && isPlank(e))
+export const sameUnit = (s: WorkoutSet, e: Exercise) => (s.timed ?? !!e.timed) === isTimed(e)
+export const defaultReps = (e: Exercise) => isTimed(e) ? (isPlank(e) ? 30 : 20) : 10
+
+/** 換動作或切換計量單位後，避免把次數目標當秒數帶入（或反過來）。 */
+export function repTarget(e: Exercise, target: string): string {
+  if (isTimed(e)) return target.includes('秒') ? target : isPlank(e) ? '30 秒' : '20–30 秒'
+  return target.includes('秒') ? '10–12' : target
+}
+
+/** 先固定舊組數當時的單位，之後改動作時不回溯修改歷史。 */
+export async function changeTiming(e: Exercise, timed: boolean) {
+  await db.transaction('rw', db.sessions, db.exercises, async () => {
+    await db.sessions.filter(s => s.sets.some(x => x.exerciseId === e.id && x.timed == null)).modify(s => {
+      for (const set of s.sets) if (set.exerciseId === e.id && set.timed == null) set.timed = !!e.timed
+    })
+    await db.exercises.update(e.id, { timed })
+  })
+}
+
+export function setError(weight: number, reps: number, timed: boolean, rir?: number) {
+  if (!timed && (!Number.isFinite(weight) || weight < 0)) return '重量不可小於 0 kg。'
+  if (!Number.isInteger(reps) || reps <= 0) return (timed ? '秒數' : '次數') + '請填大於 0 的整數。'
+  if (!timed && rir != null && (!Number.isInteger(rir) || rir < 0 || rir > 10)) return 'RIR 請填 0 到 10 的整數。'
+  return ''
+}
+
+/** 同一動作只有一批實際組數。舊課表若重複列出，先合計目標再對照完成數。 */
+export function combinePlan(plan: PlanItem[]) {
+  const grouped = new Map<number, PlanItem>()
+  for (const item of plan) {
+    const existing = grouped.get(item.exerciseId)
+    if (existing) {
+      existing.sets += item.sets
+      if (item.light) existing.light = true
+    } else grouped.set(item.exerciseId, { ...item })
+  }
+  return [...grouped.values()]
+}
+
 /** 內建的全身訓練範本；以動作名稱對應到動作資料庫 */
 export const TEMPLATES: { key: string; title: string; items: [name: string, sets: number, reps: string][] }[] = [
   {
@@ -33,7 +75,7 @@ export function templatePlan(key: string, exercises: Exercise[]): PlanItem[] {
   if (!t) return []
   return t.items.flatMap(([name, sets, reps]) => {
     const ex = exercises.find((e) => !e.archived && e.name === name)
-    return ex ? [{ exerciseId: ex.id, sets, reps }] : []
+    return ex ? [{ exerciseId: ex.id, sets, reps: repTarget(ex, reps) }] : []
   })
 }
 
@@ -49,19 +91,19 @@ export function planFromSession(s: WorkoutSession): PlanItem[] {
 }
 
 /** 同一動作在這次訓練之前最近一次的紀錄（sessions 需依日期新到舊排序） */
-export function previousRecord(sessions: WorkoutSession[], current: WorkoutSession, exerciseId: number) {
-  const prev = sessions.find(
-    (s) => s.id !== current.id && s.date <= current.date && s.sets.some((x) => x.exerciseId === exerciseId),
-  )
-  return prev ? { date: prev.date, sets: prev.sets.filter((x) => x.exerciseId === exerciseId) } : null
+export function previousRecord(sessions: WorkoutSession[], current: Pick<WorkoutSession, 'id' | 'date'>, exercise: Exercise) {
+  const matches = (x: WorkoutSet) => x.exerciseId === exercise.id && sameUnit(x, exercise)
+  const prev = sessions.find((s) => s.id !== current.id && s.date <= current.date && s.sets.some(matches))
+  return prev ? { date: prev.date, sets: prev.sets.filter(matches) } : null
 }
 
 /**
  * 雙重漸進法：每組都做到次數上限才加重，否則維持重量先把次數做滿。
  * 次數範圍不是純次數（例如「30 秒」）時不給建議。
  */
-export function progressionHint(prevSets: WorkoutSet[], reps: string): string {
+export function progressionHint(prevSets: WorkoutSet[], reps: string, light = false): string {
   if (!prevSets.length || /秒|分/.test(reps)) return ''
+  if (light) return '今天減量，重量維持上次即可。'
   const nums = reps.match(/\d+/g)?.map(Number) ?? []
   if (!nums.length) return ''
   const upper = Math.max(...nums)
@@ -78,21 +120,22 @@ export function progressionHint(prevSets: WorkoutSet[], reps: string): string {
  * 一次訓練中某個動作的組數摘要。連續相同的組合併：
  * 全部相同寫成「40 kg × 12 次 × 3 組」；有變化時逐段列出，例如「12 kg × 8、12 kg × 10 × 2 組」。
  */
-export function setsText(sets: WorkoutSet[], timed = false): string {
-  const runs: { weight: number; reps: number; n: number }[] = []
+export function setsText(sets: WorkoutSet[], legacyTimed = false): string {
+  const runs: { weight: number; reps: number; timed: boolean; n: number }[] = []
   for (const s of sets) {
     const last = runs[runs.length - 1]
-    if (last && last.weight === s.weight && last.reps === s.reps) last.n += 1
-    else runs.push({ weight: s.weight, reps: s.reps, n: 1 })
+    const timed = s.timed ?? legacyTimed
+    if (last && last.timed === timed && last.weight === s.weight && last.reps === s.reps) last.n += 1
+    else runs.push({ weight: s.weight, reps: s.reps, timed, n: 1 })
   }
-  if (!runs.length) return ''
-  if (timed) return runs.map((r) => `${r.reps} 秒${runs.length === 1 || r.n > 1 ? ` × ${r.n} 組` : ''}`).join('、')
-  if (runs.length === 1) return `${runs[0].weight} kg × ${runs[0].reps} 次 × ${runs[0].n} 組`
-  return runs.map((r) => `${r.weight} kg × ${r.reps}${r.n > 1 ? ` × ${r.n} 組` : ''}`).join('、')
+  return runs.map(r => {
+    const value = r.timed ? `${r.reps} 秒` : `${r.weight} kg × ${r.reps}${runs.length === 1 ? ' 次' : ''}`
+    return runs.length === 1 || r.n > 1 ? `${value} × ${r.n} 組` : value
+  }).join('、')
 }
 
 /** 單一組的文字：計時動作是「20 秒」，其餘是「40 kg × 12」 */
-export const oneSet = (s: WorkoutSet, timed = false) => (timed ? `${s.reps} 秒` : `${s.weight} kg × ${s.reps}`)
+export const oneSet = (s: WorkoutSet, legacyTimed = false) => ((s.timed ?? legacyTimed) ? `${s.reps} 秒` : `${s.weight} kg × ${s.reps}`)
 
 /** 把一串組數依動作分組，保留第一次出現的順序 */
 export function setsByExercise(sets: WorkoutSet[]): [exerciseId: number, sets: WorkoutSet[]][] {
@@ -108,7 +151,7 @@ export const e1rm = (weight: number, reps: number) => weight * (1 + Math.min(rep
 export function sessionProgress(s: WorkoutSession): { done: number; total: number } {
   if (!s.plan?.length) return { done: s.sets.length, total: s.sets.length }
   let done = 0, total = 0
-  for (const p of s.plan) {
+  for (const p of combinePlan(s.plan)) {
     done += Math.min(p.sets, s.sets.filter((x) => x.exerciseId === p.exerciseId).length)
     total += p.sets
   }
@@ -154,6 +197,7 @@ export function todayWorkout(sessions: WorkoutSession[], today: string): TodayWo
  * 原本那次已經完成時是追加訓練：做過的動作再加上新課表的組數，當時沒做完的部分不帶過來。
  */
 export async function sessionFor(date: string, plan: PlanItem[] = [], title?: string, keepPlan = false): Promise<number> {
+  plan = combinePlan(plan)
   const existing = (await db.sessions.where('date').equals(date).toArray()).sort((a, b) => a.id - b.id)[0]
   // 補登用：只要找到那天的紀錄，不動它的課表
   if (existing && keepPlan) return existing.id
@@ -167,7 +211,7 @@ export async function sessionFor(date: string, plan: PlanItem[] = [], title?: st
   for (const p of plan) {
     const i = merged.findIndex((x) => x.exerciseId === p.exerciseId)
     if (i < 0) merged.push(p)
-    else merged[i] = { ...merged[i], sets: wasDone ? merged[i].sets + p.sets : Math.max(merged[i].sets, p.sets) }
+    else merged[i] = { ...p, sets: wasDone ? merged[i].sets + p.sets : Math.max(merged[i].sets, p.sets) }
   }
   await db.sessions.update(existing.id, {
     ...(plan.length ? { finished: undefined } : {}),
@@ -179,7 +223,7 @@ export async function sessionFor(date: string, plan: PlanItem[] = [], title?: st
 
 /** 課表補上已經做過、但不在課表裡的動作，訓練模式才看得到全部 */
 function withDone(plan: PlanItem[], s: Pick<WorkoutSession, 'sets' | 'plan'>): PlanItem[] {
-  const out = [...plan]
+  const out = combinePlan(plan)
   for (const p of planFromSession(s as WorkoutSession)) if (!out.some((x) => x.exerciseId === p.exerciseId)) out.push(p)
   return out
 }
@@ -203,8 +247,7 @@ export async function mergeSameDaySessions(): Promise<{ days: number; removed: n
     for (const list of byDate.values()) {
       if (list.length < 2) continue
       const [keep, ...rest] = list
-      const plan: PlanItem[] = []
-      for (const p of list.flatMap((s) => s.plan ?? [])) if (!plan.some((x) => x.exerciseId === p.exerciseId)) plan.push(p)
+      const plan = combinePlan(list.flatMap((s) => s.plan ?? []))
       const notes = [...new Set(list.map((s) => s.note?.trim()).filter(Boolean))].join('\n')
       const title = list.find((s) => s.title && s.sets.length)?.title ?? keep.title
       const sets = list.flatMap((s) => s.sets)

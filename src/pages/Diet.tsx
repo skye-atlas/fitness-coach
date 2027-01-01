@@ -1,15 +1,19 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon, MacroStats, NumInput, PageTitle, Seg } from '../components'
 import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Recipe } from '../db'
 import { useBreakfast } from '../breakfast'
 import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
-import { useFoods, useSettings } from '../hooks'
+import { addMeals, RECONFIRM, type NewMeal } from '../meals'
+import { useMealDraft, type MealIntent } from '../mealDrafts'
+import IngredientField from './IngredientField'
+import DraftNotice from './DraftNotice'
+import { useFoods, useLocalDay, useSettings } from '../hooks'
 import {
   addDays, foodMacros, formatDate, r0, recipeDetail, recipeMacros, sumMacros, ymd, type PartialMacros, logDetail, logName, hasMacroGap, macroText, PARTIAL_RATIO, unitOf } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
-import { MealImport, type ImportedEntry } from './AiImport'
+import { MealImport, type ImportDraft, type ImportedEntry } from './AiImport'
 import EditMeal, { fmtNum, MacroInputs, parseMacros, type MacroText } from './EditMeal'
 import FoodTab from './Foods'
 import MealBudget from './MealBudget'
@@ -19,7 +23,8 @@ type Tab = 'log' | 'recipes' | 'foods' | 'plan'
 
 const NO_MACROS: MacroText = { kcal: '', protein: '', carbs: '', fat: '' }
 
-export default function Diet({ initialDate }: { initialDate?: string }) {
+export default function Diet({ initialDate, intent: first }: { initialDate?: string; intent?: MealIntent }) {
+  const [intent, setIntent] = useState(first)
   const [tab, setTab] = useState<Tab>('log')
   // 從飲食計畫按「編輯這份配方」時，切到食譜分頁並直接打開那一份
   const [editRecipeId, setEditRecipeId] = useState<number | null>(null)
@@ -30,7 +35,7 @@ export default function Diet({ initialDate }: { initialDate?: string }) {
       <PageTitle icon="diet" title="飲食" />
       <Seg
         value={tab}
-        onChange={(t) => { setTab(t); setEditRecipeId(null) }}
+        onChange={(t) => { setTab(t); setIntent(undefined); setEditRecipeId(null) }}
         options={[
           { value: 'log', label: '飲食日誌' },
           { value: 'recipes', label: '我的食譜' },
@@ -38,7 +43,7 @@ export default function Diet({ initialDate }: { initialDate?: string }) {
           { value: 'plan', label: '飲食計畫' },
         ]}
       />
-      {tab === 'log' && <LogTab foods={foods} fmap={fmap} recipes={recipes} initialDate={initialDate} />}
+      {tab === 'log' && <LogTab intent={intent} foods={foods} fmap={fmap} recipes={recipes} initialDate={initialDate} />}
       {tab === 'recipes' && <RecipeTab key={editRecipeId ?? 'list'} foods={foods} fmap={fmap} recipes={recipes} initialOpenId={editRecipeId} />}
       {tab === 'foods' && <FoodTab foods={foods} recipes={recipes} />}
       {tab === 'plan' && (
@@ -59,127 +64,115 @@ interface Shared {
 
 // ── 飲食紀錄 ──────────────────────────────────────────────
 
-function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: string }) {
+interface LogProps extends Shared { initialDate?: string; intent?: MealIntent }
+
+function LogTab({ initialDate, intent, ...shared }: LogProps) {
+  const { day: today } = useLocalDay()
+  // 開著表單跨日保留原日期，未指定日期的日誌則跟著本機時間。
+  const [selected, setSelected] = useState(initialDate && initialDate < today ? initialDate : undefined)
+  const [adding, setAdding] = useState<MealType | null>(intent && 'add' in intent ? intent.add : null)
+  const [editId, setEditId] = useState(intent && 'editId' in intent ? intent.editId : null)
+  const [formDate, setFormDate] = useState(initialDate && initialDate < today ? initialDate : today)
+  const date = adding || editId != null ? formDate : selected ?? today
+  const [feedback, setFeedback] = useState('')
+  const [undo, setUndo] = useState<{ item: MealLog; marked?: boolean }>()
+  const focusId = useRef<number | null>(null)
+  const confirm = useRef(!!intent && 'confirm' in intent)
   const settings = useSettings()
   const goalHistory = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
-  const [adding, setAdding] = useState(false)
-  useBackClose(adding, () => setAdding(false))
-  const [editing, setEditing] = useState<MealLog | null>(null)
-  useBackClose(editing != null, () => setEditing(null))
-  const [feedback, setFeedback] = useState('')
-  const [date, setDate] = useState(initialDate ?? ymd(new Date()))
   const dayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date])
-  const logs = dayLogs ?? []
-  // 過去的日子和當時生效的目標比，不是和今天的目標比
+  const logs = dayLogs?.filter((item) => item.date === date) ?? []
+  const editing = logs.find((l) => l.id === editId)
   const goals = goalsOn(date, goalHistory, settings)
   const pastGoal = goals.kcalGoal !== settings.kcalGoal
-  const done = useLiveQuery(() => db.dayMarks.get(date), [date])?.dietDone
-  const today = ymd(new Date())
+  const mark = useLiveQuery(() => db.dayMarks.get(date), [date])
+  const done = mark?.date === date && mark.dietDone
   const isToday = date === today
   const breakfast = useBreakfast(today, isToday ? dayLogs : undefined)
-  const [meal, setMeal] = useState<MealType>('lunch')
-  const [mode, setMode] = useState<'manual' | 'recipe' | 'food' | 'ai'>('manual')
-  const [recipeId, setRecipeId] = useState(0)
-  const [foodId, setFoodId] = useState(0)
-  const [grams, setGrams] = useState(100)
-  const [portion, setPortion] = useState(1)
-  const [name, setName] = useState('')
-  // 手動輸入的數字用字串存：空白代表沒填，和 0 不一樣
-  const [manual, setManual] = useState<MacroText>(NO_MACROS)
-  // 以前記過的項目：打名稱時列出來，點一下帶入當時的數值，不用重打。
-  // 來源就是飲食日誌本身（不含從食譜記的和首頁的固定早餐），同名只留最近一次。
-  const pastItems = useLiveQuery(async () => {
-    const all = await db.mealLogs.orderBy('date').reverse().toArray()
-    const seen = new Map<string, (typeof all)[number]>()
-    for (const l of all) {
-      if (l.recipeId != null || l.slot != null) continue
-      const key = logName(l).trim()
-      if (key && !seen.has(key)) seen.set(key, l)
-    }
-    // 帶入時用含份量的名稱，數值才對得上
-    return [...seen.values()].map((l) => ({ ...l, name: logName(l) }))
-  }, []) ?? []
-  const nameQuery = name.trim().toLowerCase()
-  const suggestions = nameQuery
-    ? pastItems.filter((l) => l.name.toLowerCase().includes(nameQuery) && l.name.trim().toLowerCase() !== nameQuery).slice(0, 5)
-    : []
-  // 名稱完全相同、但數值還沒填：也提示可以帶入
-  const exact = nameQuery && manual.kcal === '' ? pastItems.find((l) => l.name.trim().toLowerCase() === nameQuery) : undefined
-  function fillFromPast(l: MealLog) {
-    setName(l.name)
-    setManual({ kcal: fmtNum(l.kcal), protein: fmtNum(l.protein), carbs: fmtNum(l.carbs), fat: fmtNum(l.fat) })
-  }
-  const manualMacros = parseMacros(manual)
-
-  // 排在每月早餐計畫裡的飲品配方只在早餐列出；午餐、晚餐、點心都不列
-  const plannedIds = new Set((useLiveQuery(() => db.mealPlans.toArray(), []) ?? []).map((p) => p.recipeId))
-  const hideBreakfastDrinks = meal !== 'breakfast'
-  const recipeOptions = hideBreakfastDrinks ? recipes.filter((r) => !plannedIds.has(r.id)) : recipes
-  const recipe = recipeOptions.find((r) => r.id === recipeId) ?? recipeOptions[0]
-  const food = fmap.get(foodId) ?? foods[0]
-
-  let preview: { name: string; detail?: string; recipeId?: number; m: PartialMacros } | null = null
-  if (mode === 'recipe' && recipe) {
-    preview = {
-      name: portion === 1 ? recipe.name : `${recipe.name}（${portion} 份）`,
-      detail: recipeDetail(recipe, fmap, portion), recipeId: recipe.id, m: recipeMacros(recipe, fmap, portion),
-    }
-  } else if (mode === 'food' && food) {
-    preview = { name: `${food.name} ${grams}${unitOf(food)}`, m: foodMacros(food, grams) }
-  } else if (mode === 'manual' && name.trim() && manualMacros) {
-    preview = { name: name.trim(), m: manualMacros }
-  }
-
-  async function add() {
-    if (!preview) return
-    const { m, ...rest } = preview
-    try {
-      await db.mealLogs.add({ date, meal, ...rest, ...m })
-      setAdding(false)
-      setFeedback(`${MEAL_LABEL[meal]}已加入紀錄。`)
-    } catch {
-      setFeedback('記錄失敗，請再試一次。')
-      return
-    }
-    if (mode === 'manual') {
-      setName('')
-      setManual(NO_MACROS)
-    }
-  }
-
-  // 從 AI 回覆匯入：每一項各存一筆，標記來源為估算值
-  async function addImported(entries: ImportedEntry[]) {
-    try {
-      await db.mealLogs.bulkAdd(entries.map((e) => ({ date, meal, source: 'ai' as const, name: e.name, detail: e.detail, ...e.m })))
-      setAdding(false)
-      setFeedback(`已從 AI 回覆加入 ${entries.length} 項到${MEAL_LABEL[meal]}。`)
-    } catch {
-      setFeedback('記錄失敗，請再試一次。')
-    }
-  }
-
   const total = sumMacros(logs)
   const gaps = logs.filter(hasMacroGap).length
 
-  async function remove(l: MealLog) {
-    await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
-      await db.mealLogs.delete(l.id)
-      // 整天都刪光了：「已記完」也一併取消，免得之後重新記的第一筆就被當成完整的一天
-      if (!(await db.mealLogs.where('date').equals(l.date).count())) await db.dayMarks.delete(l.date)
-    })
+  function closeEditor(msg = '') {
+    focusId.current = editId
+    if (formDate !== today) setSelected(formDate)
+    setAdding(null)
+    setEditId(null)
+    setFeedback(msg)
+  }
+  useBackClose(adding != null || editing != null, () => closeEditor())
+  useEffect(() => {
+    if (editId != null || adding || !logs.length) return
+    const node = confirm.current ? document.querySelector<HTMLElement>('.day-done button')
+      : document.getElementById('meal-' + focusId.current)
+    if (node) {
+      confirm.current = false
+      focusId.current = null
+      node.focus({ preventScroll: true })
+      node.scrollIntoView({ block: 'center', behavior: 'instant' })
+    }
+  }, [editId, adding, logs.length])
+  useEffect(() => {
+    if (!undo) return
+    const timer = setTimeout(() => setUndo(undefined), 12000)
+    return () => clearTimeout(timer)
+  }, [undo])
+
+  function resetFeedback() {
+    setUndo(undefined)
+    setFeedback('')
   }
 
-  // 取消「已記完」是回到還沒回答，不是回答「沒記完」，隔天才會再詢問
-  const toggleDone = () => (done ? db.dayMarks.delete(date) : db.dayMarks.put({ date, dietDone: true }))
+  async function remove(item: MealLog) {
+    try {
+      const marked = await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
+        const mark = await db.dayMarks.get(item.date)
+        await db.mealLogs.delete(item.id)
+        if (mark?.dietDone || !(await db.mealLogs.where('date').equals(item.date).count())) await db.dayMarks.delete(item.date)
+        return mark?.dietDone
+      })
+      setUndo({ item, marked })
+      setFeedback(marked ? RECONFIRM : '')
+    } catch {
+      setFeedback('刪除失敗，請再試一次。')
+    }
+  }
+
+  async function restore() {
+    if (!undo) return
+    const { item, marked } = undo
+    try {
+      await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
+        await db.mealLogs.add(item)
+        if (marked != null) await db.dayMarks.put({ date: item.date, dietDone: marked })
+      })
+      setUndo(undefined)
+      setFeedback(marked ? '已復原餐點與當日確認。' : '已復原餐點。')
+    } catch {
+      setFeedback('復原失敗，請確認日誌內容。')
+    }
+  }
+
+  function toggleDone() {
+    if (date > ymd(new Date())) return
+    resetFeedback()
+    return done ? db.dayMarks.delete(date) : db.dayMarks.put({ date, dietDone: true })
+  }
+
+  function move(delta: number) {
+    const next = addDays(date, delta)
+    if (next > today) return
+    resetFeedback()
+    setSelected(next === today ? undefined : next)
+  }
 
   return (
     <>
-      {editing && <EditMeal key={editing.id} log={editing} onClose={(msg) => { setEditing(null); setFeedback(msg ?? '') }} />}
+      {editing && <EditMeal key={editing.id} log={editing} gapCount={gaps} fill={!!intent && 'editId' in intent && intent.editId === editing.id} onClose={closeEditor} />}
       {!adding && !editing && <section className="card">
         <div className="row between" style={{ marginBottom: 10 }}>
-          <button className="btn small date-nav" onClick={() => setDate(addDays(date, -1))} aria-label="前一天"><Icon name="previous" size={22} /></button>
+          <button className="btn small date-nav" onClick={() => move(-1)} aria-label="前一天"><Icon name="previous" size={22} /></button>
           <strong>{formatDate(date)}</strong>
-          <button className="btn small date-nav" onClick={() => setDate(addDays(date, 1))} aria-label="後一天"><Icon name="next" size={22} /></button>
+          <button className="btn small date-nav" disabled={date >= today} onClick={() => move(1)} aria-label="後一天"><Icon name="next" size={22} /></button>
         </div>
         <div className="goal-summary"><strong>{r0(total.kcal)} <small>/ {goals.kcalGoal} kcal</small></strong><p>蛋白質 {r0(total.protein)} / {goals.proteinGoal} g　碳水 {r0(total.carbs)} / {goals.carbGoal} g　脂肪 {r0(total.fat)} / {goals.fatGoal} g</p></div>
         {gaps > 0 && <p className="note" style={{ marginTop: 0 }}>有 {gaps} 筆餐點的營養素沒填，合計只算已知的部分。點那一筆就能補填。</p>}
@@ -209,11 +202,11 @@ function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: 
 
           return (
             <div key={mt}>
-              <div className="meal-heading"><h3>{MEAL_LABEL[mt]}</h3><span>{items.length ? r0(sumMacros(items).kcal) + " kcal" : "尚未記錄"}</span><button className="btn small" onClick={() => { setMeal(mt); setAdding(true); setFeedback('') }}>新增{MEAL_LABEL[mt]}</button></div>
+              <div className="meal-heading"><h3>{MEAL_LABEL[mt]}</h3><span>{items.length ? r0(sumMacros(items).kcal) + " kcal" : "尚未記錄"}</span><button className="btn small" onClick={() => { setFormDate(date); setAdding(mt); resetFeedback() }}>新增{MEAL_LABEL[mt]}</button></div>
               <ul className="list">
                 {items.map((l) => (
                   <li key={l.id}>
-                    <button type="button" className="log-edit" aria-label={`編輯 ${logName(l)}`} onClick={() => { setEditing(l); setFeedback('') }}>
+                    <button type="button" id={'meal-' + l.id} className="log-edit" aria-label={`編輯 ${logName(l)}`} onClick={() => { setFormDate(date); setEditId(l.id); resetFeedback() }}>
                       <span className="grow">
                         {logName(l)}
                         <span className="sub">
@@ -233,106 +226,210 @@ function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: 
         })}
         {!logs.length && <p className="muted" style={{ marginTop: 10 }}>這天還沒有紀錄。</p>}
       </section>}
-      {adding && <section className="card">
-        <div className="row between add-head">
-          <h2>新增{MEAL_LABEL[meal]}</h2>
-          <button className="btn small" onClick={() => setAdding(false)}>返回日誌</button>
+      {adding && <AddMeal key={date + adding} date={date} meal={adding} {...shared} onMeal={setAdding} onClose={closeEditor} />}
+      {undo && undo.item.date === date && (
+        <div className="undo-meal" role="status">
+          <span>已刪除一筆{MEAL_LABEL[undo.item.meal]}。{undo.marked && '當日需重新確認。'}</span>
+          <button className="btn small" onClick={restore}>復原刪除</button>
         </div>
-        <div className="add-sub">
-          <label className="add-meal">
-            <span className="muted">餐別</span>
-            <select className="inline-select" value={meal} onChange={(e) => setMeal(e.target.value as MealType)}>
-              {MEAL_ORDER.map((m) => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
-            </select>
-          </label>
-          <span className="muted">{formatDate(date)}</span>
-        </div>
-        <Seg
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'manual', label: '手動輸入' },
-            { value: 'recipe', label: '從食譜' },
-            { value: 'food', label: '從食材' },
-            { value: 'ai', label: 'AI 匯入' },
-          ]}
-        />
-        {mode === 'manual' && (
-          <>
-            <label className="field" style={{ marginBottom: 10 }}>
-              名稱
-              <input value={name} placeholder="例：糙米飯、雞胸肉、蔬菜" onChange={(e) => setName(e.target.value)} />
-            </label>
-            {(exact || suggestions.length > 0) && (
-              <div className="past-items" role="group" aria-label="以前記過的項目">
-                <span className="sub">以前記過，點一下帶入：</span>
-                {(exact ? [exact, ...suggestions] : suggestions).map((l) => (
-                  <button key={l.id} type="button" className="past-item" onClick={() => fillFromPast(l)}>
-                    <strong>{l.name}</strong>
-                    <span className="sub">{r0(l.kcal)} kcal · {macroText(l)} · {l.date.slice(5)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <MacroInputs value={manual} onChange={setManual} />
-            {name.trim() !== '' && manual.kcal.trim() === '' && (
-              <p className="note">請填熱量才能加入。真的是 0 kcal（例如黑咖啡、無糖茶）就填 0；不確定的話，可以改用「AI 匯入」估算。</p>
-            )}
-          </>
-        )}
-        {mode === 'recipe' && (
-          <div className="row">
-            <label className="field grow">
-              食譜
-              <select value={recipe?.id ?? 0} disabled={!recipeOptions.length} onChange={(e) => setRecipeId(Number(e.target.value))}>
-                {!recipeOptions.length && <option value={0}>沒有可選的食譜</option>}
-                {recipeOptions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-            </label>
-            <label className="field" style={{ width: 96 }}>
-              份量
-              <select value={portion} onChange={(e) => setPortion(Number(e.target.value))}>
-                {[0.5, 0.75, 1, 1.5, 2].map((p) => <option key={p} value={p}>{p} 份</option>)}
-              </select>
-            </label>
-          </div>
-        )}
-        {mode === 'recipe' && hideBreakfastDrinks && (
-          <p className="note">
-            {recipeOptions.length
-              ? '每月早餐飲品的配方只會出現在早餐。'
-              : `還沒有適合${MEAL_LABEL[meal]}的食譜。每月早餐飲品的配方只會出現在早餐；可以到「我的食譜」新增，或改用其他方式記錄。`}
-          </p>
-        )}
-        {mode === 'food' && (
-          <div className="row">
-            <label className="field grow">
-              食材
-              <select value={food?.id ?? 0} onChange={(e) => setFoodId(Number(e.target.value))}>
-                {foods.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-              </select>
-            </label>
-            <label className="field" style={{ width: 96 }}>
-              用量 {unitOf(food)}
-              <NumInput value={grams} onChange={setGrams} />
-            </label>
-          </div>
-        )}
-        {mode === 'ai' && <MealImport foods={foods} mealLabel={MEAL_LABEL[meal]} onAdd={addImported} />}
-        {preview && mode !== 'manual' && (
-          <div style={{ marginTop: 10 }}>
-            <MacroStats m={sumMacros([preview.m])} />
-            {preview.detail && <p className="sub" style={{ marginTop: 6 }}>{preview.detail}</p>}
-          </div>
-        )}
-        {mode !== 'ai' && (
-          <button className="btn primary block" style={{ marginTop: 12 }} disabled={!preview} onClick={add}>
-            加入{MEAL_LABEL[meal]}
-          </button>
-        )}
-      </section>}
+      )}
       {feedback && <p className="feedback" role="status">{feedback}</p>}
     </>
+  )
+}
+
+interface AddProps extends Shared {
+  date: string
+  meal: MealType
+  onMeal: (meal: MealType) => void
+  onClose: (message?: string) => void
+}
+
+function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps) {
+  const state = useMealDraft('add:' + date + ':' + meal, {
+    mode: 'manual' as 'manual' | 'recipe' | 'food' | 'ai',
+    name: '', manual: NO_MACROS, recipeId: 0, foodId: 0, grams: 100, portion: 1,
+    ai: { text: '', rows: [], error: '' } as ImportDraft,
+  })
+  const { draft, setDraft } = state
+  const { mode, recipeId, foodId, grams, portion, name, manual } = draft
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const busy = useRef(false)
+  function update(patch: Partial<typeof draft>) {
+    setDraft((d) => ({ ...d, ...patch }))
+    setError('')
+  }
+  // 以前記過的項目：打名稱時列出來，點一下帶入當時的數值，不用重打。
+  // 來源就是飲食日誌本身（不含從食譜記的和首頁的固定早餐），同名只留最近一次。
+  const pastItems = useLiveQuery(async () => {
+    const all = await db.mealLogs.orderBy('date').reverse().toArray()
+    const seen = new Map<string, (typeof all)[number]>()
+    for (const l of all) {
+      if (l.recipeId != null || l.slot != null) continue
+      const key = logName(l).trim()
+      if (key && !seen.has(key)) seen.set(key, l)
+    }
+    // 帶入時用含份量的名稱，數值才對得上
+    return [...seen.values()].map((l) => ({ ...l, name: logName(l) }))
+  }, []) ?? []
+  const nameQuery = name.trim().toLowerCase()
+  const suggestions = nameQuery
+    ? pastItems.filter((l) => l.name.toLowerCase().includes(nameQuery) && l.name.trim().toLowerCase() !== nameQuery).slice(0, 5)
+    : []
+  // 名稱完全相同、但數值還沒填：也提示可以帶入
+  const exact = nameQuery && manual.kcal === '' ? pastItems.find((l) => l.name.trim().toLowerCase() === nameQuery) : undefined
+  function fillFromPast(l: MealLog) {
+    update({ name: l.name, manual: { kcal: fmtNum(l.kcal), protein: fmtNum(l.protein), carbs: fmtNum(l.carbs), fat: fmtNum(l.fat) } })
+  }
+  const manualMacros = parseMacros(manual)
+
+  // 排在每月早餐計畫裡的飲品配方只在早餐列出；午餐、晚餐、點心都不列
+  const plannedIds = new Set((useLiveQuery(() => db.mealPlans.toArray(), []) ?? []).map((p) => p.recipeId))
+  const hideBreakfastDrinks = meal !== 'breakfast'
+  const recipeOptions = hideBreakfastDrinks ? recipes.filter((r) => !plannedIds.has(r.id)) : recipes
+  const recipe = recipeOptions.find((r) => r.id === recipeId) ?? recipeOptions[0]
+  const food = fmap.get(foodId) ?? foods[0]
+
+  let preview: { name: string; detail?: string; recipeId?: number; m: PartialMacros } | null = null
+  if (mode === 'recipe' && recipe) {
+    preview = {
+      name: portion === 1 ? recipe.name : `${recipe.name}（${portion} 份）`,
+      detail: recipeDetail(recipe, fmap, portion), recipeId: recipe.id, m: recipeMacros(recipe, fmap, portion),
+    }
+  } else if (mode === 'food' && food && grams > 0) {
+    preview = { name: `${food.name} ${grams}${unitOf(food)}`, m: foodMacros(food, grams) }
+  } else if (mode === 'manual' && name.trim() && manualMacros) {
+    preview = { name: name.trim(), m: manualMacros }
+  }
+
+  async function submit(items: NewMeal[], message: string) {
+    if (busy.current || !items.length) return
+    busy.current = true
+    setSaving(true)
+    try {
+      const reset = await addMeals(items)
+      state.clear()
+      onClose(message + (reset ? RECONFIRM : ''))
+    } catch {
+      setError('記錄失敗，請檢查日期與數值後重試。')
+      busy.current = false
+      setSaving(false)
+    }
+  }
+
+  function add() {
+    if (!preview) return
+    const { m, ...rest } = preview
+    return submit([{ date, meal, ...rest, ...m }], MEAL_LABEL[meal] + '已加入紀錄。')
+  }
+
+  function addImported(entries: ImportedEntry[]) {
+    return submit(entries.map((e) => ({ date, meal, source: 'ai', name: e.name, detail: e.detail, ...e.m })),
+      `已從 AI 回覆加入 ${entries.length} 項到${MEAL_LABEL[meal]}。`)
+  }
+
+  return (
+    <section className="card add-meal-card">
+      <div className="row between add-head">
+        <h2>新增{MEAL_LABEL[meal]}</h2>
+        <button className="btn small" onClick={() => onClose()}>返回日誌</button>
+      </div>
+      <div className="add-sub">
+        <label className="add-meal">
+          <span className="muted">餐別</span>
+          <select className="inline-select" value={meal} onChange={(e) => onMeal(e.target.value as MealType)}>
+            {MEAL_ORDER.map((m) => <option key={m} value={m}>{MEAL_LABEL[m]}</option>)}
+          </select>
+        </label>
+        <span className="muted">{formatDate(date)}</span>
+      </div>
+      <Seg
+        value={mode}
+        onChange={(mode) => update({ mode })}
+        options={[
+          { value: 'manual', label: '手動輸入' },
+          { value: 'recipe', label: '從食譜' },
+          { value: 'food', label: '從食材' },
+          { value: 'ai', label: 'AI 匯入' },
+        ]}
+      />
+      {mode === 'manual' && (
+        <>
+          <label className="field" style={{ marginBottom: 10 }}>
+            名稱
+            <input value={name} placeholder="例：糙米飯、雞胸肉、蔬菜" onChange={(e) => update({ name: e.target.value })} />
+          </label>
+          {(exact || suggestions.length > 0) && (
+            <div className="past-items" role="group" aria-label="以前記過的項目">
+              <span className="sub">以前記過，點一下帶入：</span>
+              {(exact ? [exact, ...suggestions] : suggestions).map((l) => (
+                <button key={l.id} type="button" className="past-item" onClick={() => fillFromPast(l)}>
+                  <strong>{l.name}</strong>
+                  <span className="sub">{r0(l.kcal)} kcal · {macroText(l)} · {l.date.slice(5)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <MacroInputs value={manual} onChange={(manual) => update({ manual })} />
+          {name.trim() !== '' && manual.kcal.trim() === '' && (
+            <p className="note">請填熱量才能加入。真的是 0 kcal（例如黑咖啡、無糖茶）就填 0；不確定的話，可以改用「AI 匯入」估算。</p>
+          )}
+        </>
+      )}
+      {mode === 'recipe' && (
+        <div className="row">
+          <label className="field grow">
+            食譜
+            <select value={recipe?.id ?? 0} disabled={!recipeOptions.length} onChange={(e) => update({ recipeId: Number(e.target.value) })}>
+              {!recipeOptions.length && <option value={0}>沒有可選的食譜</option>}
+              {recipeOptions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+          <label className="field" style={{ width: 96 }}>
+            份量
+            <select value={portion} onChange={(e) => update({ portion: Number(e.target.value) })}>
+              {[0.5, 0.75, 1, 1.5, 2].map((p) => <option key={p} value={p}>{p} 份</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+      {mode === 'recipe' && hideBreakfastDrinks && (
+        <p className="note">
+          {recipeOptions.length
+            ? '每月早餐飲品的配方只會出現在早餐。'
+            : `還沒有適合${MEAL_LABEL[meal]}的食譜。每月早餐飲品的配方只會出現在早餐；可以到「我的食譜」新增，或改用其他方式記錄。`}
+        </p>
+      )}
+      {mode === 'food' && (
+        <div className="row">
+          <label className="field grow">
+            食材
+            <select value={food?.id ?? 0} onChange={(e) => update({ foodId: Number(e.target.value) })}>
+              {foods.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </label>
+          <label className="field" style={{ width: 96 }}>
+            用量 {unitOf(food)}
+            <NumInput value={grams} onChange={(grams) => update({ grams })} />
+          </label>
+        </div>
+      )}
+      {mode === 'ai' && <MealImport foods={foods} mealLabel={MEAL_LABEL[meal]} saving={saving} value={draft.ai} onChange={(ai) => update({ ai })} onAdd={addImported} />}
+      {preview && mode !== 'manual' && (
+        <div style={{ marginTop: 10 }}>
+          <MacroStats m={sumMacros([preview.m])} />
+          {preview.detail && <p className="sub" style={{ marginTop: 6 }}>{preview.detail}</p>}
+        </div>
+      )}
+      {error && <p role="alert" className="planner-error">{error}</p>}
+      {mode !== 'ai' && (
+        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!preview || saving} onClick={add}>
+          加入{MEAL_LABEL[meal]}
+        </button>
+      )}
+      <DraftNotice {...state} />
+    </section>
   )
 }
 
@@ -344,18 +441,14 @@ function BreakfastOptions({ foods }: { foods: Food[] }) {
     <section className="card">
       <h2>固定早餐搭配選項</h2>
       <p className="muted">首頁的早餐卡片會列出這些選項，每一類當天擇一。某一類清空後就不會出現在早餐裡。</p>
+      <p className="note invalid-ingredient" role="alert">早餐選項需有名稱，用量須大於 0。無效欄位不會儲存。</p>
       {BREAKFAST_GROUPS.map((g) => (
         <div key={g.key}>
           <h3>{g.label}</h3>
           <ul className="list">
             {options.filter((o) => o.group === g.key).map((o) => (
               <li key={o.id} style={{ flexWrap: 'wrap' }}>
-                <input
-                  style={{ flex: '1 1 100%' }}
-                  value={o.name}
-                  aria-label="選項名稱"
-                  onChange={(e) => db.breakfastOptions.update(o.id, { name: e.target.value })}
-                />
+                <IngredientField label="選項名稱" name={o.name} onSave={(name: string) => db.breakfastOptions.update(o.id, { name })} />
                 <select
                   className="grow"
                   aria-label="對應食材"
@@ -364,7 +457,7 @@ function BreakfastOptions({ foods }: { foods: Food[] }) {
                 >
                   {foods.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
-                <NumInput className="narrow" ariaLabel="用量" value={o.grams} onChange={(n) => db.breakfastOptions.update(o.id, { grams: n })} />
+                <IngredientField label="用量" grams={o.grams} onSave={(grams: number) => db.breakfastOptions.update(o.id, { grams })} />
                 <span className="muted">{unitOf(foods.find((f) => f.id === o.foodId))}</span>
                 <button className="icon-btn" aria-label={`刪除 ${o.name}`} onClick={() => db.breakfastOptions.delete(o.id)}>
                   <Icon name="trash" size={20} />

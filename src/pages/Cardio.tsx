@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bar, Icon, NumInput, Stat } from '../components'
-import { db, type Exercise, type WorkoutSession } from '../db'
+import { db, type CardioLog, type Exercise, type WorkoutSession } from '../db'
 import {
   activityOf, CARDIO_ACTIVITIES, cardioAdvice, distanceOf, distanceText, estimateKcal, gaitOf, hasActualDistance, isCardio, paceOf,
   recentLowerBodySets, sessionLoad, settingText, speed,
@@ -11,6 +11,29 @@ import { addDays, formatDate, r1, ymd } from '../nutrition'
 
 const RPE_TEXT = ['', '非常輕鬆', '很輕鬆', '輕鬆', '可以聊天', '稍微喘', '有點吃力', '吃力', '很吃力', '非常吃力', '全力']
 const LAST_ACTIVITY_KEY = 'cardio-last-activity'
+const DRAFT_KEY = 'cardio-draft'
+
+const emptyForm = (date: string) => ({ date, minutes: 30, speedText: '', incline: '', level: '', distance: '', rpe: '', hr: '' })
+type CardioForm = ReturnType<typeof emptyForm>
+
+/** 各項目可各自暫存一份，限同一天、同一個瀏覽器分頁。 */
+function readDrafts(today: string): Record<string, CardioForm> {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null')
+    if (saved?.today === today && saved.forms) return saved.forms
+  } catch { /* 停用暫存時仍可記錄 */ }
+  return {}
+}
+
+function writeDraft(today: string, key: string, draft?: CardioForm) {
+  const forms = readDrafts(today)
+  if (draft) forms[key] = draft
+  else delete forms[key]
+  try {
+    if (Object.keys(forms).length) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ today, forms }))
+    else sessionStorage.removeItem(DRAFT_KEY)
+  } catch { /* 不影響已存入資料庫的紀錄 */ }
+}
 
 export default function Cardio({ sessions, exercises }: { sessions: WorkoutSession[]; exercises: Exercise[] }) {
   const today = ymd(new Date())
@@ -21,17 +44,27 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
     return all.find((l) => l.weight != null)?.weight
   }, [])
 
-  const [date, setDate] = useState(today)
   const [activity, setActivity] = useState(() => localStorage.getItem(LAST_ACTIVITY_KEY) ?? 'treadmill')
-  const [minutes, setMinutes] = useState(30)
-  // 選填欄位用字串，空白代表沒填
-  const [speedText, setSpeedText] = useState('')
-  const [incline, setIncline] = useState('')
-  const [level, setLevel] = useState('')
-  const [distance, setDistance] = useState('')
-  const [rpe, setRpe] = useState('')
-  const [hr, setHr] = useState('')
+  const [form, setForm] = useState(() => readDrafts(today)[activity] ?? emptyForm(today))
+  const { date, minutes, speedText, incline, level, distance, rpe, hr } = form
+  const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [removed, setRemoved] = useState<CardioLog | null>(null)
+  const [removeError, setRemoveError] = useState('')
+  useEffect(() => {
+    if (!removed) return
+    const timer = window.setTimeout(() => setRemoved(null), 12000)
+    return () => clearTimeout(timer)
+  }, [removed])
+
+  function edit(patch: Partial<CardioForm>) {
+    const next = { ...form, ...patch }
+    setForm(next)
+    setFeedback('')
+    setSaveError('')
+    writeDraft(today, activity, next)
+  }
 
   const act = activityOf(activity)
   const has = (f: 'speed' | 'incline' | 'level' | 'distance') => act.fields.includes(f)
@@ -59,7 +92,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   // 項目選單：最近用過的排前面
   const recentKeys = [...new Set(logs.map((l) => l.activity))].filter((k) => CARDIO_ACTIVITIES.some((a) => a.key === k)).slice(0, 4)
   const otherActivities = CARDIO_ACTIVITIES.filter((a) => !recentKeys.includes(a.key))
-  const { prev: sameSetting, advice } = cardioAdvice(logs, draft)
+  const { prev: sameSetting, advice } = cardioAdvice(logs, draft, date)
 
 
   // 最近 7 天（含今天）的統計，和首頁、每週回顧用同一個範圍
@@ -76,27 +109,66 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
   const goal = settings.weeklyCardioMinutes
 
   // 當天或前一天有大量下肢重訓時，提醒不要排跑步或登階（走路不提醒）
-  const lowerSets = recentLowerBodySets(sessions, exercises, date)
+  const lowerSets = date ? recentLowerBodySets(sessions, exercises, date) : 0
   const legsTired = lowerSets >= 6 && (gait === 'run' || activity === 'stair')
 
   function chooseActivity(key: string) {
     setActivity(key)
     localStorage.setItem(LAST_ACTIVITY_KEY, key)
-    setSpeedText('')
-    setIncline('')
-    setLevel('')
-    setDistance('')
+    setForm(readDrafts(today)[key] ?? emptyForm(date))
     setFeedback('')
+    setSaveError('')
   }
 
+  function validate() {
+    if (!date || date > ymd(new Date())) return '日期請選今天或更早。'
+    if (!Number.isFinite(minutes) || minutes <= 0) return '時間請填大於 0 的分鐘數。'
+    if (hr && (!Number.isInteger(Number(hr)) || Number(hr) <= 0)) return '平均心率請填大於 0 的整數，或留空。'
+    if (rpe && (!Number.isInteger(Number(rpe)) || Number(rpe) < 1 || Number(rpe) > 10)) return '主觀強度請選 1 到 10。'
+    for (const [label, value] of [['速度', speedText], ['坡度', incline], ['阻力等級', level], ['距離', distance]]) {
+      if (value && (!Number.isFinite(Number(value)) || Number(value) < 0)) return label + '不可為負數。'
+    }
+    if (estDistance != null && !Number.isFinite(estDistance * 1000)) return '請核對速度、時間和距離。'
+    return ''
+  }
+  const error = validate()
 
   async function save() {
-    if (!date || minutes <= 0) return
-    await db.cardioLogs.add({ date, ...draft, distanceKm: estDistance != null ? Math.round(estDistance * 1000) / 1000 : undefined, avgHr: num(hr) })
-    setFeedback(`已記錄 ${act.label} ${minutes} 分鐘。`)
-    setRpe('')
-    setHr('')
-    if (!has('speed')) setDistance('')
+    if (saving || feedback || validate()) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await db.cardioLogs.add({ date, ...draft, distanceKm: estDistance != null ? Math.round(estDistance * 1000) / 1000 : undefined, avgHr: num(hr) })
+      writeDraft(today, activity)
+      setFeedback(`已記錄 ${act.label} ${minutes} 分鐘。`)
+      setForm({ ...form, rpe: '', hr: '', distance: has('speed') ? distance : '' })
+    } catch {
+      setSaveError('儲存失敗，請再試一次。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove(log: CardioLog) {
+    setRemoveError('')
+    try {
+      await db.cardioLogs.delete(log.id)
+      setRemoved(log)
+      setFeedback('')
+    } catch {
+      setRemoveError('刪除失敗，請再試一次。')
+    }
+  }
+
+  async function undoRemove() {
+    if (!removed) return
+    try {
+      await db.cardioLogs.add(removed)
+      setRemoved(null)
+      setRemoveError('')
+    } catch {
+      setRemoveError('無法復原，請檢查紀錄後重試。')
+    }
   }
 
   return (
@@ -144,7 +216,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
         <div className="row">
           <label className="field grow">
             日期
-            <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" value={date} max={today} onChange={(e) => edit({ date: e.target.value })} />
           </label>
           <label className="field grow">
             項目
@@ -168,24 +240,24 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           {has('speed') && (
             <label className="field">
               速度 km/h
-              <input type="number" inputMode="decimal" step="0.1" min="0" placeholder="例：4.0" value={speedText} onChange={(e) => setSpeedText(e.target.value)} />
+              <input type="number" inputMode="decimal" step="0.1" min="0" placeholder="例：4.0" value={speedText} onChange={(e) => edit({ speedText: e.target.value })} />
             </label>
           )}
           {has('incline') && (
             <label className="field">
               坡度 %
-              <input type="number" inputMode="decimal" step="0.5" min="0" placeholder="平地留空" value={incline} onChange={(e) => setIncline(e.target.value)} />
+              <input type="number" inputMode="decimal" step="0.5" min="0" placeholder="平地留空" value={incline} onChange={(e) => edit({ incline: e.target.value })} />
             </label>
           )}
           {has('level') && (
             <label className="field">
               阻力等級
-              <input type="number" inputMode="decimal" step="1" min="0" placeholder="選填" value={level} onChange={(e) => setLevel(e.target.value)} />
+              <input type="number" inputMode="decimal" step="1" min="0" placeholder="選填" value={level} onChange={(e) => edit({ level: e.target.value })} />
             </label>
           )}
           <label className="field">
             時間 分鐘
-            <NumInput value={minutes} onChange={setMinutes} />
+            <NumInput value={minutes} onChange={(value) => edit({ minutes: value })} />
           </label>
           {has('distance') && (
             <label className="field">
@@ -194,17 +266,17 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
                 type="number" inputMode="decimal" step={act.meters ? '50' : '0.1'} min="0"
                 placeholder={has('speed') ? (estDistance != null ? `估算 ${r1(estDistance)}` : '由速度帶出') : '選填'}
                 value={distance}
-                onChange={(e) => setDistance(e.target.value)}
+                onChange={(e) => edit({ distance: e.target.value })}
               />
             </label>
           )}
           <label className="field">
             平均心率
-            <input type="number" inputMode="numeric" min="0" placeholder="選填" value={hr} onChange={(e) => setHr(e.target.value)} />
+            <input type="number" inputMode="numeric" min="1" placeholder="選填" value={hr} onChange={(e) => edit({ hr: e.target.value })} />
           </label>
           <label className="field">
             主觀強度
-            <select value={rpe} onChange={(e) => setRpe(e.target.value)}>
+            <select value={rpe} onChange={(e) => edit({ rpe: e.target.value })}>
               <option value="">不填</option>
               {RPE_TEXT.slice(1).map((t, i) => <option key={i + 1} value={i + 1}>{i + 1}　{t}</option>)}
             </select>
@@ -224,12 +296,14 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
           )}
           {showPace && <Stat label={actual || !has('speed') ? '平均配速' : '估算配速'} value={paceNow.text || '—'} unit={paceNow.text ? paceNow.unit : undefined} />}
           {has('distance') && act.paceUnit === 'none' && <Stat label="平均速度" value={kmh != null ? r1(kmh) : '—'} unit={kmh != null ? 'km/h' : undefined} />}
-          <Stat label="訓練負荷（時間 × 強度）" value={String(sessionLoad(draft) ?? '—')} />
+          {isCardio(activity) ? (
+            <Stat label="訓練負荷（時間 × 強度）" value={String(sessionLoad(draft) ?? '—')} />
+          ) : <p className="note">伸展屬於恢復活動，不計入有氧負荷或每週目標。</p>}
           <Stat label="粗估消耗" value={kcal != null ? String(kcal) : '—'} unit={kcal != null ? 'kcal' : undefined} />
         </div>
         {kmh != null && gait && <p className="note">以{actual ? '實際平均' : ''}時速 {r1(kmh)} km/h 判定為{gait === 'walk' ? '走路' : '跑步'}。</p>}
 
-        {sameSetting && (
+        {!error && sameSetting && isCardio(activity) && (
           <p className="cardio-compare" role="status">
             上次同樣設定、時長相近（{sameSetting.date.slice(5)}，{sameSetting.minutes} 分鐘）：
             {[sameSetting.avgHr && `心率 ${sameSetting.avgHr}`, sameSetting.rpe && `主觀強度 ${sameSetting.rpe}`].filter(Boolean).join('、') || '沒有填心率或主觀強度'}
@@ -246,8 +320,9 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
             這兩天已做了 {lowerSets} 組下肢重訓，建議放慢速度，或改成快走、單車。
           </p>
         )}
-        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!date || minutes <= 0} onClick={save}>儲存有氧紀錄</button>
-        {feedback && <p key={feedback} className="set-feedback" role="status">✓ {feedback}</p>}
+        {(error || saveError) && <p className="note" role="alert">{error || saveError}</p>}
+        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!!error || saving || !!feedback} onClick={save}>儲存有氧紀錄</button>
+        {feedback && <p className="set-feedback" role="status">✓ {feedback} <button className="btn small" onClick={() => setFeedback('')}>再記一筆</button></p>}
         <p className="note">
           {weight == null && '記錄體重後才會顯示消耗估算。'}
           消耗熱量只是參考，不會加回每日可攝取熱量：TDEE 校正是由體重趨勢反推，已經包含運動消耗，再加一次會重複計算。
@@ -256,6 +331,13 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
 
       <section className="card">
         <h2>有氧紀錄</h2>
+        {removeError && <p className="note" role="alert">{removeError}</p>}
+        {removed && (
+          <div className="undo-meal" role="status">
+            <span>已刪除 {formatDate(removed.date)} 的{activityOf(removed.activity).label} {removed.minutes} 分鐘。</span>
+            <button className="btn small" onClick={undoRemove}>復原刪除</button>
+          </div>
+        )}
         <ul className="list">
           {logs.slice(0, 40).map((l) => (
             <li key={l.id}>
@@ -276,7 +358,7 @@ export default function Cardio({ sessions, exercises }: { sessions: WorkoutSessi
               <span className="num" style={{ textAlign: 'right' }}>
                 {l.minutes} 分{l.distanceKm ? ` · ${distanceText(l.activity, l.distanceKm)}` : ''}
               </span>
-              <button className="icon-btn" aria-label={`刪除 ${l.date} 的${activityOf(l.activity).label}`} onClick={() => db.cardioLogs.delete(l.id)}>
+              <button className="icon-btn" aria-label={`刪除 ${l.date} 的${activityOf(l.activity).label}`} onClick={() => remove(l)}>
                 <Icon name="trash" size={20} />
               </button>
             </li>

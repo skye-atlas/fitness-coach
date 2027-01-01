@@ -1,12 +1,13 @@
-import { MIN_MEAL_KCAL, type Budget } from './budget'
+import { currentMeal, type MealIntent } from './mealDrafts'
+import { MIN_MEAL_KCAL, gramsLeft, proteinText, type Budget } from './budget'
 import type { MealLog, Settings } from './db'
-import { hasMacroGap, logName, r0, sumMacros } from './nutrition'
+import { hasMacroGap, logName, r0 } from './nutrition'
 import type { Verdict } from './review'
 import type { TodayWorkout } from './workout'
 
 /** 按下行動按鈕要去哪裡：換頁，或捲到首頁上的某一塊 */
 export type CoachGo =
-  | { tab: 'diet' | 'training' | 'body'; param?: string }
+  | { tab: 'diet' | 'training' | 'body'; param?: string; meal?: MealIntent }
   | { scroll: 'weekly-review' | 'breakfast-card' | 'day-confirm' }
 
 export interface CoachTip {
@@ -40,6 +41,7 @@ const MAX_TIPS = 4
 
 /** 每週回顧的結論裡，需要留意或值得一提的；資料不足的那幾種不在這裡，另外處理 */
 const VERDICT_TIPS: Partial<Record<Verdict, Omit<CoachTip, 'key' | 'action' | 'go'>>> = {
+  'below-target': { title: '這週低於目標', message: '已確認的平均熱量偏低。先核對份量與漏記的餐點，再看趨勢。' },
   'slow-intake': { title: '先拉回目標就好', message: '這週吃得比目標多一些，先拉回來就好。', more: '不需要改計畫，也不用補償性少吃。' },
   'slow-tdee': { title: '先別急著少吃', message: '體重走勢和預期不太一樣，先別急著少吃。', more: '可能是每日消耗估得不準，回顧裡有說明下一步。' },
   drifting: { title: '體重還在變動', message: '維持階段的體重還在變動，回顧裡有說明下一步。' },
@@ -87,16 +89,18 @@ export function coachTips(i: CoachInput): CoachTip[] {
       })
     } else if (!i.logs.length) {
       tips.push({
-        key: 'first-meal', title: '先記下今天的一餐', message: '從最容易記得的那餐開始，不用一次填完。', action: '記錄一餐', go: { tab: 'diet' },
+        key: 'first-meal', title: '先記下今天的一餐', message: '從最容易記得的那餐開始，不用一次填完。', action: '記錄一餐', go: { tab: 'diet', meal: { add: currentMeal() } },
       })
     }
   }
 
-  const gap = i.logs.find(hasMacroGap)
-  if (gap) {
+  const gaps = i.logs.filter(hasMacroGap)
+  const gap = gaps[0]
+  const fill: CoachGo = { tab: 'diet', meal: gap ? { editId: gap.id } : undefined }
+  if (gap && !i.dayDone) {
     tips.push({
-      key: 'gap', title: '有餐點沒填完', message: `「${logName(gap)}」的營養素還沒填，補上才看得出今天吃得夠不夠。`,
-      more: '不確定的話，可以用 AI 匯入估算。', action: '去補填', go: { tab: 'diet' },
+      key: 'gap', title: '有餐點沒填完', message: `有 ${gaps.length} 筆營養資料待補，先補「${logName(gap)}」。`,
+      more: '不確定的話，可以用 AI 匯入估算。', action: '去補填', go: fill,
     })
   }
 
@@ -120,34 +124,39 @@ export function coachTips(i: CoachInput): CoachTip[] {
     if (names.length) {
       const per = i.budget.perMeal
       const amount = per && per.kcal >= MIN_MEAL_KCAL
-        ? `${names.length > 1 ? '午、晚餐平均各' : names[0]}約 ${r0(per.kcal)} kcal${per.protein == null ? '' : per.protein >= 0.5 ? `、蛋白質 ${r0(per.protein)} g` : '，蛋白質已達標'}。`
+        ? `${names.length > 1 ? '午、晚餐平均各' : names[0]}約 ${r0(per.kcal)} kcal${per.protein == null ? '' : `、${proteinText(per.protein, i.budget.actualProteinLeft)}`}。`
         : `剩下的額度不多，${names[0]}正常吃就好，看整週平均。`
       tips.push({
         key: 'meal', title: trained ? '練完了，好好吃飯' : `接下來是${names[0]}`, message: `${trained ? `今天做了 ${i.workout.sets} 組。` : ''}${amount}`,
-        action: `記錄${names[0]}`, go: { tab: 'diet' },
+        more: i.budget.reservedKcal > 0 ? '這是預留早餐後的額度。沒吃早餐可在下方取消預留。' : undefined,
+        action: `記錄${names[0]}`, go: { tab: 'diet', meal: { add: i.budget.meals[0] } },
       })
     } else {
       tips.push({
         key: 'close', title: '今天都吃完了嗎？', message: '午餐和晚餐都記了。沒有漏掉的話，按一下「已記完」。',
-        more: '確認過的日子才會計入每週回顧。', action: '去確認', go: { tab: 'diet' },
+        more: '確認過的日子才會計入每週回顧。', action: '去確認', go: { tab: 'diet', meal: { confirm: true } },
       })
     }
   }
 
-  if (i.dayDone) {
-    const protein = !i.logs.some((l) => l.protein == null) && sumMacros(i.logs).protein >= i.settings.proteinGoal * 0.95
-    const facts = [trained && `練了 ${i.workout.sets} 組`, protein && '蛋白質達標', '飲食已確認'].filter(Boolean).join('、')
+  if (i.dayDone && i.logs.length > 0) {
+    const left = i.budget.actualProteinLeft
+    const facts = [
+      trained && `練了 ${i.workout.sets} 組`,
+      left == null ? '蛋白質尚無法判斷' : left <= 0 ? '蛋白質達標' : `蛋白質還差 ${gramsLeft(left)}`,
+      gap && `${gaps.length} 筆營養資料待補`,
+    ].filter(Boolean).join('、')
     tips.push({
-      key: 'summary', title: '今天都完成了！', message: `${facts}，會納入之後的趨勢分析。`,
-      more: i.verdict === 'need-diet' ? '每天像這樣確認，累積 4 天就能看出一週的狀況。' : undefined,
-      action: '看每週回顧', go: REVIEW,
+      key: 'summary', title: '今天的飲食已確認', message: `${facts}。`,
+      more: gap ? '確認的是餐點都已記錄。補填營養素後，就能更新營養進度。' : i.verdict === 'need-diet' ? '累積 4 天確認過的飲食紀錄，就能看出一週的狀況。' : undefined,
+      action: gap ? '去補填' : '看每週回顧', go: gap ? fill : REVIEW,
     })
   }
 
   if (i.verdict === 'need-weight' && !i.weighedToday) {
     tips.push({
       key: 'weight', title: '量一次體重吧', message: '體重紀錄再多幾筆，我才看得出趨勢。',
-      more: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', go: { tab: 'body' },
+      more: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', go: { tab: 'body', param: 'measure' },
     })
   }
 

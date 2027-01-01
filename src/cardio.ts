@@ -83,7 +83,7 @@ export function distanceText(activity: string, km: number): string {
 
 /** 主觀訓練負荷 sRPE = 時間（分）× RPE */
 export function sessionLoad(e: Entry): number | null {
-  return e.rpe && e.minutes ? Math.round(e.minutes * e.rpe) : null
+  return isCardio(e.activity) && e.rpe && e.minutes ? Math.round(e.minutes * e.rpe) : null
 }
 
 /** 低於這個時速視為走路，否則視為跑步 */
@@ -199,9 +199,11 @@ export interface CardioAdvice {
  * 連續兩次同樣設定、時長相近都覺得輕鬆（RPE 4 以下）就建議小幅調高，一次只動一項；最近一次覺得吃力（7 以上）就建議維持。
  * @param logs 依日期新到舊排序
  */
-export function cardioAdvice(logs: CardioLog[], draft: Entry): CardioAdvice {
+export function cardioAdvice(logs: CardioLog[], draft: Entry, date: string): CardioAdvice {
   const key = settingKey(draft)
-  const same = logs.filter((l) => settingKey(l) === key && Math.abs(l.minutes - draft.minutes) <= SAME_MINUTES)
+  // 日誌只存日期，無法確立同日先後。補登也只比較早於所選日期的有效紀錄。
+  const same = logs.filter((l) => l.date < date && Number.isFinite(l.minutes) && l.minutes > 0
+    && settingKey(l) === key && Math.abs(l.minutes - draft.minutes) <= SAME_MINUTES)
   const prev = same[0] ?? null
   let advice = ''
   if (prev?.rpe != null) {

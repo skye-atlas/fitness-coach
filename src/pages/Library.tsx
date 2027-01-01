@@ -7,7 +7,7 @@ import {
 import { ExercisePreview } from '../WorkoutPlayer'
 import { LineChart } from '../components'
 import { daysBetween, r1 } from '../nutrition'
-import { e1rm, setsText } from '../workout'
+import { changeTiming, e1rm, isTimed, sameUnit, setsText } from '../workout'
 import { useBackClose } from '../back'
 
 const PAGE = 40
@@ -331,12 +331,12 @@ function Mine({ exercises, sessions, lib, feedback, setFeedback, onExplore }: {
             <p className="muted">還沒有訓練紀錄。</p>
           )}
 
-          <Progress past={openedPast} timed={opened.timed} />
+          <Progress past={openedPast.map(p => ({ ...p, sets: p.sets.filter(s => sameUnit(s, opened)) }))} timed={isTimed(opened)} />
 
           {openedInfo && <LibInfo e={openedInfo} />}
 
           <label className="row" style={{ marginTop: 12 }}>
-            <input type="checkbox" checked={!!opened.timed} onChange={(ev) => db.exercises.update(opened.id, { timed: ev.target.checked || undefined })} />
+            <input type="checkbox" checked={isTimed(opened)} onChange={(ev) => changeTiming(opened, ev.target.checked)} />
             <span>計時動作（每組記秒數，不記重量）</span>
           </label>
           <label className="row" style={{ marginTop: 12 }}>

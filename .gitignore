@@ -1,5 +1,8 @@
 node_modules
 dist
+test-results/
+playwright-report/
+blob-report/
 
 # 本機設定與設計過程的產物，不放進公開的 repository
 .claude/settings.local.json

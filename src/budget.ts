@@ -10,6 +10,8 @@ export const MIN_MEAL_KCAL = 250
 export interface Budget {
   /** 扣掉已記錄和預扣的早餐後，今天還剩多少；負數代表超過目標 */
   kcal: number
+  /** 只依實際紀錄計算，預留不代表吃過 */
+  actualProteinLeft: number | null
   /** 剩餘蛋白質；有餐點沒填蛋白質時無法判斷，為 null */
   protein: number | null
   /** 預扣的固定早餐熱量（還沒記錄的部分） */
@@ -25,12 +27,24 @@ export function mealBudget(goals: DayGoals, logs: MealLog[], reserved: PartialMa
   const eaten = sumMacros(logs)
   const held = sumMacros(reserved)
   const kcal = goals.kcalGoal - eaten.kcal - held.kcal
-  const protein = logs.some((l) => l.protein == null) ? null : goals.proteinGoal - eaten.protein - held.protein
+  const actualProteinLeft = logs.some((l) => l.protein == null) ? null : goals.proteinGoal - eaten.protein
+  const protein = actualProteinLeft == null ? null : actualProteinLeft - held.protein
   const meals = (['lunch', 'dinner'] as const).filter((m) => !logs.some((l) => l.meal === m))
   return {
-    kcal, protein, reservedKcal: held.kcal, meals,
+    kcal, protein, actualProteinLeft, reservedKcal: held.kcal, meals,
     perMeal: meals.length && kcal > 0
       ? { kcal: kcal / meals.length, protein: protein == null ? null : Math.max(0, protein) / meals.length }
       : null,
   }
+}
+
+export function proteinText(n: number, actual: number | null) {
+  if (actual == null) return ''
+  if (actual <= 0) return '蛋白質已達標'
+  if (n <= 0) return '預留後蛋白質足夠'
+  return '蛋白質 ' + gramsLeft(n)
+}
+
+export function gramsLeft(n: number) {
+  return n < 1 ? '不到 1 g' : Math.round(n) + ' g'
 }

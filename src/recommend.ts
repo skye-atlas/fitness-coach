@@ -2,6 +2,7 @@ import { activityOf, LEG_CARDIO_THRESHOLD, legCardioLoad } from './cardio'
 import { NON_STRENGTH } from './data/exerciseLib'
 import type { CardioLog, Exercise, PlanItem, WorkoutSession } from './db'
 import { addDays } from './nutrition'
+import { repTarget } from './workout'
 
 /**
  * 規則式課表推薦。原則：
@@ -191,6 +192,7 @@ export function recommend(
   // ── 2. 依動作模式挑動作 ──
   const lastUsed = new Map<number, string>()
   for (const s of sessions) {
+    if (s.date > today) continue
     for (const set of s.sets) {
       if (s.date > (lastUsed.get(set.exerciseId) ?? '')) lastUsed.set(set.exerciseId, s.date)
     }
@@ -254,10 +256,6 @@ export function recommend(
     if (light) sets = Math.max(2, sets - 1)
     const pick = candidates[0]
     used.add(pick.id)
-    if (!why) {
-      const d = lastUsed.get(pick.id)
-      why = d ? `上次在 ${d.slice(5)} 做過，延續同一個動作方便比較進步。` : '這個動作還沒有紀錄，先從你清單裡的動作開始。'
-    }
     slots.push({ label, sets, reps, candidates, why })
   }
 
@@ -266,12 +264,10 @@ export function recommend(
 
 /** 核心動作的目標依動作而定：撐體類計時，其餘計次 */
 export function repsFor(e: Exercise, slot: Slot): string {
-  if (e.timed) return '20–30 秒'
-  if (e.muscle !== '核心') return slot.reps
-  return /棒式|plank|bridge/i.test(`${e.name} ${e.nameEn ?? ''}`) ? '30 秒' : '12–15'
+  return repTarget(e, e.muscle === '核心' ? '12–15' : slot.reps)
 }
 
 /** 把推薦結果（含使用者換過的動作）轉成可以直接進訓練模式的課表 */
-export function toPlan(slots: Slot[], chosen: Exercise[]): PlanItem[] {
-  return slots.map((s, i) => ({ exerciseId: chosen[i].id, sets: s.sets, reps: repsFor(chosen[i], s) }))
+export function toPlan(slots: Slot[], chosen: Exercise[], light: boolean): PlanItem[] {
+  return slots.map((s, i) => ({ exerciseId: chosen[i].id, sets: s.sets, reps: repsFor(chosen[i], s), light }))
 }

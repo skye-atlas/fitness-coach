@@ -85,22 +85,21 @@ export interface ImportedEntry {
 }
 
 /** 一餐匯入：解析後可調整每一項的重量，名稱和食材庫相同的項目改用食材庫的數值 */
-export function MealImport(props: { foods: Food[]; mealLabel: string; onAdd: (entries: ImportedEntry[]) => void }) {
-  const { foods, mealLabel, onAdd } = props
-  const [text, setText] = useState('')
-  const [rows, setRows] = useState<Row[]>([])
-  const [error, setError] = useState('')
+export interface ImportDraft { text: string; rows: Row[]; error: string }
+
+export function MealImport(props: {
+  foods: Food[]; mealLabel: string; onAdd: (entries: ImportedEntry[]) => void
+  value: ImportDraft; onChange: (draft: ImportDraft) => void; saving: boolean
+}) {
+  const { foods, mealLabel, onAdd, value, onChange } = props
+  const { text, rows, error } = value
+  const setRows = (rows: Row[]) => onChange({ ...value, rows })
 
   function load(t: string) {
-    setText(t)
     const res = parseMeal(t)
-    if (res.ok) {
-      setRows(res.value.map((it) => ({ name: it.name, grams: it.grams, base: it })))
-      setError('')
-    } else {
-      setRows([])
-      setError(res.error)
-    }
+    onChange(res.ok
+      ? { text: t, rows: res.value.map((it) => ({ name: it.name, grams: it.grams, base: it })), error: '' }
+      : { text: t, rows: [], error: res.error })
   }
 
   const byName = useMemo(() => new Map(foods.map((f) => [f.name, f])), [foods])
@@ -158,6 +157,7 @@ export function MealImport(props: { foods: Food[]; mealLabel: string; onAdd: (en
           <button
             className="btn primary block"
             style={{ marginTop: 12 }}
+            disabled={props.saving || computed.some((c) => (c.base.grams > 0 || c.local) && c.grams <= 0)}
             onClick={() =>
               onAdd(computed.map((c) => ({ name: c.grams > 0 ? `${c.name.trim() || '未命名'} ${c.grams}g` : c.name.trim() || '未命名', detail: c.base.note, m: c.m })))
             }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { detachLayers, hasLayers, setRootHandler } from './back'
+import type { MealIntent } from './mealDrafts'
 import Home from './pages/Home'
 import Diet from './pages/Diet'
 import Training from './pages/Training'
@@ -20,6 +21,7 @@ type TabKey = (typeof TABS)[number]['key']
 export default function App() {
   const [tab, setTab] = useState<TabKey>('home')
   // 從提示打開某一頁時帶的參數：飲食頁是要看的日期，訓練頁是要直接做的事（見 Training 的 intent）
+  const [meal, setMeal] = useState<MealIntent>()
   const [param, setParam] = useState<string>()
   // 分頁切換記進瀏覽紀錄：系統的返回手勢／返回鍵會回到上一個分頁
   useEffect(() => {
@@ -28,13 +30,14 @@ export default function App() {
       const s = state as { tab?: TabKey; date?: string } | null
       const t = s?.tab
       // 只還原日期；「繼續訓練」這類一次性的動作不在返回時重做
+      setMeal(undefined)
       setParam(s?.date)
       setTab(TABS.some((x) => x.key === t) ? t! : 'home')
       window.scrollTo({ top: 0, behavior: 'instant' })
     })
     return () => setRootHandler(null)
   }, [])
-  const navigate = (next: TabKey, nextParam?: string) => {
+  const navigate = (next: TabKey, nextParam?: string, nextMeal?: MealIntent) => {
     const date = next === 'diet' ? nextParam : undefined
     if (next !== tab) {
       // 還有子畫面開著（例如新增餐點）就直接取代它那一格，避免返回時回到已經不存在的畫面
@@ -44,6 +47,7 @@ export default function App() {
       } else {
         history.pushState({ tab: next, date }, '')
       }
+      setMeal(nextMeal)
       setParam(nextParam)
     }
     setTab(next)
@@ -53,9 +57,9 @@ export default function App() {
     <div className="app">
       <main id="main-content" key={tab}>
         {tab === 'home' && <Home onNavigate={navigate} />}
-        {tab === 'diet' && <Diet initialDate={param} />}
+        {tab === 'diet' && <Diet initialDate={param} intent={meal} />}
         {tab === 'training' && <Training intent={param} />}
-        {tab === 'body' && <Body onOpenDay={(date) => navigate('diet', date)} />}
+        {tab === 'body' && <Body intent={param} onOpenDay={(date) => navigate('diet', date)} />}
         {tab === 'settings' && <SettingsPage />}
       </main>
       <nav className="tabs" aria-label="主要導覽">

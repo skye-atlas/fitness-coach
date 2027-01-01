@@ -89,6 +89,8 @@ export interface PlanItem {
   exerciseId: number
   sets: number
   reps: string
+  /** 本次推薦的減量設定，續練或追加時沿用 */
+  light?: boolean
 }
 
 export interface WorkoutSet {
@@ -96,6 +98,8 @@ export interface WorkoutSet {
   weight: number
   reps: number
   rir?: number
+  /** 寫入當下的單位，舊資料才沿用當時動作庫的 timed */
+  timed?: boolean
 }
 
 export interface WorkoutSession {
@@ -384,7 +388,7 @@ const SEED_EXERCISES: Omit<Exercise, 'id'>[] = [
   { name: '上斜胸推', nameEn: 'Incline Press', muscle: '胸部' },
   { name: '啞鈴肩推', nameEn: 'Dumbbell Shoulder Press', muscle: '肩部' },
   { name: '啞鈴側平舉', nameEn: 'Lateral Raise', muscle: '肩部' },
-  { name: '棒式', nameEn: 'Plank', muscle: '核心' },
+  { name: '棒式', nameEn: 'Plank', muscle: '核心', timed: true },
   { name: '捲腹', nameEn: 'Crunch', muscle: '核心' },
   { name: '死蟲式', nameEn: 'Dead Bug', muscle: '核心' },
   { name: '二頭彎舉', nameEn: 'Biceps Curl', muscle: '手臂' },

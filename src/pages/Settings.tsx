@@ -1,16 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
-import { NumInput, PageTitle } from '../components'
-import { clearLegacyBlank, db, TABLES, type Settings } from '../db'
+import { useEffect, useState } from 'react'
+import { PageTitle } from '../components'
+import { db, type Settings } from '../db'
+import { BackupPanel } from './BackupPanel'
 import GoalPlanner from './GoalPlanner'
 import { addGoalRecord } from '../goals'
 import { useSettings } from '../hooks'
 import { ymd } from '../nutrition'
-import { bmr, macroKcal, manualWarnings } from '../plan'
+import { ACTIVITY, bmr, macroKcal, manualWarnings } from '../plan'
 import { duplicateDays, mergeSameDaySessions } from '../workout'
-
-/** 備份格式版本。2 起，飲食紀錄沒填的營養素不再存成 0 */
-const BACKUP_VERSION = 2
 
 type NumericKey = 'kcalGoal' | 'proteinGoal' | 'carbGoal' | 'fatGoal' | 'tdee' | 'targetBodyFat' | 'weeklyWorkoutGoal'
 
@@ -31,6 +29,14 @@ const GROUPS: [title: string, fields: { key: NumericKey; label: string; step?: n
 const KEYS = GROUPS.flatMap(([, fields]) => fields.map((x) => x.key))
 const NUTRITION: NumericKey[] = ['kcalGoal', 'proteinGoal', 'carbGoal', 'fatGoal', 'tdee']
 
+function invalidGoal(key: NumericKey, value: number) {
+  if (!Number.isFinite(value)) return '請填寫有效數值。'
+  if (key === 'weeklyWorkoutGoal') return Number.isInteger(value) && value >= 0 && value <= 7 ? '' : '請填 0 到 7 的整數。'
+  if (key === 'targetBodyFat') return value > 0 && value < 100 ? '' : '體脂率須大於 0 且小於 100%。'
+  if (key === 'kcalGoal' || key === 'tdee') return value > 0 ? '' : '熱量須大於 0。'
+  return value >= 0 ? '' : '營養素不能是負數。'
+}
+
 /**
  * 手動調整目標數值。先改草稿、按儲存才生效：
  * 儲存前會用和「規劃目標」相同的限制檢查一次，超出時列出原因並要求確認；
@@ -39,24 +45,27 @@ const NUTRITION: NumericKey[] = ['kcalGoal', 'proteinGoal', 'carbGoal', 'fatGoal
 function ManualGoals({ settings }: { settings: Settings }) {
   const today = ymd(new Date())
   const weight = useLiveQuery(async () => (await db.bodyLogs.orderBy('date').reverse().toArray()).find((l) => l.weight != null)?.weight, [])
-  const pick = (v: Settings) => Object.fromEntries(KEYS.map((k) => [k, v[k]])) as Record<NumericKey, number>
-  const [draft, setDraft] = useState(() => pick(settings))
+  const pick = (v: Settings) => Object.fromEntries(KEYS.map(k => [k, String(v[k])])) as Record<NumericKey, string>
+  const [inputs, setInputs] = useState(() => pick(settings))
+  const draft = Object.fromEntries(KEYS.map(k => [k, inputs[k] === '' ? NaN : Number(inputs[k])])) as Record<NumericKey, number>
+  const invalid = KEYS.some(k => invalidGoal(k, draft[k]))
   const [msg, setMsg] = useState('')
   const saved = KEYS.map((k) => settings[k]).join('|')
   // 其他地方改了設定（例如套用新計畫）時，草稿跟著更新
-  useEffect(() => setDraft(pick(settings)), [saved]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setInputs(pick(settings)), [saved]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = KEYS.some((k) => draft[k] !== settings[k])
   const age = settings.birthYear ? new Date().getFullYear() - settings.birthYear : undefined
   const base = settings.sex && age && settings.heightCm && weight != null ? bmr(settings.sex, age, settings.heightCm, weight) : undefined
   const total = macroKcal(draft.proteinGoal, draft.carbGoal, draft.fatGoal)
   const gap = total - draft.kcalGoal
-  const warnings = manualWarnings(
+  const warnings = invalid ? [] : manualWarnings(
     { kcal: draft.kcalGoal, protein: draft.proteinGoal, carbs: draft.carbGoal, fat: draft.fatGoal, tdee: draft.tdee },
     base, weight,
   )
 
   async function save() {
+    if (KEYS.some(k => invalidGoal(k, draft[k]))) return
     if (warnings.length && !window.confirm(`這組數值超出規劃目標時會套用的限制：\n\n${warnings.map((w) => '・' + w).join('\n')}\n\n確定要照這組數值儲存嗎？`)) return
     const nutritionChanged = NUTRITION.some((k) => draft[k] !== settings[k])
     const workoutChanged = draft.weeklyWorkoutGoal !== settings.weeklyWorkoutGoal
@@ -75,7 +84,7 @@ function ManualGoals({ settings }: { settings: Settings }) {
 
   return (
     <details className="card">
-      <summary>進階設定：手動調整數值</summary>
+      <summary style={{ minHeight: 44 }}>進階設定：手動調整數值</summary>
       <p className="note">
         一般情況請用上方的「規劃目標」。這裡適合照營養師給的數字填，或只想微調其中一項。改完按儲存才會生效。
       </p>
@@ -83,14 +92,25 @@ function ManualGoals({ settings }: { settings: Settings }) {
         <div key={title}>
           <h3>{title}</h3>
           <div className="grid2">
-            {fields.map((x) => (
-              <label className="field" key={x.key}>
-                {x.label}
-                <NumInput value={draft[x.key]} step={x.step} onChange={(n) => { setDraft((d) => ({ ...d, [x.key]: n })); setMsg('') }} />
-              </label>
-            ))}
+            {fields.map(({ key, label, step }) => {
+              const error = invalidGoal(key, draft[key])
+              return (
+                <div key={key}>
+                  <label className="field">
+                    {label}
+                    <input
+                      type="number" inputMode={key === 'weeklyWorkoutGoal' ? 'numeric' : 'decimal'}
+                      min={0} max={key === 'weeklyWorkoutGoal' ? 7 : key === 'targetBodyFat' ? 100 : undefined}
+                      step={step} value={inputs[key]} aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined}
+                      onChange={e => { setInputs({ ...inputs, [key]: e.target.value }); setMsg('') }}
+                    />
+                  </label>
+                  {error && <p role="alert" className="note" id={key + '-error'} style={{ color: 'var(--danger)' }}>{error}</p>}
+                </div>
+              )
+            })}
           </div>
-          {title === '飲食與營養' && (
+          {title === '飲食與營養' && Number.isFinite(gap) && (
             <>
               <p className="note">
                 三大營養素合計 {total} kcal（蛋白質與碳水每克 4 kcal、脂肪每克 9 kcal）
@@ -99,7 +119,7 @@ function ManualGoals({ settings }: { settings: Settings }) {
               {Math.abs(gap) > 20 && (
                 <button
                   type="button" className="btn small"
-                  onClick={() => setDraft((d) => ({ ...d, carbGoal: Math.max(0, Math.round((d.kcalGoal - d.proteinGoal * 4 - d.fatGoal * 9) / 4)) }))}
+                  onClick={() => setInputs({ ...inputs, carbGoal: String(Math.max(0, Math.round((draft.kcalGoal - draft.proteinGoal * 4 - draft.fatGoal * 9) / 4))) })}
                 >
                   用碳水補齊差距
                 </button>
@@ -113,8 +133,8 @@ function ManualGoals({ settings }: { settings: Settings }) {
       )}
       {base == null && <p className="note">填完上方的個人資料並記錄體重後，才能檢查熱量是否低於基礎代謝。</p>}
       <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn grow" disabled={!dirty} onClick={() => { setDraft(pick(settings)); setMsg('') }}>還原</button>
-        <button className="btn primary grow" disabled={!dirty} onClick={save}>儲存</button>
+        <button className="btn grow" disabled={!dirty} onClick={() => { setInputs(pick(settings)); setMsg('') }}>還原</button>
+        <button className="btn primary grow" disabled={!dirty || invalid} onClick={save}>儲存</button>
       </div>
       {msg && <p className="note" role="status">{msg}</p>}
     </details>
@@ -123,8 +143,7 @@ function ManualGoals({ settings }: { settings: Settings }) {
 
 export default function SettingsPage() {
   const settings = useSettings()
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [msg, setMsg] = useState('')
+  const [revision, setRevision] = useState(0)
   const dupDays = useLiveQuery(async () => duplicateDays(await db.sessions.toArray()), []) ?? 0
   const [mergeMsg, setMergeMsg] = useState('')
 
@@ -134,79 +153,15 @@ export default function SettingsPage() {
     setMergeMsg(`已合併 ${r.days} 天的紀錄，少了 ${r.removed} 筆重複的訓練。`)
   }
 
-  async function exportData() {
-    const data: Record<string, unknown[]> = {}
-    for (const t of TABLES) data[t] = await db.table(t).toArray()
-    const blob = new Blob([JSON.stringify({ app: 'fitness-coach', version: BACKUP_VERSION, exportedAt: new Date().toISOString(), data }, null, 2)], {
-      type: 'application/json',
-    })
-    const filename = `fitness-backup-${ymd(new Date())}.json`
-    // 手機上改用系統的分享面板，可以直接存到雲端硬碟、檔案 App 或傳給自己
-    const file = new File([blob], filename, { type: 'application/json' })
-    if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: '健身日誌備份' })
-        setMsg('已開啟分享面板，請選擇要存放備份的位置。')
-      } catch {
-        setMsg('已取消匯出。')
-      }
-      return
-    }
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(a.href)
-    setMsg('已匯出備份檔。')
-  }
-
-  async function importData(file: File) {
-    try {
-      const parsed = JSON.parse(await file.text())
-      if (parsed?.app !== 'fitness-coach' || !parsed.data) throw new Error('不是這個 App 的備份檔')
-      if (!(parsed.version >= 2) && Array.isArray(parsed.data.mealLogs)) parsed.data.mealLogs.forEach(clearLegacyBlank)
-      if (!confirm('匯入會覆蓋目前所有資料，確定繼續？')) return
-      await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
-        for (const t of TABLES) {
-          await db.table(t).clear()
-          if (Array.isArray(parsed.data[t])) await db.table(t).bulkPut(parsed.data[t])
-        }
-      })
-      setMsg('匯入完成。')
-    } catch (e) {
-      setMsg(`匯入失敗：${e instanceof Error ? e.message : '檔案格式錯誤'}`)
-    }
-  }
-
+  const validActivity = settings.activity == null || Object.hasOwn(ACTIVITY, settings.activity)
   return (
     <>
       <PageTitle icon="settings" title="設定" />
-      <GoalPlanner settings={settings} />
-
-      <ManualGoals settings={settings} />
-
-      <section className="card">
-        <h2>資料備份</h2>
-        <p className="muted">
-          所有資料只存在這台裝置的瀏覽器裡。清除瀏覽器資料會一併刪除，請定期匯出備份。
-        </p>
-        <div className="row">
-          <button className="btn grow" onClick={exportData}>匯出 JSON</button>
-          <button className="btn grow" onClick={() => fileRef.current?.click()}>從備份匯入</button>
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) importData(f)
-            e.target.value = ''
-          }}
-        />
-        {msg && <p className="note" role="status">{msg}</p>}
-      </section>
+      {validActivity
+        ? <GoalPlanner key={revision} settings={settings} />
+        : <p className="feedback" role="alert">日常活動量無法辨識，請從下方匯入有效備份。</p>}
+      <ManualGoals key={'manual-' + revision} settings={settings} />
+      <BackupPanel onRestore={() => { setRevision(v => v + 1); setMergeMsg('') }} />
 
       {(dupDays > 0 || mergeMsg) && (
         <section className="card">

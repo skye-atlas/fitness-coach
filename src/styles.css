@@ -416,8 +416,11 @@ input[type='checkbox'] { width: 20px; height: 20px; flex: none; padding: 0; acce
 .wp-progress strong { font-size: 17px; }
 .wp-ghost { background: rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 10px 14px; font-weight: 600; min-height: 44px; }
 .wp-primary { background: #c5ed78; color: #123524 !important; border-radius: 14px; padding: 12px 18px; font-weight: 800; min-height: 48px; }
-.wp-big { width: 100%; font-size: 19px; min-height: 60px; margin-top: 14px; }
-.wp-link { background: none; color: #b9d4c2 !important; text-decoration: underline; align-self: center; padding: 8px; }
+.wp .wp-big { width: 100%; font-size: 19px; font-weight: 700; min-height: 60px; margin-top: 14px; }
+.wp-link { background: none; color: #b9d4c2 !important; text-decoration: underline; align-self: center; padding: 8px; min-height: 44px; }
+.wp-demo > summary { cursor: pointer; min-height: 44px; padding: 10px 0; color: #c5ed78; font-weight: 700; }
+.wp-demo[open] { margin-bottom: 12px; }
+.wp-panel [role='alert'] { margin-bottom: 0; color: #fff4bd; }
 .wp-preview { position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; background: #0f3526; padding: 0; display: block; }
 .wp-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 0.35s; }
 .wp-preview-tag { position: absolute; left: 12px; bottom: 12px; background: rgba(15, 53, 38, 0.8); border-radius: 99px; padding: 3px 12px; font-size: 12px; }
@@ -441,6 +444,12 @@ input[type='checkbox'] { width: 20px; height: 20px; flex: none; padding: 0; acce
 .wp-rir button { min-height: 44px; border-radius: 12px; background: rgba(255, 255, 255, 0.1); font-weight: 700; }
 .wp-rir button.on { background: #c5ed78; color: #123524; }
 .wp-rest { text-align: center; }
+.wp-last { margin-bottom: 18px; color: #f3f8ee; }
+.wp-rest--strength { display: flex; flex-direction: column; min-height: 352px; }
+.wp-rest--strength small { margin-top: auto; }
+.wp-rest--strength .wp-row { margin-top: auto; }
+.wp-rest--strength .wp-row button { min-height: 60px; font-weight: 700; }
+.wp-rest--strength .wp-primary { flex: 1; font-size: 19px; }
 .wp-clock { font-size: 64px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; margin-bottom: 12px; }
 .wp-row { display: flex; gap: 10px; justify-content: center; }
 .wp-sets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -840,6 +849,11 @@ textarea { font: inherit; color: inherit; width: 100%; padding: 10px; border: 1.
 .add-head h2 { margin: 0; }
 .add-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 16px; font-size: 14px; }
 .add-meal { display: flex; align-items: center; gap: 8px; }
+@media (max-height: 780px) {
+  main > .add-meal-card { padding-top: 12px; }
+  .add-meal-card .add-sub { margin: 6px 0 10px; }
+  .add-meal-card .seg { margin-bottom: 8px; }
+}
 .inline-select { width: auto; min-height: 40px; padding: 4px 28px 4px 10px; font-size: 14px; }
 
 /* ── 以前記過的項目 ── */
@@ -883,6 +897,29 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
 /* ── 飲食確認、餐點編輯與未填的營養素 ── */
 .log-edit { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .log-edit .sub { display: block; }
+.invalid-ingredient { display: none; }
+.card:has(input[aria-invalid="true"]) > .invalid-ingredient { display: block; color: var(--danger, #983214); }
+.card:has(> .invalid-ingredient) input[aria-invalid="true"] { border-color: var(--danger, #983214); }
+.log-edit .grow, .home-sticker-daily .grow, .home-sticker-breakfast .grow,
+.past-item, .home-sticker-message, .ai-items .sub, .card .note { min-width: 0; overflow-wrap: anywhere; }
+.log-edit .num, .log-edit + .icon-btn, .home-sticker-daily .num { flex: none; white-space: nowrap; }
+.log-edit:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.coach-next { min-width: 58px; min-height: 44px; margin: -9px 0 -9px 3px; padding: 0 5px; background: transparent; border: 0; color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; }
+.bf-extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-top: 4px; }
+.bf-extra .bf-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.bf-extra .num { grid-column: 2; grid-row: 1; }
+.bf-extra .grow { grid-column: 1 / -1; margin-left: 30px; }
+.bf-extra select { width: 100%; min-width: 0; }
+.meal-budget .btn.small { display: block; margin-top: 6px; min-height: 44px; }
+.draft-notice { gap: 6px; margin-top: 8px; }
+.draft-notice .btn, .undo-meal .btn { flex: none; min-height: 44px; }
+.undo-meal {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  position: fixed; z-index: 15; bottom: calc(88px + env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); width: min(92%, 480px);
+  padding: 8px 12px; border: 2px solid var(--ink); border-radius: 14px;
+  background: var(--card); color: var(--ink); box-shadow: 3px 3px var(--ink); font-size: 14px;
+}
 .gap-tag { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 99px; background: var(--sun); color: var(--text); font-size: 11px; font-weight: 700; }
 .day-confirm label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .day-confirm label .sub { display: block; }

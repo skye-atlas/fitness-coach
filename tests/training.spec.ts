@@ -1,0 +1,46 @@
+import { expect, navigate, test } from './fixtures'
+
+test('組間中斷後從小芽接續訓練，完成後首頁與訓練紀錄一致', async ({ page }) => {
+  // 先記早餐，讓小芽在訓練結束後能直接回報實際組數與下一餐。
+  await page.getByRole('button', { name: /我吃了，記錄早餐/ }).click()
+  await expect(page.getByRole('button', { name: /今日早餐已記錄/ })).toBeVisible()
+  await navigate(page, '訓練')
+  await page.getByRole('button', { name: '開始訓練', exact: true }).click()
+
+  const player = page.getByRole('dialog', { name: '訓練模式' })
+  await player.getByRole('button', { name: /^腿推/ }).click()
+  await player.getByRole('button', { name: '減少組數' }).click()
+  await player.getByRole('button', { name: '加入課表' }).click()
+  const weight = player.getByRole('spinbutton', { name: '重量 kg' })
+  const reps = player.getByRole('spinbutton', { name: '次數' })
+  await weight.fill('40')
+  await reps.fill('12')
+  await player.getByRole('group', { name: /RIR/ }).getByRole('button', { name: '2' }).click()
+  await player.getByRole('button', { name: '完成第 1 組' }).click()
+  await expect(player.getByText('組間休息')).toBeVisible()
+
+  await page.reload()
+  const active = page.getByRole('region', { name: '訓練進行中' })
+  await expect(active).toContainText('已完成 1 / 2 組')
+  await active.getByRole('button', { name: /繼續訓練/ }).click()
+  await expect(player.getByRole('heading', { name: '腿推' })).toBeVisible()
+  const sets = player.getByRole('list', { name: '訓練組數' })
+  await expect(sets).toContainText('40 kg × 12 · RIR 2')
+  await expect(weight).toHaveValue('40')
+  await expect(reps).toHaveValue('12')
+
+  await player.getByRole('button', { name: '重量 kg 增加' }).click()
+  await player.getByRole('button', { name: '完成第 2 組' }).click()
+  await expect(sets).toContainText('42.5 kg × 12')
+  await player.getByRole('button', { name: '完成訓練' }).click()
+  await expect(player).toBeHidden()
+  const finished = page.getByRole('region', { name: /今天的訓練完成了/ })
+  await expect(finished).toContainText('1 個動作、2 組')
+  await expect(page.getByText('40 kg × 12、42.5 kg × 12')).toBeVisible()
+
+  await navigate(page, '首頁')
+  const coach = page.getByRole('region', { name: /練完了/ })
+  await expect(coach).toContainText('今天做了 2 組')
+  await expect(coach.getByRole('button', { name: /記錄午餐/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /繼續訓練/ })).toHaveCount(0)
+})

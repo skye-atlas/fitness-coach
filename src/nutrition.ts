@@ -121,6 +121,24 @@ export function formatDate(s: string): string {
 // ── 體重趨勢與 TDEE 校正 ─────────────────────────────────
 
 export const KCAL_PER_KG = 7700
+export const isPositiveFinite = (n: number) => Number.isFinite(n) && n > 0
+
+/** 進度一律截至今天，只用本階段近七日的量測。最近一次量測日期可保留作歷史提示。 */
+export function recentWeight(logs: BodyLog[], today: string, phaseStart?: string) {
+  const weekStart = addDays(today, -6)
+  const from = phaseStart && phaseStart > weekStart ? phaseStart : weekStart
+  let latest: BodyLog | undefined
+  let count = 0, sum = 0
+  for (const log of logs) {
+    if (log.weight == null || !isPositiveFinite(log.weight) || log.date > today) continue
+    if (!latest || latest.date < log.date) latest = log
+    if (log.date >= from) {
+      count++
+      sum += log.weight
+    }
+  }
+  return { latest, count, average: count ? sum / count : undefined }
+}
 
 /** 每個量測日往前 7 天（含當日）的平均體重 */
 export function movingAverage(logs: BodyLog[]): { date: string; value: number }[] {
@@ -135,6 +153,7 @@ export function movingAverage(logs: BodyLog[]): { date: string; value: number }[
 export interface Calibration {
   ok: boolean
   reason?: string
+  invalidEnergy?: boolean
   weighDays: number
   /** 視窗內第一筆與最後一筆體重相隔幾天 */
   spanDays: number
@@ -221,5 +240,9 @@ export function calibrateTdee(
   const sxy = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0)
   const slope = sxy / sxx // kg / 天
   const avgIntake = [...byDay.values()].reduce((a, b) => a + b, 0) / byDay.size
-  return { ok: true, ...base, avgIntake, kgPerWeek: slope * 7, tdee: avgIntake - slope * KCAL_PER_KG }
+  const tdee = avgIntake - slope * KCAL_PER_KG
+  if (!isPositiveFinite(avgIntake) || !isPositiveFinite(tdee)) {
+    return { ok: false, ...base, invalidEnergy: true, reason: '平均攝取或推算消耗不是有效的正數。' }
+  }
+  return { ok: true, ...base, avgIntake, kgPerWeek: slope * 7, tdee }
 }

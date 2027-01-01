@@ -1,4 +1,4 @@
-import { KCAL_PER_KG } from './nutrition'
+import { isPositiveFinite, KCAL_PER_KG, r1 } from './nutrition'
 
 /**
  * 目標規劃的計算。原則：
@@ -12,6 +12,11 @@ export type Sex = 'female' | 'male'
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'active'
 export type Pace = 'gentle' | 'standard'
 export type GoalType = 'weight' | 'bodyFat'
+
+/** 設定與每週回顧使用同一個起點說明，避免將最近量測和七日平均混為一談。 */
+export function phasePreview(start: string, measured: string, weight: number, target: number) {
+  return `新階段從 ${start} 起算。起始體重 ${r1(weight)} kg（採用 ${measured} 最近一次量測），目標 ${r1(target)} kg。`
+}
 
 export const ACTIVITY: Record<Activity, { label: string; hint: string; factor: number }> = {
   sedentary: { label: '久坐', hint: '辦公為主，平常很少走動', factor: 1.2 },
@@ -86,6 +91,7 @@ export function buildPlan(i: PlanInput): Plan {
   const fail = (error: string): Plan => ({
     ok: false, error, targetWeight: i.weight, kcal: 0, protein: 0, carbs: 0, fat: 0, deficit: 0, kgPerWeek: 0, weeks: null, notes: [],
   })
+  if (!isPositiveFinite(i.tdee)) return fail('每日消耗必須大於 0 kcal。')
   const notes: string[] = []
   const base = bmr(i.sex, i.age, i.heightCm, i.weight)
 
@@ -94,7 +100,7 @@ export function buildPlan(i: PlanInput): Plan {
   let targetBodyFat: number | undefined
   if (i.goalType === 'bodyFat') {
     if (i.bodyFat == null) return fail('以體脂率為目標需要先在體態頁記錄目前的體脂率。')
-    if (!i.targetBodyFat) return fail('請輸入目標體脂率。')
+    if (!i.targetBodyFat || i.targetBodyFat >= 100) return fail('請輸入小於 100% 的目標體脂率。')
     if (i.targetBodyFat < MIN_BODY_FAT[i.sex]) return fail(`目標體脂率低於 ${MIN_BODY_FAT[i.sex]}% 不提供規劃，過低的體脂可能影響健康。`)
     targetBodyFat = i.targetBodyFat
     const lean = i.weight * (1 - i.bodyFat / 100)
@@ -104,6 +110,7 @@ export function buildPlan(i: PlanInput): Plan {
     if (!i.targetWeight) return fail('請輸入目標體重。')
     targetWeight = i.targetWeight
   }
+  if (!isPositiveFinite(targetWeight)) return fail('目標體重必須是有效的正數。')
   if (bmi(i.heightCm, targetWeight) < MIN_BMI) {
     return fail(`目標體重 ${targetWeight.toFixed(1)} kg 的 BMI 低於 ${MIN_BMI}，屬於過輕，不提供規劃。`)
   }
@@ -122,6 +129,7 @@ export function buildPlan(i: PlanInput): Plan {
     }
   }
   kcal = Math.round(kcal / 10) * 10
+  if (!isPositiveFinite(kcal)) return fail('每日熱量必須大於 0 kcal。')
 
   // ── 三大營養素：蛋白質與脂肪依體重，剩下的給碳水 ──
   const protein = round5(i.weight * PROTEIN_PER_KG)

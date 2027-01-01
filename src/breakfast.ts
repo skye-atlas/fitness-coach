@@ -34,7 +34,10 @@ export function useBreakfast(today: string, logs: MealLog[] | undefined) {
   const [skipped, setSkipped] = useState(() => readJson<{ date: string; keys: Record<string, boolean> }>(SKIP_KEY, { date: today, keys: {} }))
   const skip = skipped.date === today ? skipped.keys : {}
 
-  const drinkLogged = recipe ? !!logs?.some((l) => l.recipeId === recipe.id) : false
+  // 優先用記錄當時的欄位。舊版沒有 slot 的早餐才以當日配方比對。
+  const loggedDrink = logs?.find((l) => l.slot === 'drink')
+    ?? logs?.find((l) => recipe && !l.slot && l.meal === 'breakfast' && l.recipeId === recipe.id)
+  const drinkLogged = !!loggedDrink
   const drinkMacros = recipe ? recipeMacros(recipe, fmap) : null
 
   const extras = BREAKFAST_GROUPS.map((g) => {
@@ -76,13 +79,21 @@ export function useBreakfast(today: string, logs: MealLog[] | undefined) {
     localStorage.setItem(SKIP_KEY, JSON.stringify(next))
   }
 
+  function releasePending() {
+    const keys = { ...skip }
+    for (const item of pending) if (item.slot) keys[item.slot] = true
+    const next = { date: today, keys }
+    setSkipped(next)
+    localStorage.setItem(SKIP_KEY, JSON.stringify(next))
+  }
+
   return {
     /** 需要的資料都讀到了；沒讀完前 pending 會偏少，不能拿來算額度 */
     ready: logs !== undefined && recipe !== undefined && options !== undefined && (fmap.size > 0 || (!recipe && !options.length)),
-    recipe, drinkLogged, drinkMacros, extras, skip, pending,
+    recipe, loggedDrink, drinkLogged, drinkMacros, extras, skip, pending,
     pendingTotal: sumMacros(pending),
     anyLogged: drinkLogged || extras.some((r) => r.logged),
-    choose, setEaten,
+    choose, setEaten, releasePending,
   }
 }
 

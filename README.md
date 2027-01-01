@@ -20,7 +20,20 @@ npm run build      # 型別檢查並建置到 dist/
 npm run preview    # 預覽建置結果（含離線支援）
 ```
 
-推送到 `main` 分支後，GitHub Actions 會自動建置並發布到 GitHub Pages（`.github/workflows/deploy.yml`）。
+## 自動化測試
+
+安裝專案依賴後，首次執行或升級 Playwright 時下載對應的 Chromium。
+
+```sh
+npx playwright install chromium --only-shell
+npm test
+```
+
+`npm test` 會重新建置、檢查測試程式的型別，並在 `127.0.0.1:4174` 啟動獨立預覽。每個案例使用全新的瀏覽器環境與測試資料，模擬 390 × 844 和 360 × 740 兩種觸控螢幕，時區為台北。測試涵蓋五頁導覽、飲食與小芽提示、離線重開、訓練接續、歷史目標、計畫切換、跨週統計與備份還原。各項修正的驗收條件與對應檔案見[回歸測試對照](tests/README.md)。
+
+只重跑部分案例時，先確認 `dist/` 是最新建置。例如 `npm run test:e2e -- tests/diet.spec.ts --project=compact` 只跑小螢幕飲食測試。失敗時可在 `test-results/` 查看截圖，並用 `npx playwright show-trace <trace.zip 的路徑>` 檢視操作過程。
+
+推送到 `main` 後，GitHub Actions 會先建置並執行測試，通過後才發布到 GitHub Pages（`.github/workflows/deploy.yml`）。
 
 ## 資料來源與授權
 

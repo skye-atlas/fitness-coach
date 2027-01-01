@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { Icon, MacroStats, NumInput } from '../components'
+import IngredientField from './IngredientField'
+import { Icon, MacroStats } from '../components'
 import { db, type Food, type Recipe } from '../db'
 import { foodMacros, r0, r1, recipeDetail, recipeMacros, unitOf } from '../nutrition'
 import { FoodPicker } from './Foods'
@@ -220,20 +221,20 @@ function RecipeEditor(props: { recipe: Recipe; foods: Food[]; fmap: Map<number, 
   return (
     <section className="card" style={{ borderColor: 'var(--accent)' }}>
       <div className="row" style={{ marginBottom: 10 }}>
-        <input value={recipe.name} aria-label="食譜名稱" onChange={(e) => db.recipes.update(recipe.id, { name: e.target.value })} />
+        <IngredientField label="食譜名稱" name={recipe.name} onSave={(name: string) => db.recipes.update(recipe.id, { name })} />
         <button className="btn small" onClick={onClose}>完成</button>
       </div>
+      <p className="note invalid-ingredient" role="alert">食譜需有名稱，用量須大於 0。無效欄位不會儲存。</p>
       <ul className="list">
         {recipe.items.map((it, i) => {
           const f = fmap.get(it.foodId)
           return (
-            <li key={i}>
+            <li key={i + '-' + it.foodId}>
               <span className="grow">{f?.name ?? '（已刪除的食材）'}</span>
-              <NumInput
-                className="narrow"
-                ariaLabel={`${f?.name ?? '食材'}的用量（${unitOf(f)}）`}
-                value={it.grams}
-                onChange={(n) => setItems(recipe.items.map((x, j) => (j === i ? { ...x, grams: n } : x)))}
+              <IngredientField
+                label={`${f?.name ?? '食材'}的用量（${unitOf(f)}）`}
+                grams={it.grams}
+                onSave={(grams: number) => setItems(recipe.items.map((x, j) => (j === i ? { ...x, grams } : x)))}
               />
               <span className="muted" style={{ width: 22 }}>{unitOf(f)}</span>
               <span className="num muted" style={{ width: 50, textAlign: 'right' }}>{r0(foodMacros(f, it.grams).kcal)}</span>

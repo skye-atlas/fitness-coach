@@ -1,0 +1,33 @@
+# 小芽回歸測試對照
+
+沿用「小芽使用體驗與跨頁邏輯審查」的編號與優先順序。執行方式見[專案說明](../README.md#自動化測試)。每個情境使用獨立的 Chromium 環境、合成資料和台北時區，在 360 × 740 與 390 × 844 兩種觸控視窗驗證。
+
+| 編號 | 優先級 | 驗收行為 | Playwright |
+| --- | --- | --- | --- |
+| 1 | P0 | 備份缺表、欄位異常或關聯失效時，保留原資料。寫入中斷時回復原狀，舊設定損壞時仍能匯入。 | [backup](./backup.spec.ts) |
+| 2 | P0 | 校正消耗、取整結果或扣除赤字後的熱量無效時，阻擋套用並保留歷史。 | [energy](./energy.spec.ts) |
+| 3 | P1 | 以今天為基準計算本階段近七日平均。只有舊體重時，回顧引導補量測。 | [energy](./energy.spec.ts) |
+| 4 | P1 | 設定與回顧切換階段時，預覽並重設起點。同階段微調才沿用舊起點。 | [energy](./energy.spec.ts)、[goals](./goals.spec.ts) |
+| 5 | P1 | 早餐預留只影響額度，蛋白質達標按實際已知攝取判定，可直接取消預留。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
+| 6 | P1 | 更換排程後保留已記錄的早餐。換機還原同日選項和排除狀態，隔日重設排除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
+| 7 | P1 | 跨夜和回到前景時更新首頁。禁止新增、確認或匯入未來的飲食紀錄。 | [meal-flows](./meal-flows.spec.ts)、[dates](./dates.spec.ts)、[backup](./backup.spec.ts) |
+| 8 | P1 | 相同動作追加組數，舊課表不重複計數。六組只做三組時仍在訓練中。 | [player](./player.spec.ts) |
+| 9 | P1 | 棒式依秒數輸入與回看，保留先前以次數記錄的組數。 | [player](./player.spec.ts) |
+| 10 | P1 | 推薦減量會沿用至播放器與續練，換動作後按該動作歷史更新建議。 | [player](./player.spec.ts) |
+| 11 | P1 | 無效體態、熱量、個人資料、天數、重量、次數、時間、用量與日期不寫入。徒手可填 0 kg。 | [backup](./backup.spec.ts)、[goals](./goals.spec.ts)、[player](./player.spec.ts)、[cardio](./cardio.spec.ts)、[meal-flows](./meal-flows.spec.ts) |
+| 12 | P1 | 食材四欄需填齊，可明填 0。只記一餐時保留未知營養素。 | [foods](./foods.spec.ts)、[diet](./diet.spec.ts) |
+| 13 | P1 | 快速連按只儲存一次。刪除餐點會撤銷當日確認，復原時一併還原。 | [meal-flows](./meal-flows.spec.ts)、[cardio](./cardio.spec.ts)、[foods](./foods.spec.ts) |
+| 14 | P1 | 核對每日攝取差額在 −101、−100、0、100、101 kcal 的分類，從回顧直達能量分析。 | [energy](./energy.spec.ts) |
+| 15 | P1 | 有氧補登只比較早於所選日期的紀錄。 | [cardio](./cardio.spec.ts) |
+| 16 | P2 | 小芽依紀錄識別碼開啟同名餐點、聚焦缺欄，存檔後回到該筆。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
+| 17 | P2 | 分開顯示已確認、待補營養與訓練完成狀態，輪播提示不矛盾。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts)、[training](./training.spec.ts) |
+| 18 | P2 | 完成組數與休息鍵在兩種高度的首屏完整顯示，位置穩定。 | [player](./player.spec.ts) |
+| 19 | P2 | 返回先關閉動作搜尋，保留輸入。復原組數會取消休息，有氧切頁可接續。 | [player](./player.spec.ts)、[cardio](./cardio.spec.ts) |
+| 20 | P2 | 新增餐點草稿依日期與餐別隔離，編輯依紀錄隔離。可繼續或捨棄，還原備份後清除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
+| 21 | P2 | 連續英文餐名換行，保留熱量、刪除鍵、插畫與五個導覽鍵。 | [meal-flows](./meal-flows.spec.ts)、[mobile](./mobile.spec.ts) |
+| 22 | P2 | 早餐核取方塊與標題合併為至少 44 像素高的點按區，選單獨立操作。 | [meal-flows](./meal-flows.spec.ts) |
+| 23 | P2 | 說明三餐及 60% 預勾條件，顯示計入與略過天數，可稍後回答或復原改選。 | [confirmation](./confirmation.spec.ts)、[dates](./dates.spec.ts) |
+| 24 | P2 | 有氧計入連續紀錄，同日只算一次。伸展預覽與週統計都不計有氧負荷。 | [meal-flows](./meal-flows.spec.ts)、[cardio](./cardio.spec.ts) |
+| 25 | P2 | 手動調整後分開顯示數值來源與階段狀態，歷史仍採當時目標。 | [goals](./goals.spec.ts) |
+
+備份第 3 版包含早餐偏好。第 1、2 版沒有這些資料，匯入後會清除目的裝置原有的早餐偏好。餐點草稿保存在同一個瀏覽器分頁，有氧草稿只保留當日。餐點及有氧的刪除復原限目前畫面 12 秒，批次確認可在首頁復原最近一次操作。

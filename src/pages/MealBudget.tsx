@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import type { Breakfast } from '../breakfast'
-import { MIN_MEAL_KCAL, mealBudget } from '../budget'
+import { MIN_MEAL_KCAL, gramsLeft, mealBudget, proteinText } from '../budget'
 import { db, type MealLog } from '../db'
 import type { DayGoals } from '../goals'
 import { r0 } from '../nutrition'
@@ -17,7 +17,6 @@ export default function MealBudget({ today, goals, logs, breakfast }: { today: s
   const b = mealBudget(goals, logs, breakfast.pending)
   const names = b.meals.map((m) => LABEL[m])
   const title = names.length ? `${names.join('、')}額度` : '今天剩餘額度'
-  const proteinText = (n: number) => (n >= 0.5 ? `蛋白質 ${r0(n)} g` : '蛋白質已達標')
 
   return (
     <section className="meal-budget" aria-label={title}>
@@ -28,10 +27,10 @@ export default function MealBudget({ today, goals, logs, breakfast }: { today: s
         <>
           <p className="meal-budget-main">
             <strong>{r0(b.kcal)} kcal</strong>
-            {b.protein != null && <strong>{proteinText(b.protein)}</strong>}
+            {b.protein != null && <strong>{proteinText(b.protein, b.actualProteinLeft)}</strong>}
           </p>
           {b.perMeal && b.meals.length > 1 && (
-            <p>平均一餐約 {r0(b.perMeal.kcal)} kcal{b.perMeal.protein ? `、蛋白質 ${r0(b.perMeal.protein)} g` : ''}。</p>
+            <p>平均一餐約 {r0(b.perMeal.kcal)} kcal{b.perMeal.protein ? `、蛋白質 ${gramsLeft(b.perMeal.protein)}` : ''}。</p>
           )}
           {b.perMeal && b.perMeal.kcal < MIN_MEAL_KCAL && <p>剩下的額度偏少，{WEEKLY}</p>}
         </>
@@ -39,7 +38,8 @@ export default function MealBudget({ today, goals, logs, breakfast }: { today: s
       {b.protein == null && <p className="note">有餐點沒填蛋白質，補填後才能算蛋白質額度。</p>}
       {breakfast.pending.length > 0 && (
         <p className="note">
-          已先扣掉還沒記錄的固定早餐 {r0(b.reservedKcal)} kcal（{breakfast.pending.length} 項）。沒吃的項目，到首頁的早餐卡取消勾選。
+          已先扣掉還沒記錄的固定早餐 {r0(b.reservedKcal)} kcal（{breakfast.pending.length} 項）。{b.actualProteinLeft != null && b.actualProteinLeft > 0 && <>依已記錄的餐點，蛋白質還差 {gramsLeft(b.actualProteinLeft)}。</>}
+          <button type="button" className="btn small" onClick={breakfast.releasePending}>取消早餐預留</button>
         </p>
       )}
     </section>

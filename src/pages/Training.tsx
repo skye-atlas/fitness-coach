@@ -8,7 +8,10 @@ import MuscleMap from '../MuscleMap'
 import { db, type Exercise, type WorkoutSession } from '../db'
 import ExercisePicker from '../ExercisePicker'
 import { addDays, formatDate, ymd } from '../nutrition'
-import { oneSet, planFromSession, sessionFor, setsByExercise, setsText, templatePlan, TEMPLATES, todayWorkout } from '../workout'
+import {
+  defaultReps, isTimed, oneSet, planFromSession, previousRecord, sameUnit, sessionFor, setError,
+  setsByExercise, setsText, templatePlan, TEMPLATES, todayWorkout,
+} from '../workout'
 import WorkoutPlayer from '../WorkoutPlayer'
 import { useBackClose } from '../back'
 import { useSettings } from '../hooks'
@@ -109,7 +112,9 @@ export default function Training({ intent }: { intent?: string }) {
   }
 
   /** 補登訓練：選日期，進一般的編輯表單，沒有計時 */
+  const badDate = !backfillDate || backfillDate > today
   async function backfill() {
+    if (badDate) return
     // 那天已經有紀錄就打開它繼續加，不另外新建
     const id = await sessionFor(backfillDate, [], undefined, true)
     setOpenId(id)
@@ -205,7 +210,8 @@ export default function Training({ intent }: { intent?: string }) {
               訓練日期
               <input type="date" value={backfillDate} max={today} onChange={(e) => setBackfillDate(e.target.value)} />
             </label>
-            <button className="btn primary block" style={{ marginTop: 12 }} disabled={!backfillDate} onClick={backfill}>補登這天的訓練</button>
+            {badDate && <p className="note" role="alert">訓練日期請選今天或更早。</p>}
+            <button className="btn primary block" style={{ marginTop: 12 }} disabled={badDate} onClick={backfill}>補登這天的訓練</button>
           </>
         )}
       </section>
@@ -268,12 +274,13 @@ function SessionEditor(props: {
   // 預設接著上一組的動作；還沒有任何一組時先選動作
   const [exerciseId, setExerciseId] = useState(() => session.sets[session.sets.length - 1]?.exerciseId ?? 0)
   const [picking, setPicking] = useState(false)
+  useBackClose(picking, () => setPicking(false))
   /** 這個動作最近一次記的那一組（含這次訓練裡已經加的），用來預填重量與次數，免得忘了改而記成 0 kg */
   const lastSetOf = (id: number) => {
-    const here = [...session.sets].reverse().find((x) => x.exerciseId === id)
-    if (here) return here
-    const prevSession = sessions.find((s) => s.id !== session.id && s.date <= session.date && s.sets.some((x) => x.exerciseId === id))
-    return prevSession ? [...prevSession.sets].reverse().find((x) => x.exerciseId === id) : undefined
+    const ex = emap.get(id)
+    if (!ex) return
+    const here = [...session.sets].reverse().find((x) => x.exerciseId === id && sameUnit(x, ex))
+    return here ?? previousRecord(sessions, session, ex)?.sets.at(-1)
   }
   const [weight, setWeight] = useState(() => lastSetOf(session.sets[session.sets.length - 1]?.exerciseId ?? 0)?.weight ?? 0)
   const [reps, setReps] = useState(() => lastSetOf(session.sets[session.sets.length - 1]?.exerciseId ?? 0)?.reps ?? 10)
@@ -283,19 +290,17 @@ function SessionEditor(props: {
 
   const exercise = exercises.find((item) => item.id === exerciseId)
   // 計時動作：每組記秒數、不記重量
-  const timed = !!exercise?.timed
+  const timed = isTimed(exercise)
   const setSets = (sets: WorkoutSession['sets']) => db.sessions.update(session.id, { sets })
-  // 剛從動作庫加入的計時動作：選定當下資料還沒載入，等載入後把預設值換成 20 秒
+  // 新加入的動作可能稍後才載入，依計量單位帶入相符的預設值。
   useEffect(() => {
-    if (timed && exercise && !lastSetOf(exercise.id)) { setWeight(0); setReps(20) }
+    if (timed && exercise && !lastSetOf(exercise.id)) { setWeight(0); setReps(defaultReps(exercise)) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise?.id, timed])
 
   // 同一動作的上一次紀錄（不含本次）
-  const prev = exercise
-    ? sessions.find((s) => s.id !== session.id && s.date <= session.date && s.sets.some((x) => x.exerciseId === exercise.id))
-    : undefined
-  const prevSets = prev?.sets.filter((x) => x.exerciseId === exercise!.id) ?? []
+  const prev = exercise ? previousRecord(sessions, session, exercise) : null
+  const prevSets = prev?.sets ?? []
   const rirs = prevSets.map((x) => x.rir).filter((x): x is number => x != null)
   let hint = ''
   if (!timed && rirs.length === prevSets.length && rirs.length > 0) {
@@ -303,15 +308,18 @@ function SessionEditor(props: {
     hint = min >= 3 ? '上次每組都還有 3 下以上餘力，可考慮小幅加重。' : min <= 0 ? '上次已做到力竭，建議維持或降低重量。' : '上次強度適中，建議維持重量。'
   }
 
+  const r = rir === '' || timed ? undefined : Number(rir)
+  const error = session.date > ymd(new Date()) ? '訓練日期不可晚於今天。'
+    : !Number.isInteger(count) || count < 1 || count > 10 ? '組數請填 1 到 10 的整數。'
+    : setError(weight, reps, timed, r)
+
   /** 一次加入多組相同的重量與次數（補登時通常記得的是「40 公斤、12 下、3 組」） */
   async function addSets() {
-    if (!exercise) return
-    const n = Math.max(1, Math.min(10, Math.round(count)))
-    const r = rir === '' ? undefined : Number(rir)
-    const added = Array.from({ length: n }, () => (timed ? { exerciseId: exercise.id, weight: 0, reps } : { exerciseId: exercise.id, weight, reps, rir: r }))
+    if (!exercise || error) return
+    const added = Array.from({ length: count }, () => ({ exerciseId: exercise.id, weight: timed ? 0 : weight, reps, timed, rir: r }))
     await setSets([...session.sets, ...added])
-    const totalNow = session.sets.filter((s) => s.exerciseId === exercise.id).length + n
-    setSetFeedback(`${exercise.name}已加入 ${n} 組，這次共 ${totalNow} 組。`)
+    const totalNow = session.sets.filter((s) => s.exerciseId === exercise.id).length + count
+    setSetFeedback(`${exercise.name}已加入 ${count} 組，這次共 ${totalNow} 組。`)
   }
 
   async function remove() {
@@ -353,9 +361,10 @@ function SessionEditor(props: {
             setPicking(false)
             setSetFeedback('')
             const last = lastSetOf(id)
-            const isTimed = !!exercises.find((x) => x.id === id)?.timed
-            setWeight(isTimed ? 0 : last?.weight ?? 0)
-            setReps(last?.reps ?? (isTimed ? 20 : 10))
+            const picked = emap.get(id)
+            setWeight(isTimed(picked) ? 0 : last?.weight ?? 0)
+            setReps(last?.reps ?? (picked ? defaultReps(picked) : 10))
+            setRir('')
           }}
           onCancel={exercise ? () => setPicking(false) : undefined}
         />
@@ -397,8 +406,9 @@ function SessionEditor(props: {
         )}
       </div>
       {weight === 0 && !timed && <p className="note">重量是 0 kg。徒手動作可以直接加入，其他動作請先填重量。</p>}
-      <button className="btn primary block" style={{ marginTop: 12 }} onClick={addSets}>
-        加入 {Math.max(1, Math.min(10, Math.round(count)))} 組
+      {error && <p className="note" role="alert">{error}</p>}
+      <button className="btn primary block" style={{ marginTop: 12 }} disabled={!!error} onClick={addSets}>
+        加入 {count} 組
       </button>
       {setFeedback && <p key={setFeedback} className="set-feedback" role="status">✓ {setFeedback}</p>}
 

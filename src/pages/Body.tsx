@@ -5,15 +5,15 @@ import { db, type BodyLog, type MealLog, type Settings } from '../db'
 import { useSettings } from '../hooks'
 import { addGoalRecord, goalSource, tdeeSourceLabel } from '../goals'
 import DayConfirm from './DayConfirm'
-import { addDays, CAL_MIN, calibrateTdee, daysBetween, KCAL_PER_KG, movingAverage, r0, r1, ymd } from '../nutrition'
+import { addDays, CAL_MIN, calibrateTdee, daysBetween, isPositiveFinite, KCAL_PER_KG, movingAverage, r0, r1, recentWeight, ymd } from '../nutrition'
 import { buildPlan, milestones } from '../plan'
 
-export default function Body({ onOpenDay }: { onOpenDay: (date: string) => void }) {
+export default function Body({ onOpenDay, intent }: { onOpenDay: (date: string) => void; intent?: string }) {
   const today = ymd(new Date())
-  const logs = useLiveQuery(() => db.bodyLogs.orderBy('date').toArray(), []) ?? []
+  const logs = useLiveQuery(() => db.bodyLogs.where('date').belowOrEqual(today).toArray(), [today]) ?? []
   const mealLogs = useLiveQuery(() => db.mealLogs.toArray(), []) ?? []
   const settings = useSettings()
-  const [tab, setTab] = useState<'overview' | 'energy'>('overview')
+  const [tab, setTab] = useState<'overview' | 'energy'>(intent === 'energy' ? 'energy' : 'overview')
 
   return (
     <>
@@ -24,7 +24,7 @@ export default function Body({ onOpenDay }: { onOpenDay: (date: string) => void 
         ))}
       </div>
       {tab === 'overview' ? (
-        <Overview today={today} logs={logs} settings={settings} />
+        <Overview today={today} logs={logs} settings={settings} measure={intent === 'measure'} />
       ) : (
         <>
           <DayConfirm onOpenDay={onOpenDay} />
@@ -48,8 +48,8 @@ const RANGES = [['30', '30 日'], ['90', '90 日'], ['all', '全部']] as const
 
 const signed = (n: number, digits = 1) => `${n > 0 ? '+' : ''}${n.toFixed(digits)}`
 
-function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; settings: Settings }) {
-  const [adding, setAdding] = useState(false)
+function Overview({ today, logs, settings, measure }: { today: string; logs: BodyLog[]; settings: Settings; measure: boolean }) {
+  const [adding, setAdding] = useState(measure)
   const [metric, setMetric] = useState<Metric>('weight')
   const [range, setRange] = useState<(typeof RANGES)[number][0]>('90')
 
@@ -77,7 +77,8 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
 
   // 里程碑：以 7 日平均體重對照計畫的起始與目標體重
   const ma = movingAverage(logs)
-  const avg = ma.length ? ma[ma.length - 1].value : undefined
+  const { average: avg, count, latest: weighing } = recentWeight(logs, today, settings.planStartDate)
+  const weekComplete = !settings.planStartDate || settings.planStartDate <= addDays(today, -6)
   const steps = settings.planStartWeight && settings.targetWeight ? milestones(settings.planStartWeight, settings.targetWeight, avg) : []
   const nextIdx = steps.findIndex((m) => !m.reached)
   const waists = logs.filter((l) => l.waist != null && (!settings.planStartDate || l.date >= settings.planStartDate))
@@ -148,14 +149,17 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
 
       <section className="card">
         <h2>目標進度</h2>
+        {settings.planStartDate && <p className="note">本階段近 7 天 {count} 筆體重紀錄{weighing && ` · 最近量測 ${weighing.date}`}</p>}
         {settings.phase === 'maintain' ? (
           <>
             <p>
               <strong>維持階段</strong>
               <span className="muted"> · {settings.planStartDate} 起，當時 {r1(settings.planStartWeight ?? 0)} kg</span>
             </p>
-            {avg != null && settings.planStartWeight != null && (
+            {weekComplete && avg != null && settings.planStartWeight != null ? (
               <p className="muted">目前 7 日平均 {r1(avg)} kg（{signed(avg - settings.planStartWeight)} kg）</p>
+            ) : (
+              <p className="muted">紀錄累積中，滿 7 天後再比較本階段的平均體重。</p>
             )}
             <p className="note">維持階段看的是體重是否穩定。上下 1 kg 以內的起伏多半是水分，不需要調整；持續往同一個方向走兩三週，再到「能量分析」看推算值。</p>
           </>
@@ -163,7 +167,7 @@ function Overview({ today, logs, settings }: { today: string; logs: BodyLog[]; s
           <>
             <p className="muted">
               {settings.planStartDate} 起：{r1(settings.planStartWeight!)} → {r1(settings.targetWeight!)} kg
-              {avg != null && ` · 目前 7 日平均 ${r1(avg)} kg`}
+              {avg != null ? ` · 目前 7 日平均 ${r1(avg)} kg` : ' · 紀錄累積中'}
             </p>
             <ol className="milestones">
               {steps.map((m, i) => (
@@ -277,6 +281,9 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
         carbs: Math.max(0, Math.round((fallbackKcal - settings.proteinGoal * 4 - settings.fatGoal * 9) / 4)),
         notes: ['還沒有用「規劃目標」建立計畫，這裡維持原本的每日赤字，蛋白質與脂肪不變，差額由碳水調整。'],
       }
+  // 原值有效仍可能在取整或扣掉既有赤字時歸零，不允許用備用公式繞過計畫檢查。
+  const canAdjust = cal.ok && isPositiveFinite(newTdee) && (plan == null || plan.ok)
+    && isPositiveFinite(next.kcal) && [next.protein, next.carbs, next.fat].every(n => Number.isFinite(n) && n >= 0)
   const rows: [label: string, from: number, to: number, unit: string][] = [
     ['每日消耗', settings.tdee, newTdee, 'kcal'],
     ['每日熱量目標', settings.kcalGoal, next.kcal, 'kcal'],
@@ -286,6 +293,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
   ]
 
   async function applyAdjust() {
+    if (!canAdjust || !previewing || tdeeGap === 0) return
     const note = `近 ${cal.windowDays} 天：${cal.loggedDays} 天完整飲食紀錄，平均攝取 ${r0(cal.avgIntake!)} kcal，體重每週 ${signed(cal.kgPerWeek!, 2)} kg`
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
       await addGoalRecord({
@@ -306,7 +314,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
       {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
       <div className="grid3">
         <Stat label="目前採用" value={r0(settings.tdee)} unit="kcal" />
-        <Stat label="依紀錄推算" value={cal.ok ? r0(cal.tdee!) : '—'} unit={cal.ok ? 'kcal' : undefined} />
+        <Stat label="依紀錄推算" value={canAdjust ? r0(cal.tdee!) : '—'} unit={canAdjust ? 'kcal' : undefined} />
         <Stat label="每日攝取目標" value={r0(settings.kcalGoal)} unit="kcal" />
       </div>
       <p className="note">
@@ -332,7 +340,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
         </p>
       )}
 
-      {cal.ok ? (
+      {canAdjust ? (
         <>
           <h3>推算結果</h3>
           <div className="grid2">
@@ -380,11 +388,24 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
             )
           )}
         </>
+      ) : cal.invalidEnergy || cal.ok ? (
+        <p className="planner-error" role="alert">
+          {cal.reason ?? plan?.error ?? '調整後的熱量或營養數值無效。'}已保留原計畫。請核對近 {cal.windowDays} 天的體重、飲食熱量及已確認的日期。
+        </p>
       ) : (
         <p className="muted" style={{ marginTop: 10 }}>資料還不夠，暫時維持目前採用的數值。{cal.reason}沒記錄飲食的日子不會被當成 0 kcal，只是不計入。</p>
       )}
     </section>
   )
+}
+
+function measurementErrors({ date, weight, bodyFat, waist }: BodyLog, today: string) {
+  return {
+    date: (!date || date > today) && '日期請選今天或過去的日期。',
+    weight: weight != null && !isPositiveFinite(weight) && '體重須大於 0 kg。',
+    bodyFat: bodyFat != null && (!isPositiveFinite(bodyFat) || bodyFat >= 100) && '體脂率須大於 0% 且小於 100%。',
+    waist: waist != null && !isPositiveFinite(waist) && '腰圍須大於 0 cm。',
+  }
 }
 
 function EntryForm({ today, logs }: { today: string; logs: BodyLog[] }) {
@@ -402,31 +423,35 @@ function EntryForm({ today, logs }: { today: string; logs: BodyLog[] }) {
     setWaist(existing?.waist?.toString() ?? '')
   }, [date, existing?.weight, existing?.bodyFat, existing?.waist])
 
-  const num = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? undefined : Number(s))
+  const num = (s: string) => s.trim() === '' ? undefined : Number(s)
   const entry: BodyLog = { date, weight: num(weight), bodyFat: num(bodyFat), waist: num(waist) }
   const empty = entry.weight == null && entry.bodyFat == null && entry.waist == null
+  const errors = measurementErrors(entry, today)
+  const error = Object.values(errors).filter(Boolean).join(' ')
 
   return (
-    <div>
+    <div onChange={() => setFeedback('')}>
       <label className="field" style={{ marginBottom: 10 }}>
         日期
-        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+        <input type="date" value={date} max={today} aria-invalid={!!errors.date} onChange={(e) => setDate(e.target.value)} />
       </label>
       <div className="grid3">
         <label className="field">
           體重 kg
-          <input type="number" inputMode="decimal" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
+          <input type="number" inputMode="decimal" step="0.1" min="0.1" aria-invalid={!!errors.weight} value={weight} onChange={(e) => setWeight(e.target.value)} />
         </label>
         <label className="field">
           體脂率 %
-          <input type="number" inputMode="decimal" step="0.1" value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} />
+          <input type="number" inputMode="decimal" step="0.1" min="0.1" max="99.9" aria-invalid={!!errors.bodyFat} value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} />
         </label>
         <label className="field">
           腰圍 cm
-          <input type="number" inputMode="decimal" step="0.1" value={waist} onChange={(e) => setWaist(e.target.value)} />
+          <input type="number" inputMode="decimal" step="0.1" min="0.1" aria-invalid={!!errors.waist} value={waist} onChange={(e) => setWaist(e.target.value)} />
         </label>
       </div>
-      <button className="btn primary block" style={{ marginTop: 12 }} disabled={empty || !date} onClick={async () => {
+      {error && <p role="alert" className="planner-error">{error}</p>}
+      <button className="btn primary block" style={{ marginTop: 12 }} disabled={empty || !!error} onClick={async () => {
+        if (empty || Object.values(measurementErrors(entry, ymd(new Date()))).some(Boolean)) return
         try {
           await db.bodyLogs.put(entry)
           setFeedback('身體數據已儲存。')

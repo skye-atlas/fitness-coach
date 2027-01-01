@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { db, type Exercise, type WorkoutSession } from '../db'
 import { addDays } from '../nutrition'
 import { estimateMinutes, FOCUS_ZH, recommend, repsFor, toPlan, type Condition, type Focus } from '../recommend'
-import { previousRecord, progressionHint, sessionFor } from '../workout'
+import { oneSet, previousRecord, progressionHint, sessionFor } from '../workout'
 
 /** 今天選的身體狀態：當天有效，離開再回來不用重選 */
 const CONDITION_KEY = 'train-condition'
@@ -51,8 +51,8 @@ export default function Recommend(props: {
     chosen.push(list[(offsets[i] ?? 0) % list.length])
   })
 
-  const plan = toPlan(rec.slots, chosen)
-  const virtual = { id: -1, date: today } as WorkoutSession
+  const plan = toPlan(rec.slots, chosen, rec.light)
+  const virtual = { id: -1, date: today }
 
   function change<T>(setter: (v: T) => void, v: T) {
     setter(v)
@@ -121,10 +121,11 @@ export default function Recommend(props: {
       <ol className="rec-list">
         {rec.slots.map((slot, i) => {
           const ex = chosen[i]
-          const prev = previousRecord(sessions, virtual, ex.id)
+          const prev = previousRecord(sessions, virtual, ex)
           const reps = repsFor(ex, slot)
-          // 減量的日子不建議加重
-          const hint = prev ? (rec.light ? '今天減量，重量維持上次即可。' : progressionHint(prev.sets, reps)) : ''
+          const hint = prev ? progressionHint(prev.sets, reps, rec.light) : ''
+          // 原有的動作模式／肌群理由只適用於最初選中的動作。
+          const why = slot.candidates[0].id === ex.id ? slot.why : ''
           const others = slot.candidates.filter((c) => c.id === ex.id || !chosen.some((x) => x.id === c.id)).length
           return (
             <li key={i}>
@@ -144,10 +145,10 @@ export default function Recommend(props: {
                   </button>
                 )}
               </div>
-              <div className="sub">{slot.why}</div>
+              {why && <div className="sub">{why}</div>}
               <div className="sub rec-weight">
                 {prev
-                  ? `上次（${prev.date.slice(5)}）${prev.sets.map((s) => `${s.weight}kg×${s.reps}`).join('、')}。${hint}`
+                  ? `上次（${prev.date.slice(5)}）${prev.sets.map((s) => oneSet(s, ex.timed)).join('、')}。${hint}`
                   : ex.muscle === '核心'
                     ? '沒有紀錄：先以姿勢穩定為主，做不完就縮短時間或次數。'
                     : '沒有紀錄，不預設重量：先用輕重量暖身，找到能做完目標次數的重量。'}

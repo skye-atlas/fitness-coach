@@ -3,7 +3,10 @@ import { Icon, NumInput } from './components'
 import { db, type Exercise, type PlanItem, type WorkoutSession } from './db'
 import ExercisePicker from './ExercisePicker'
 import { localImage, remoteImage, SINGLE_FRAME } from './data/exerciseLib'
-import { oneSet, previousRecord, progressionHint } from './workout'
+import {
+  combinePlan, defaultReps, isTimed, oneSet, previousRecord, progressionHint, repTarget, sameUnit, setError,
+} from './workout'
+import { ymd } from './nutrition'
 import { useBackClose } from './back'
 
 const REST_SECONDS = 90
@@ -65,7 +68,7 @@ export default function WorkoutPlayer(props: {
 }) {
   const { session, sessions, exercises, onClose } = props
   useBackClose(true, onClose)
-  const plan = session.plan ?? []
+  const plan = combinePlan(session.plan ?? [])
   const [idx, setIdx] = useState(() => {
     // 從第一個還沒做完的動作開始
     const i = plan.findIndex((p) => session.sets.filter((s) => s.exerciseId === p.exerciseId).length < p.sets)
@@ -80,15 +83,20 @@ export default function WorkoutPlayer(props: {
   const [addId, setAddId] = useState(0)
   const [addSets, setAddSets] = useState(3)
   const [swapping, setSwapping] = useState(false)
+  const [showDemo, setShowDemo] = useState(false)
   // 動作備註的編輯：null 表示沒在編輯，字串是輸入中的內容
   const [cueDraft, setCueDraft] = useState<string | null>(null)
+  // 有課表才把「＋動作」當成播放器上方的一層，返回時留住輸入的值。
+  const closePicker = () => { setAdding(false); setAddId(0) }
+  useBackClose(adding && plan.length > 0, closePicker)
 
   const item: PlanItem | undefined = plan[idx]
   const exercise = item ? exercises.find((e) => e.id === item.exerciseId) : undefined
   // 計時動作：每組記秒數、不記重量
-  const timed = !!exercise?.timed
+  const timed = isTimed(exercise)
+  const goal = exercise && item ? repTarget(exercise, item.reps) : ''
   const done = item ? session.sets.filter((s) => s.exerciseId === item.exerciseId) : []
-  const prev = item ? previousRecord(sessions, session, item.exerciseId) : null
+  const prev = exercise ? previousRecord(sessions, session, exercise) : null
   const resting = restEnd > now
   const restLeft = Math.max(0, Math.ceil((restEnd - now) / 1000))
   const isLast = idx >= plan.length - 1
@@ -129,20 +137,20 @@ export default function WorkoutPlayer(props: {
   }, [resting])
 
   // 切換動作時帶入重量與次數：本次最後一組 → 上次紀錄 → 預設
-  const exerciseId = item?.exerciseId
   useEffect(() => {
-    if (exerciseId == null) return
-    const last = done[done.length - 1] ?? prev?.sets[0]
+    if (!exercise) return
+    const last = [...done].reverse().find(s => sameUnit(s, exercise)) ?? prev?.sets[0]
     setWeight(timed ? 0 : last?.weight ?? 0)
-    setReps(last?.reps ?? (timed ? 20 : 10))
+    setReps(last?.reps ?? defaultReps(exercise))
     setRir(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exerciseId])
+  }, [exercise?.id, timed])
 
+  const error = session.date > ymd(new Date()) ? '訓練日期不可晚於今天。' : setError(weight, reps, timed, rir ?? undefined)
   async function completeSet() {
-    if (!item) return
+    if (!item || error) return
     await db.sessions.update(session.id, {
-      sets: [...session.sets, { exerciseId: item.exerciseId, weight: timed ? 0 : weight, reps, rir: timed ? undefined : rir ?? undefined }],
+      sets: [...session.sets, { exerciseId: item.exerciseId, weight: timed ? 0 : weight, reps, timed, rir: timed ? undefined : rir ?? undefined }],
     })
     setRir(null)
     const finishedAll = isLast && done.length + 1 >= item.sets
@@ -156,6 +164,7 @@ export default function WorkoutPlayer(props: {
     if (!item || !done.length) return
     const at = session.sets.map((s) => s.exerciseId).lastIndexOf(item.exerciseId)
     await db.sessions.update(session.id, { sets: session.sets.filter((_, i) => i !== at) })
+    setRestEnd(0)
   }
 
   // 備註記在動作上，之後每次做到這個動作都會顯示
@@ -175,24 +184,26 @@ export default function WorkoutPlayer(props: {
   // 替換動作：同肌群、且不在這次課表裡的動作；只在這個動作還沒開始記錄時提供
   const availableExercises = exercises.filter((e) => !e.archived)
   const selectedExercise = exercises.find((e) => e.id === addId)
+  const selectedPlan = plan.find(p => p.exerciseId === addId)
   const alternatives = exercise
     ? availableExercises.filter((e) => e.muscle === exercise.muscle && !plan.some((p) => p.exerciseId === e.id))
     : []
 
-  async function swapTo(id: number) {
-    await db.sessions.update(session.id, { plan: plan.map((p, i) => (i === idx ? { ...p, exerciseId: id } : p)) })
+  async function swapTo(next: Exercise) {
+    await db.sessions.update(session.id, { plan: plan.map((p, i) => (i === idx ? { ...p, exerciseId: next.id, reps: repTarget(next, p.reps) } : p)) })
     setSwapping(false)
   }
 
   async function addToPlan() {
-    const id = selectedExercise?.id
-    if (!id) return
-    const next = [...plan, { exerciseId: id, sets: addSets, reps: '10–12' }]
+    if (!selectedExercise) return
+    const id = selectedExercise.id
+    const next = combinePlan([...plan, {
+      exerciseId: id, sets: addSets, reps: repTarget(selectedExercise, '10–12'), light: selectedPlan?.light ?? item?.light,
+    }])
     // 加了新動作就是還要繼續練，不再算已完成
     await db.sessions.update(session.id, { plan: next, finished: undefined })
-    setAdding(false)
-    setAddId(0)
-    go(next.length - 1)
+    closePicker()
+    go(next.findIndex(p => p.exerciseId === id))
   }
 
   /** 完成訓練：課表沒做完也算數，之後不再提醒續練 */
@@ -201,7 +212,8 @@ export default function WorkoutPlayer(props: {
     onClose()
   }
 
-  const hint = item && prev && !timed ? progressionHint(prev.sets, item.reps) : ''
+  const light = item?.light ?? session.title?.endsWith('（減量）')
+  const hint = item && prev && !timed ? progressionHint(prev.sets, goal, light) : ''
 
   return (
     <div className="wp" role="dialog" aria-modal="true" aria-label="訓練模式">
@@ -212,7 +224,7 @@ export default function WorkoutPlayer(props: {
             <small>{session.title ?? '訓練'}</small>
             <strong>{plan.length ? `動作 ${idx + 1} / ${plan.length}` : '尚未加入動作'}</strong>
           </div>
-          <button className="wp-ghost" onClick={() => setAdding((v) => !v)}>{adding ? '取消' : '＋ 動作'}</button>
+          <button className="wp-ghost" onClick={adding ? (plan.length ? closePicker : onClose) : () => setAdding(true)}>{adding ? '取消' : '＋ 動作'}</button>
         </header>
 
         {adding && (
@@ -230,7 +242,9 @@ export default function WorkoutPlayer(props: {
               <span><strong>{addSets}</strong> 組</span>
               <button onClick={() => setAddSets(addSets + 1)} aria-label="增加組數">＋</button>
             </div>
-            <button className="wp-primary" onClick={addToPlan}>加入課表</button>
+            <button className="wp-primary" onClick={addToPlan}>
+              {selectedPlan ? `追加 ${addSets} 組（共 ${selectedPlan.sets + addSets} 組）` : '加入課表'}
+            </button>
             </>
             )}
           </section>
@@ -238,19 +252,23 @@ export default function WorkoutPlayer(props: {
 
         {item && exercise && !adding && (
           <>
-            <ExercisePreview exercise={exercise} />
-
             <div className="wp-title">
               <h2>{exercise.name}</h2>
               <p>
-                {[exercise.nameEn, exercise.muscle, item.reps && `目標 ${item.sets} 組 × ${item.reps}`].filter(Boolean).join(' · ')}
+                {[exercise.nameEn, exercise.muscle, goal && `目標 ${item.sets} 組 × ${goal}`].filter(Boolean).join(' · ')}
               </p>
+              <details className="wp-demo" open={showDemo} onToggle={event => setShowDemo(event.currentTarget.open)}>
+                <summary>動作示範</summary>
+                {showDemo && <ExercisePreview exercise={exercise} />}
+              </details>
               <p className="wp-prev">
                 {prev
                   ? `上次（${prev.date.slice(5)}）：${prev.sets.map((s) => oneSet(s, timed)).join('、')}`
-                  : timed
-                    ? '這個動作還沒有紀錄，撐到姿勢開始跑掉就停，記下秒數。'
-                    : '這個動作還沒有紀錄，先從輕的重量開始，找到能完成目標次數的重量。'}
+                  : done.length
+                    ? `本次已完成 ${done.length} 組。`
+                    : timed
+                      ? '第一次計時，記下動作穩定的秒數。'
+                      : '第一次記錄，先從輕重量開始。'}
               </p>
               {cueDraft != null ? (
                 <div className="wp-cue-edit">
@@ -274,10 +292,12 @@ export default function WorkoutPlayer(props: {
                 <button className="wp-link wp-swap" onClick={() => setCueDraft('')}>＋ 加上動作備註</button>
               )}
               {hint && <p className="wp-hint">{hint}</p>}
-              {done.length === 0 && (
+              {done.length === 0 ? (
                 <button className="wp-link wp-swap" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
                   {swapping ? '取消替換' : '器材被占用？替換動作'}
                 </button>
+              ) : (
+                <button className="wp-link wp-swap" onClick={undoSet}>復原上一組</button>
               )}
             </div>
 
@@ -287,7 +307,7 @@ export default function WorkoutPlayer(props: {
                 {alternatives.length ? (
                   <div className="wp-swap-list">
                     {alternatives.map((a) => (
-                      <button key={a.id} className="wp-ghost" onClick={() => swapTo(a.id)}>
+                      <button key={a.id} className="wp-ghost" onClick={() => swapTo(a)}>
                         {a.name}
                         {a.nameEn && <small>{a.nameEn}</small>}
                       </button>
@@ -300,9 +320,10 @@ export default function WorkoutPlayer(props: {
             )}
 
             {resting ? (
-              <section className="wp-panel wp-rest" aria-live="polite">
+              <section className={timed ? 'wp-panel wp-rest' : 'wp-panel wp-rest wp-rest--strength'} aria-live="polite">
                 <small>組間休息</small>
                 <div className="wp-clock">{Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, '0')}</div>
+                <div className="wp-last">剛完成第 {done.length} 組 · {done.length > 0 && oneSet(done[done.length - 1], exercise.timed)}</div>
                 <div className="wp-row">
                   <button className="wp-ghost" onClick={() => setRestEnd(restEnd + 30000)}>＋30 秒</button>
                   <button className="wp-primary" onClick={() => setRestEnd(0)}>略過休息</button>
@@ -324,7 +345,8 @@ export default function WorkoutPlayer(props: {
                     ))}
                   </div>
                 </div>
-                <button className="wp-primary wp-big" onClick={completeSet}>
+                {error && <p role="alert">{error}</p>}
+                <button className="wp-primary wp-big" disabled={!!error} onClick={completeSet}>
                   {exerciseDone ? '再加一組' : `完成第 ${done.length + 1} 組`}
                 </button>
               </section>
@@ -337,12 +359,11 @@ export default function WorkoutPlayer(props: {
                   <li key={i} className={s ? 'done' : i === done.length ? 'current' : ''}>
                     <span className="wp-set-no">{s ? '✓' : i + 1}</span>
                     <span className="grow">第 {i + 1} 組</span>
-                    <span>{s ? `${oneSet(s, timed)}${s.rir != null ? ` · RIR ${s.rir}` : ''}` : i === done.length ? '進行中' : '待完成'}</span>
+                    <span>{s ? `${oneSet(s, exercise.timed)}${s.rir != null ? ` · RIR ${s.rir}` : ''}` : i === done.length ? '進行中' : '待完成'}</span>
                   </li>
                 )
               })}
             </ol>
-            {done.length > 0 && <button className="wp-link" onClick={undoSet}>復原上一組</button>}
 
             <footer className="wp-nav">
               <button className="wp-ghost" disabled={idx === 0} onClick={() => go(idx - 1)}>上一個</button>

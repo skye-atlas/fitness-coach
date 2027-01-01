@@ -1,0 +1,179 @@
+import type { Page } from '@playwright/test'
+import { expect, navigate, test } from './fixtures'
+
+// 以 3/2 為今天，只在各測試的獨立資料庫補入多日紀錄。操作和檢查仍從介面進行。
+const day = (ago: number) => new Date(Date.UTC(2026, 2, 2 - ago)).toISOString().slice(0, 10)
+const weights = (weight: (ago: number) => number) =>
+  Array.from({ length: 21 }, (_, ago) => ({ date: day(ago), weight: weight(ago) }))
+
+async function loadTimeline(page: Page, bodyLogs: { date: string; weight: number }[], intake: number, planned = true) {
+  const goals = { kcalGoal: 1800, proteinGoal: 115, carbGoal: 211, fatGoal: 55, tdee: 2000, weeklyWorkoutGoal: 2, weeklyCardioMinutes: 60 }
+  const settings = {
+    ...goals, id: 'main', tdeeSource: 'manual', targetBodyFat: 27, sex: 'female', birthYear: 1996,
+    heightCm: 160, activity: 'moderate', goalType: 'weight', targetWeight: 60, pace: 'gentle',
+    phase: 'cut', planStartDate: '2026-01-01', planStartWeight: 68,
+  }
+  const mealLogs = Array.from({ length: 21 }, (_, i) => ({ date: day(i + 1), meal: 'lunch', name: '當日合計', kcal: intake }))
+  const data = {
+    bodyLogs, mealLogs, dayMarks: mealLogs.map(({ date }) => ({ date, dietDone: true })),
+    ...(planned ? {
+      settings: [settings],
+      goalHistory: [{ ...goals, date: settings.planStartDate, source: 'plan', kind: 'new', startWeight: 68, targetWeight: 60 }],
+    } : {}),
+  }
+  await page.evaluate(rows => new Promise<void>((resolve, reject) => {
+    const db = indexedDB.open('fitness-coach')
+    db.onerror = () => reject(db.error)
+    db.onsuccess = () => {
+      const tx = db.result.transaction(Object.keys(rows), 'readwrite')
+      tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => resolve()
+      for (const [table, items] of Object.entries(rows)) {
+        for (const item of items) tx.objectStore(table).put(item)
+      }
+      db.result.close()
+    }
+  }), data)
+  await page.reload()
+  await expect(page.getByRole('region', { name: '每週回顧' })).toContainText('確認記完 7 / 7 天')
+}
+
+async function storedPlan(page: Page) {
+  return page.evaluate(() => new Promise<{ settings: Record<string, unknown>; history: Record<string, unknown>[] }>((resolve, reject) => {
+    const db = indexedDB.open('fitness-coach')
+    db.onerror = () => reject(db.error)
+    db.onsuccess = () => {
+      const tx = db.result.transaction(['settings', 'goalHistory'])
+      const settings = tx.objectStore('settings').get('main')
+      const history = tx.objectStore('goalHistory').getAll()
+      tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => resolve({ settings: settings.result, history: history.result })
+      db.result.close()
+    }
+  }))
+}
+
+for (const [label, planned, intake] of [
+  ['預設目標，推算消耗為負', false, 1500],
+  ['正式計畫，推算消耗為負', true, 1500],
+  ['推算消耗為正，取整後為零', true, 2314],
+  ['推算消耗為正，扣除原赤字後熱量為負', false, 2400],
+  ['每日攝取加總溢位', false, Number.MAX_VALUE],
+] as const) {
+  test(`能量分析拒絕無效校正並保留歷史（${label}）`, async ({ page }) => {
+    // 斜率 +0.3，推算消耗為每日攝取減去 2310。
+    await loadTimeline(page, weights(ago => 65 - ago * 0.3), intake, planned)
+    const before = await storedPlan(page)
+    await navigate(page, '體態')
+    await page.getByRole('tab', { name: '能量分析' }).click()
+    await expect(page.getByRole('alert')).toContainText('核對')
+    await expect(page.getByRole('button', { name: /預覽調整|確認調整/ })).toHaveCount(0)
+    await page.reload()
+    expect(await storedPlan(page)).toEqual(before)
+  })
+}
+
+test('有效校正可取消，確認才改目標和來源，保留校正前的歷史', async ({ page }) => {
+  await loadTimeline(page, weights(() => 64), 1850, false)
+  const before = await storedPlan(page)
+  await navigate(page, '體態')
+  await page.getByRole('tab', { name: '能量分析' }).click()
+  const preview = page.getByRole('button', { name: '預覽調整後的計畫' })
+  await preview.click()
+  await expect(page.getByText('調整後的計畫', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '維持目前計畫' }).click()
+  expect(await storedPlan(page)).toEqual(before)
+  await preview.click()
+  await page.getByRole('button', { name: '確認調整' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '已調整' })).toContainText('每日熱量目標 1600 kcal')
+  await page.reload()
+  const after = await storedPlan(page)
+  expect(after.settings).toMatchObject({ tdee: 1850, kcalGoal: 1600, tdeeSource: 'calibrated' })
+  expect(after.history).toMatchObject([{ source: 'baseline', kcalGoal: 1500 }, { source: 'calibrated', kcalGoal: 1600 }])
+  await navigate(page, '設定')
+  await expect(page.getByText(/數值來源：依紀錄校正/)).toBeVisible()
+  await expect(page.getByText(/目前用的是預設數值/)).toHaveCount(0)
+})
+
+test('近期沒有量測時，舊紀錄不可觸發達標或轉為維持', async ({ page }) => {
+  await loadTimeline(page, [{ date: '2026-01-15', weight: 59.9 }], 1800)
+  const review = page.getByRole('region', { name: '每週回顧' })
+  await expect(review).toContainText('近 7 天 0 筆')
+  await expect(review).toContainText('最近量測 2026-01-15')
+  await expect(review).not.toContainText('到達目標')
+  await expect(review.getByRole('button', { name: '預覽維持階段的計畫' })).toHaveCount(0)
+  await review.getByRole('button', { name: '記錄體重' }).click()
+  await expect(page.getByLabel('日期')).toHaveValue(day(0))
+  await expect(page.getByLabel('體重 kg', { exact: true })).toHaveValue('')
+})
+
+test('當週只取今天與前六天，達標轉維持前列出新基準，取消無副作用', async ({ page }) => {
+  // 最近七日平均 60.0，昨天及更早六筆各 59.8，今天 61.2，前一週不列入。
+  await loadTimeline(page, weights(ago => ago === 0 ? 61.2 : ago <= 6 ? 59.8 : 61.5), 1800)
+  const before = await storedPlan(page)
+  const review = page.getByRole('region', { name: '每週回顧' })
+  await expect(review).toContainText('近 7 天 7 筆，平均 60.0 kg')
+  const preview = review.getByRole('button', { name: '預覽維持階段的計畫' })
+  await preview.click()
+  await expect(review).toContainText('新階段從 2026-03-02 起算。起始體重 61.2 kg（採用 2026-03-02 最近一次量測），目標 61.2 kg')
+  await review.getByRole('button', { name: '先不要' }).click()
+  expect(await storedPlan(page)).toEqual(before)
+  await preview.click()
+  await review.getByRole('button', { name: '確認轉為維持' }).click()
+  await expect(review).toContainText('維持階段的體重紀錄累積中')
+  await expect(review).toContainText('近 7 天 1 筆，平均 61.2 kg')
+  const after = await storedPlan(page)
+  expect(after.settings).toMatchObject({ phase: 'maintain', planStartDate: day(0), planStartWeight: 61.2, targetWeight: 61.2 })
+  expect(after.history).toMatchObject([...before.history, { date: day(0), startWeight: 61.2, targetWeight: 61.2, kind: 'new' }])
+  await page.reload()
+  await navigate(page, '體態')
+  await expect(page.getByText('維持階段', { exact: true })).toBeVisible()
+  await expect(page.getByText(/紀錄累積中/)).toBeVisible()
+  await expect(page.getByText(/-1.2 kg/)).toHaveCount(0)
+  await navigate(page, '飲食')
+  await expect(page.locator('.goal-summary')).toContainText('0 / 2000 kcal')
+  await page.getByRole('button', { name: '前一天' }).click()
+  await expect(page.locator('.goal-summary')).toContainText('1800 / 1800 kcal')
+})
+
+test('設定頁同階段微調保留原起點，切換階段只允許建立新起點', async ({ page }) => {
+  await loadTimeline(page, weights(ago => 62 + ago * 0.1), 1800)
+  await navigate(page, '設定')
+  const plan = page.getByRole('button', { name: '重新規劃目標' })
+  await plan.click()
+  await page.getByLabel('目標體重 kg').fill('59')
+  const adjust = page.getByRole('button', { name: '調整目前計畫' })
+  await adjust.click()
+  await expect(page.getByText('目標 59.0 kg', { exact: true })).toBeVisible()
+  expect((await storedPlan(page)).settings).toMatchObject({ planStartDate: '2026-01-01', planStartWeight: 68 })
+  await plan.click()
+  await page.getByRole('tab', { name: '維持體重' }).click()
+  await expect(page.getByText(/新階段從 2026-03-02 起算。起始體重 62.0 kg/)).toBeVisible()
+  await expect(adjust).toHaveCount(0)
+  await page.getByRole('button', { name: '開始新階段' }).click()
+  await expect(page.getByText('維持體重 62.0 kg', { exact: true })).toBeVisible()
+  const after = await storedPlan(page)
+  expect(after.settings).toMatchObject({ phase: 'maintain', planStartDate: day(0), planStartWeight: 62, targetWeight: 62 })
+  expect(after.history.at(-1)).toMatchObject({ kind: 'new', date: day(0), startWeight: 62, targetWeight: 62 })
+  await navigate(page, '首頁')
+  await expect(page.getByRole('region', { name: '每週回顧' })).toContainText('維持階段的體重紀錄累積中')
+})
+
+for (const diff of [-400, -101, -100, 0, 100, 101]) {
+  test(`體重持平時，依實際差額判斷攝取（${diff} kcal）`, async ({ page }) => {
+    await loadTimeline(page, weights(() => 64), 1800 + diff)
+    const review = page.getByRole('region', { name: '每週回顧' })
+    if (Math.abs(diff) <= 100) {
+      await expect(review).toContainText('攝取已經接近目標')
+    } else {
+      await expect(review).toContainText(`比目標${diff < 0 ? '少' : '多'} ${Math.abs(diff)} kcal`)
+      await expect(review).not.toContainText('接近目標')
+    }
+    if (diff === -400) {
+      await expect(review).toContainText('7 天確認記完')
+      await review.getByRole('button', { name: '前往能量分析' }).click()
+      await expect(page.getByRole('tab', { name: '能量分析', selected: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '每日能量消耗' })).toBeVisible()
+    }
+  })
+}

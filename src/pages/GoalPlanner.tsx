@@ -3,9 +3,9 @@ import { useRef, useState } from 'react'
 import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
 import { addGoalRecord, goalRecordLabel, goalSource, tdeeSourceLabel } from '../goals'
-import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
+import { KCAL_PER_KG, r0, r1, recentWeight, ymd } from '../nutrition'
 import {
-  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, PROTEIN_PER_KG,
+  ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, phasePreview, PROTEIN_PER_KG,
   type Activity, type GoalType, type Pace, type Sex,
 } from '../plan'
 
@@ -14,13 +14,16 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const today = ymd(new Date())
   const bodyLogs = useLiveQuery(() => db.bodyLogs.orderBy('date').reverse().toArray(), []) ?? []
   const history = useLiveQuery(() => db.goalHistory.orderBy('date').reverse().toArray(), []) ?? []
-  const weight = bodyLogs.find((l) => l.weight != null)?.weight
-  const bodyFat = bodyLogs.find((l) => l.bodyFat != null)?.bodyFat
+  const { latest } = recentWeight(bodyLogs, today)
+  const weight = latest?.weight
+  const bodyFat = bodyLogs.find((l) => l.date <= today && l.bodyFat != null)?.bodyFat
+  const source = goalSource(settings, history)
 
   const [planning, setPlanning] = useState(false)
   const [goalType, setGoalType] = useState<GoalType>(settings.goalType ?? 'weight')
   // 維持體重：不需要目標數字，熱量等於每日消耗
   const [maintainMode, setMaintainMode] = useState(settings.phase === 'maintain')
+  const phaseChanged = !!settings.planStartDate && (settings.phase === 'maintain') !== maintainMode
   const [target, setTarget] = useState('')
   const [pace, setPace] = useState<Pace>(settings.pace ?? 'gentle')
   const [tdeeMode, setTdeeMode] = useState<'estimate' | 'current'>(settings.tdeeSource === 'calibrated' ? 'current' : 'estimate')
@@ -29,11 +32,20 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   const [msg, setMsg] = useState('')
   const planCard = useRef<HTMLElement>(null)
 
-  const save = (patch: Partial<Settings>) => db.settings.put({ ...settings, ...patch })
-
-  const { sex, birthYear, heightCm, activity } = settings
-  const age = birthYear ? new Date().getFullYear() - birthYear : undefined
-  const profileDone = !!(sex && age && age >= 15 && age <= 100 && heightCm && heightCm >= 120 && activity)
+  // 個人資料按欄更新，避免連續輸入時以尚未重新讀到的設定覆寫上一欄。
+  const save = (patch: Partial<Settings>) => db.settings.update('main', patch)
+  const { sex, activity } = settings
+  const [yearDraft, setYearDraft] = useState<string>()
+  const [heightDraft, setHeightDraft] = useState<string>()
+  const year = yearDraft ?? String(settings.birthYear ?? '')
+  const height = heightDraft ?? String(settings.heightCm ?? '')
+  const currentYear = new Date().getFullYear()
+  const birthYear = year === '' ? undefined : Number(year)
+  const heightCm = height === '' ? undefined : Number(height)
+  const badYear = birthYear != null && !(Number.isInteger(birthYear) && birthYear >= 1920 && birthYear <= currentYear)
+  const badHeight = heightCm != null && !(heightCm >= 120 && heightCm <= 220)
+  const age = birthYear && !badYear ? currentYear - birthYear : undefined
+  const profileDone = !!(sex && age && age >= 15 && age <= 100 && heightCm && !badHeight && activity)
   const estimate = profileDone && weight != null ? estimateTdee(sex!, age!, heightCm!, weight, activity!) : null
   const tdee = tdeeMode === 'estimate' && estimate ? estimate.value : settings.tdee
 
@@ -78,10 +90,11 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
   }
 
   /**
-   * @param kind new：開始新階段，起始日與起始體重從今天重新起算；adjust：調整目前計畫，里程碑的進度延續
+   * @param choice new：開始新階段，起始日與起始體重從今天重新起算；adjust：調整目前計畫，里程碑的進度延續
    */
-  async function apply(kind: 'new' | 'adjust') {
+  async function apply(choice: 'new' | 'adjust') {
     if (!plan?.ok || weight == null) return
+    const kind = phaseChanged ? 'new' : choice
     const targetWeight = Math.round(plan.targetWeight * 10) / 10
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
       await save({
@@ -148,17 +161,21 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           <label className="field">
             出生年（西元）
             <input
-              type="number" inputMode="numeric" placeholder="例：1996" min={1920} max={new Date().getFullYear()}
-              value={birthYear ?? ''}
-              onChange={(e) => save({ birthYear: e.target.value ? Number(e.target.value) : undefined })}
+              type="number" inputMode="numeric" placeholder="例：1996" min={1920} max={currentYear}
+              value={year} aria-invalid={badYear} onChange={e => setYearDraft(e.target.value)}
+              onBlur={e => {
+                if (!badYear && !e.target.validity.badInput && birthYear !== settings.birthYear) void save({ birthYear })
+              }}
             />
           </label>
           <label className="field">
             身高 cm
             <input
-              type="number" inputMode="decimal" placeholder="例：162" min={120} max={220}
-              value={heightCm ?? ''}
-              onChange={(e) => save({ heightCm: e.target.value ? Number(e.target.value) : undefined })}
+              type="number" inputMode="decimal" placeholder="例：162" min={120} max={220} step="any"
+              value={height} aria-invalid={badHeight} onChange={e => setHeightDraft(e.target.value)}
+              onBlur={e => {
+                if (!badHeight && !e.target.validity.badInput && heightCm !== settings.heightCm) void save({ heightCm })
+              }}
             />
           </label>
           <label className="field">
@@ -169,11 +186,14 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             </select>
           </label>
         </div>
+        {(badYear || badHeight) && <p role="alert" className="planner-error">
+          {badYear && `出生年請填 1920 到 ${currentYear} 之間的整數。`}{badHeight && '身高請填 120 到 220 cm。'}超出範圍的欄位尚未儲存。
+        </p>}
         {activity && <p className="note">{ACTIVITY[activity].label}：{ACTIVITY[activity].hint}。不確定就選低一級，高估活動量會讓計畫沒有效果。</p>}
         <div className="grid3" style={{ marginTop: 10 }}>
           <Stat label="目前體重" value={weight != null ? r1(weight) : '—'} unit={weight != null ? 'kg' : undefined} />
           <Stat label="體脂率" value={bodyFat != null ? r1(bodyFat) : '—'} unit={bodyFat != null ? '%' : undefined} />
-          <Stat label="BMI" value={weight != null && heightCm ? r1(bmi(heightCm, weight)) : '—'} />
+          <Stat label="BMI" value={weight != null && heightCm && !badHeight ? r1(bmi(heightCm, weight)) : '—'} />
         </div>
         <p className="note">體重與體脂率讀取最新的體態紀錄，要更新請到「體態」頁記錄。</p>
       </section>
@@ -190,10 +210,10 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
             <span className="muted"> · {settings.planStartDate} 起，起始 {r1(settings.planStartWeight ?? 0)} kg</span>
           </p>
         ) : (
-          <p className="muted">目前用的是預設數值，還沒有依你的個人資料規劃。</p>
+          <p className="muted">{source.isDefault ? '目前用的是預設數值，還沒有依你的個人資料規劃。' : '尚未建立階段計畫。'}</p>
         )}
         <p className="note" style={{ marginTop: 0 }}>
-          數值來源：{goalSource(settings, history).label}
+          數值來源：{source.label}
         </p>
         <div className="grid4">
           <Stat label="每日熱量" value={r0(settings.kcalGoal)} unit="kcal" />
@@ -360,14 +380,17 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                 {diff.length > 0 && <p className="note">沒列出的項目維持不變。</p>}
               </div>
             )}
+            {plan?.ok && latest?.weight != null && (
+              <p className="note">{settings.planStartDate && !phaseChanged ? '若選「開始新階段」，' : ''}{phasePreview(today, latest.date, latest.weight, plan.targetWeight)}</p>
+            )}
             {settings.planStartDate ? (
               <>
-                <p className="note">
-                  「調整目前計畫」只換掉上面列出的項目，{settings.planStartDate} 起的進度照舊；「開始新階段」會把起始日和起始體重改成今天，里程碑重新起算。只是想微調的話選前者。
-                </p>
+                <p className="note">{phaseChanged
+                  ? '切換減脂與維持時會開始新階段，先前的紀錄仍會保留。'
+                  : `「調整目前計畫」保留 ${settings.planStartDate} 起的進度。「開始新階段」會重新計算里程碑。`}</p>
                 <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn grow" disabled={!plan?.ok} onClick={() => apply('new')}>開始新階段</button>
-                  <button className="btn primary grow" disabled={!plan?.ok} onClick={() => apply('adjust')}>調整目前計畫</button>
+                  <button className={phaseChanged ? 'btn primary grow' : 'btn grow'} disabled={!plan?.ok} onClick={() => apply('new')}>開始新階段</button>
+                  {!phaseChanged && <button className="btn primary grow" disabled={!plan?.ok} onClick={() => apply('adjust')}>調整目前計畫</button>}
                 </div>
                 <button className="btn block" style={{ marginTop: 8 }} onClick={() => setPlanning(false)}>取消</button>
               </>
