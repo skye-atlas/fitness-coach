@@ -27,7 +27,7 @@ test('推薦摘要可直接開始，離開時優先接續，完成後仍可追�
 })
 
 test('首頁直達調整，切換自訂與補登不遺失已選課表，開始後使用實際選取的動作', async ({ page }) => {
-  await page.getByRole('region', { name: '快速記錄' }).getByRole('button', { name: /安排訓練/ }).tap()
+  await page.getByRole('region', { name: '快速記錄' }).getByRole('button', { name: /訓練.*記錄組數/ }).tap()
   const close = page.getByRole('button', { name: '收合課表' })
   await expect(close).toHaveAttribute('aria-expanded', 'true')
   await page.getByLabel('可訓練時間').selectOption('30')

@@ -1,27 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { BackupError, exportBackup, parseBackup, restoreBackup } from '../backup'
 import { rememberExport, useBackupStatus } from '../backupStatus'
 import { useLocalDay } from '../hooks'
 import { ymd } from '../nutrition'
 
 /** 獨立於個人資料與計畫。設定損壞時，錯誤畫面仍可載入這個還原入口。 */
-export function BackupPanel({ onRestore, activityDates = [], focus = false }: {
-  onRestore?: () => void; activityDates?: string[]; focus?: boolean
+export function BackupPanel({ onRestore, activityDates = [] }: {
+  onRestore?: () => void; activityDates?: string[]
 }) {
   const { day } = useLocalDay()
   const { label, due, count } = useBackupStatus(day, activityDates)
-  const panel = useRef<HTMLElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!focus) return
-    const id = requestAnimationFrame(() => {
-      panel.current?.focus({ preventScroll: true })
-      panel.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
-    })
-    return () => cancelAnimationFrame(id)
-  }, [focus])
 
   async function exportData() {
     setBusy(true)
@@ -73,12 +64,12 @@ export function BackupPanel({ onRestore, activityDates = [], focus = false }: {
   }
 
   return (
-    <section className="card backup-panel" aria-label="資料備份" ref={panel} tabIndex={-1}>
+    <section className="card backup-panel" aria-label="資料備份">
       <h2>資料備份</h2>
-      <div className={due ? 'backup-stamp due' : 'backup-stamp'}>
-        <strong>{label}</strong>
+      {(label || due) && <div className={due ? 'backup-stamp due' : 'backup-stamp'}>
+        {label && <strong>{label}</strong>}
         {due && <span>已累積 {count} 天紀錄，建議匯出備份。</span>}
-      </div>
+      </div>}
       <p className="muted">資料只存於這個瀏覽器。匯入會覆蓋現有資料，請先匯出並確認檔案已保存。</p>
       <div className="row">
         <button className="btn grow" style={{ minHeight: 44 }} disabled={busy} onClick={exportData}>匯出 JSON</button>

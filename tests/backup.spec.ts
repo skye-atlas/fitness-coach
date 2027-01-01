@@ -90,7 +90,7 @@ test('有紀錄的日期累積滿七天才提醒，匯入舊備份不計為本�
   await navigate(page, '設定')
   const panel = page.getByRole('region', { name: '資料備份' })
   const stamp = panel.locator('.backup-stamp')
-  await expect(stamp).toHaveText('尚無匯出紀錄')
+  await expect(stamp).toHaveCount(0)
   const saved = (days: number) => Buffer.from(JSON.stringify({
     ...backup, exportedAt: '2026-02-28T06:04:30.000Z', data: {
       ...data,
@@ -100,9 +100,10 @@ test('有紀錄的日期累積滿七天才提醒，匯入舊備份不計為本�
     },
   }))
   await importFile(page, saved(6))
-  await expect(stamp).toHaveText('尚無匯出紀錄')
+  await expect(stamp).toHaveCount(0)
   await importFile(page, saved(7))
   await expect(stamp).toContainText('已累積 7 天紀錄')
+  await expect(panel).not.toContainText(/尚無匯出紀錄|上次匯出/)
   const file = await exportFile(page)
   const previous = '上次匯出 2026-03-02 12:00'
   await expect(stamp).toHaveText(previous)

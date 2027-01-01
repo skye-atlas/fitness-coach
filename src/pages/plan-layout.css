@@ -142,7 +142,6 @@ main .plan-disclosure > summary {
 #profile-fields .note { margin-bottom: 0; }
 #profile-fields .plan-disclosure { margin: 4px 0 -8px; }
 #profile-fields .plan-disclosure > summary .muted { margin-left: auto; margin-right: 0; }
-.backup-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .backup-stamp, .body-trend .trend-sample, .body-trend .trend-empty {
   display: flex;
   flex-wrap: wrap;

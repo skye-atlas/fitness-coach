@@ -142,7 +142,7 @@ function ManualGoals({ settings }: { settings: Settings }) {
   )
 }
 
-export default function SettingsPage({ intent }: { intent?: string }) {
+export default function SettingsPage() {
   const settings = useSettings()
   const activityDates = useActivityDates()
   const [revision, setRevision] = useState(0)
@@ -163,7 +163,7 @@ export default function SettingsPage({ intent }: { intent?: string }) {
         ? <GoalPlanner key={revision} settings={settings} />
         : <p className="feedback" role="alert">日常活動量無法辨識，請從下方匯入有效備份。</p>}
       <ManualGoals key={'manual-' + revision} settings={settings} />
-      <BackupPanel activityDates={activityDates} focus={intent === 'backup'}
+      <BackupPanel activityDates={activityDates}
         onRestore={() => { setRevision(v => v + 1); setMergeMsg('') }} />
 
       {(dupDays > 0 || mergeMsg) && (

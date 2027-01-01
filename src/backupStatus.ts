@@ -57,7 +57,7 @@ export function useBackupStatus(today: string, activityDates: string[]) {
   const pad = (n: number) => String(n).padStart(2, '0')
   const label = date && lastDay
     ? `上次匯出 ${lastDay} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-    : '尚無匯出紀錄'
+    : null
   const count = activityDates.filter(day => day > lastDay && day <= today).length
   return { label, due: count >= REMIND_AFTER, count }
 }

@@ -28,17 +28,19 @@ test('五個主頁可觸控切換，頁面不橫向溢出，捲到底時導覽�
   }
 })
 
-test('首頁快捷鍵水平對齊，新增餐點在各手機寬度可直接貼上並展開營養比較', async ({ page }, info) => {
+test('首頁貼紙快捷卡在各手機寬度可點選，新增餐點可直接貼上並展開營養比較', async ({ page }, info) => {
   const widths = info.project.name === 'compact' ? [320, 375] : [390, 430]
   for (const width of widths) {
     await page.setViewportSize({ width, height: width === 320 ? 650 : 800 })
     const actions = page.getByRole('region', { name: '快速記錄' }).getByRole('button')
-    await expect(actions).toHaveText(['記錄餐點', '安排訓練', '記錄體態'])
+    await expect(page.getByText('小芽的健康俱樂部')).toBeVisible()
+    await expect(actions).toHaveText(['飲食新增一餐', '訓練記錄組數', '體態觀察趨勢'])
     const targets = await actions.evaluateAll(buttons => buttons.map(b => {
       const r = b.getBoundingClientRect()
-      return { top: r.top, height: r.height, width: r.width }
+      return { left: r.left, right: r.right, height: r.height, width: r.width, tilt: new DOMMatrix(getComputedStyle(b).transform).b }
     }))
-    expect(targets.every(t => t.top === targets[0].top && t.height === targets[0].height && t.width >= 44 && t.height >= 44)).toBe(true)
+    expect(targets.map(t => Math.sign(t.tilt))).toEqual([-1, 0, 1])
+    expect(targets.every(t => t.left >= 0 && t.right <= width && t.width >= 44 && t.height >= 44)).toBe(true)
     await actions.first().tap()
     await expect(page.getByRole('button', { name: '從剪貼簿貼上 AI 回覆' })).toBeInViewport({ ratio: 1 })
     await page.getByLabel('AI 的回覆').fill(JSON.stringify({ dishes: [{ name: '測試餐點'.repeat(10), items: [
@@ -51,4 +53,25 @@ test('首頁快捷鍵水平對齊，新增餐點在各手機寬度可直接貼�
     await page.getByRole('button', { name: '捨棄草稿' }).tap()
     await page.getByRole('navigation').getByRole('button', { name: '首頁' }).tap()
   }
+})
+
+test('早餐提示顯示動態頁碼，點頁碼及小芽都能切換對應的操作', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-02T08:00:00+08:00'))
+  await page.reload()
+  const hero = page.locator('.home-sticker-hero')
+  const next = hero.getByRole('button', { name: /下一則/ })
+  await expect(page.getByText('1月2日 星期六')).toBeVisible()
+  await expect(hero.getByRole('heading')).toHaveText('早餐吃了嗎？')
+  await expect(next).toHaveText('1 / 4 ›')
+  await next.tap()
+  await expect(next).toHaveText('2 / 4 ›')
+  await expect(hero).toContainText('吃了哪些就勾哪些')
+  await hero.getByRole('button', { name: '點小芽，聽下一個提示' }).tap()
+  await expect(next).toHaveText('3 / 4 ›')
+  await expect(hero.getByRole('button', { name: /排今天的課表/ })).toBeVisible()
+  await next.tap()
+  await next.tap()
+  await expect(next).toHaveText('1 / 4 ›')
+  await hero.getByRole('button', { name: /記錄早餐/ }).tap()
+  await expect(page.getByRole('button', { name: /我吃了，記錄早餐/ })).toBeInViewport()
 })

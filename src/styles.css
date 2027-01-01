@@ -501,11 +501,11 @@ input[type='search'] { font-size: 16px; }
 }
 .home-sticker-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin: 0 1px 15px; font-size: 12px; font-weight: 800; }
 .home-sticker-top span:last-child { font-size: 11px; text-align: right; }
-.home-sticker-hero { position: relative; min-height: 326px; padding: 21px 19px 70px; border: 3px solid #243329; border-radius: 27px 48px 30px 30px; background: #d4f54a; box-shadow: 6px 7px 0 #243329; }
+.home-sticker-hero { position: relative; min-height: 239px; padding: 21px 19px 70px; border: 3px solid #243329; border-radius: 27px 48px 30px 30px; background: #d4f54a; box-shadow: 6px 7px 0 #243329; }
 .home-sticker-eyebrow { display: inline-block; padding: 4px 9px; border: 2px solid #243329; border-radius: 99px; background: #fff8e8; font-size: 11px; font-weight: 800; }
-.home-sticker-hero h1 { position: relative; z-index: 2; margin: 8px 0 0; max-width: 70%; font-size: clamp(29px, 7.8vw, 39px); line-height: 1.18; letter-spacing: -.07em; }
+.home-sticker-hero h1 { position: relative; z-index: 2; margin: 8px 0 0; max-width: 67%; font-size: clamp(25px, 6vw, 33px); line-height: 1.18; letter-spacing: -.07em; }
 .home-sticker-message { position: relative; z-index: 2; max-width: 48%; margin: 11px 0 0; color: #243329; font-size: 12px; line-height: 1.42; font-weight: 750; }
-.home-sticker-character { position: absolute; right: -5%; bottom: 0; width: 54%; padding: 0; border: 0; background: none; transform-origin: bottom center; transition: transform 160ms ease-out; }
+.home-sticker-character { position: absolute; right: 0; bottom: 0; width: min(43%, 165px); padding: 0; border: 0; background: none; transform-origin: bottom center; transition: transform 160ms ease-out; }
 .home-sticker-character img { width: 100%; height: auto; display: block; filter: drop-shadow(3px 5px 0 #2433293b); }
 .home-sticker-character:active { transform: rotate(-4deg) scale(.96); }
 .home-sticker-spark { position: absolute; top: 17px; right: 18px; color: #ff7955; font-size: 29px; line-height: 1; transform: rotate(14deg); }
@@ -513,12 +513,13 @@ input[type='search'] { font-size: 16px; }
 .home-sticker-cta span { font-size: 19px; line-height: 1; }
 .home-sticker-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 25px 0 18px; }
 .home-sticker-action { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 125px; padding: 10px; border: 2px solid #243329; border-radius: 17px; color: #243329; text-align: left; box-shadow: 3px 4px 0 #243329; transition: transform 150ms ease-out; }
-.home-sticker-action.food { background: #ffb098; }
+.home-sticker-action.food { background: #ffb098; transform: rotate(-2deg); }
 .home-sticker-action.training { background: #ffcf32; }
-.home-sticker-action.body { background: #c5b2fa; }
+.home-sticker-action.body { background: #c5b2fa; transform: rotate(2deg); }
 .home-sticker-action:active { transform: scale(.95); }
 .home-sticker-action img { width: 48px; height: 48px; }
 .home-sticker-action strong { margin-top: auto; font-size: 15px; }
+.home-sticker-action small { font-size: 11px; }
 .home-sticker-nutrition { margin-bottom: 15px; padding: 17px; border: 2px solid #243329; border-radius: 23px; background: #fffdf4; }
 .home-sticker-nutrition h2 { margin: 0; font-size: 17px; font-weight: 900; }
 .home-sticker-calories { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 9px; }
@@ -547,9 +548,6 @@ input[type='search'] { font-size: 16px; }
 .app:has(.home-sticker) .tabs button { color: #243329; }
 .app:has(.home-sticker) .tabs button.on { color: #164e36; }
 @media (max-width: 370px) {
-  .home-sticker-hero { min-height: 326px; }
-  .home-sticker-hero h1 { max-width: 82%; font-size: 27px; }
-  .home-sticker-character { width: 51%; right: -4%; }
   .home-sticker-action { padding: 7px; }
   .home-sticker-macros { gap: 5px; }
 }
@@ -584,8 +582,6 @@ main .btn.primary:disabled{background:#d5d9ce;color:#596457;opacity:1}
 main input:not([type=checkbox]):not([type=range]), main select{min-height:44px}
 main details>summary{cursor:pointer;padding:9px 0;font-weight:700}
 main details.card>.card{padding:10px 0 0;margin:0;border:0;box-shadow:none}
-.home-sticker-character{width:min(43%,165px);right:0}
-.home-sticker-hero h1{max-width:67%;font-size:clamp(25px,6vw,33px)}
 .goal-summary{border-radius:14px;background:#ffdfd3;padding:14px;margin-bottom:9px}
 .goal-summary strong{font-size:34px;font-variant-numeric:tabular-nums}
 .goal-summary small{font-size:15px}

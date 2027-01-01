@@ -6,7 +6,7 @@ import { isCardio } from '../cardio'
 import { useBreakfast } from '../breakfast'
 import { db, type MealLog, type MealType } from '../db'
 import { currentMeal, mealDrafts, MEAL_LABEL, type MealIntent } from '../mealDrafts'
-import { useActivityDates, useBackupStatus } from '../backupStatus'
+import { useActivityDates } from '../backupStatus'
 import { useLocalDay } from '../hooks'
 import { groupDishes } from '../dishes'
 import { coachTips, firstGap, type CoachTip } from '../coach'
@@ -55,7 +55,6 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const todayMinutes = Math.round(weekCardio.reduce((sum, log) => sum + (log.date === today ? log.minutes : 0), 0))
   const todayTraining = [workout.status === 'done' && `重訓 ${workout.sets} 組`, todayMinutes > 0 && `有氧 ${todayMinutes} 分鐘`].filter(Boolean).join(' · ')
   const activityDates = useActivityDates()
-  const backup = useBackupStatus(today, activityDates)
   const draft = mealDrafts(today, logs)[0]
 
   const total = sumMacros(logs)
@@ -90,6 +89,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const lines = tips.flatMap((t) => [{ tip: t, text: t.message }, ...(t.more ? [{ tip: t, text: t.more }] : [])])
   const at = heard.top === tips[0].key ? heard.at % lines.length : 0
   const coach = lines[at].tip
+  const nextTip = () => setHeard({ top: tips[0].key, at: at + 1 })
   const coachGo = () => {
     const go = coach.go
     if (!('scroll' in go)) return onNavigate(go.tab, go.tab === 'diet' ? today : go.param, go.meal)
@@ -105,33 +105,29 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const breakfastControl = <BreakfastCard ref={breakfastCard} today={today} breakfast={breakfast} refresh={refresh} dayDone={dayDone} />
   return (
     <div className="home-sticker">
-      <header className="home-sticker-top">
-        <span>{formatDate(today)}</span>
-        <section className="streak-badge" aria-label="連續紀錄" title="飲食、重訓、有氧或體態都算">
-          <img src={`${import.meta.env.BASE_URL}sticker-icons/plant.svg`} alt="" width="23" height="23" />
-          {streak ? `連續 ${streak} 天` : '從今天開始'}
-        </section>
-      </header>
+      <header className="home-sticker-top"><span>{formatDate(today)}</span><span>小芽的健康俱樂部</span></header>
       <section className="home-sticker-hero" aria-labelledby="coach-title">
         {/* 用 SVG 畫星芒：「✳」這個字在 iOS 會被換成綠色方塊的表情符號 */}
         <span className="home-sticker-spark" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M12 1.5c.9 6.3 4.2 9.6 10.5 10.5-6.3.9-9.6 4.2-10.5 10.5C11.1 16.2 7.8 12.9 1.5 12 7.8 11.1 11.1 7.8 12 1.5Z" fill="#ffd84a" stroke="#243329" strokeWidth="1.6" strokeLinejoin="round" /></svg>
         </span>
         <span className="home-sticker-eyebrow">小芽教練</span>
+        {lines.length > 1 && <button type="button" className="coach-next" aria-label={`第 ${at + 1} 則，共 ${lines.length} 則，下一則`} onClick={nextTip}>{at + 1} / {lines.length} ›</button>}
         <h1 id="coach-title">{coach.title}</h1>
         <p key={`${coach.key}-${at}`} className="home-sticker-message coach-message" aria-live="polite">{lines[at].text}</p>
-        <button className="home-sticker-character" type="button" onClick={() => setHeard({ top: tips[0].key, at: at + 1 })} aria-label="點小芽，聽下一個提示">
+        <button className="home-sticker-character" type="button" onClick={nextTip} aria-label="點小芽，聽下一個提示">
           <img src={coachSticker} alt="" width="320" height="350" />
         </button>
         <button className="home-sticker-cta" type="button" onClick={coachGo}>{coach.action}<span aria-hidden="true">↗</span></button>
       </section>
 
       <section className="home-sticker-actions" aria-label="快速記錄">
-        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={32} /><strong>記錄餐點</strong></button>
+        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
         <button className="home-sticker-action training" onClick={() => onNavigate('training', workout.status === 'active' ? 'continue' : workout.status === 'done' ? undefined : 'recommend')}>
-          <Icon name="training" size={32} /><strong>{workout.status === 'done' ? '查看訓練' : workout.status === 'active' ? '繼續訓練' : '安排訓練'}</strong>
+          <Icon name="training" size={48} /><strong>訓練</strong>
+          <small>{workout.status === 'done' ? `已完成 ${workout.sets} 組` : workout.status === 'active' ? '繼續訓練' : '記錄組數'}</small>
         </button>
-        <button className="home-sticker-action body" onClick={() => onNavigate('body', 'measure')}><Icon name="body" size={32} /><strong>記錄體態</strong></button>
+        <button className="home-sticker-action body" onClick={() => onNavigate('body')}><Icon name="body" size={48} /><strong>體態</strong><small>觀察趨勢</small></button>
       </section>
 
       <section className="home-sticker-nutrition" aria-label="今日營養">
@@ -197,6 +193,14 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
         </section>
       </section>
 
+      <section className="home-sticker-streak" aria-label="連續紀錄">
+        <img src={`${import.meta.env.BASE_URL}sticker-icons/plant.svg`} alt="" width="52" height="52" />
+        <div className="home-sticker-streak-copy"><span>持續留下紀錄</span><strong>{streak ? `連續 ${streak} 天` : '從今天開始'}</strong><small>{streak && !activeDates.has(today) ? '今天記下一筆，就能接著累積。' : '飲食、重訓、有氧或體態都算。'}</small></div>
+        <div className="streak-stamps" aria-label={`目前達成 ${[3, 7, 14].filter((n) => streak >= n).length} 個里程碑`}>
+          {[3, 7, 14].map((n) => <span key={n} className={streak >= n ? 'earned' : ''} title={`連續 ${n} 天`}>{n}<small>天</small></span>)}
+        </div>
+      </section>
+
       <section className="card home-sticker-card home-sticker-weekly">
         <h2>近 7 天運動進度</h2>
         {todayTraining && <p className="week-today">今天 · {todayTraining}</p>}
@@ -253,9 +257,6 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
       </section>
 
       <WeeklyReview weekly={weekly} open={reviewOpen} onToggle={() => setShowReview(!reviewOpen)} onNavigate={onNavigate} />
-      {backup.due && <button type="button" className="home-backup" onClick={() => onNavigate('settings', 'backup')}>
-        <span>{backup.label}</span><strong>前往備份 ›</strong>
-      </button>}
     </div>
   )
 }

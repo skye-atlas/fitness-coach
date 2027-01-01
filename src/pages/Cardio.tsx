@@ -15,8 +15,7 @@ const LAST_ACTIVITY_KEY = 'cardio-last-activity'
 const DRAFT_KEY = 'cardio-draft'
 
 const emptyForm = (date: string) => ({ date, minutes: 30, speedText: '', incline: '', level: '', distance: '', rpe: '', hr: '' })
-type Settings = Pick<ReturnType<typeof emptyForm>, 'minutes' | 'speedText' | 'incline' | 'level'>
-type CardioForm = ReturnType<typeof emptyForm> & { previousSettings?: Settings }
+type CardioForm = ReturnType<typeof emptyForm>
 
 /** 各項目可各自暫存一份，限同一天、同一個瀏覽器分頁。 */
 function readDrafts(today: string): Record<string, CardioForm> {
@@ -46,7 +45,7 @@ export default function Cardio({ sessions, exercises, today }: { sessions: Worko
   }, [])
 
   const [activity, setActivity] = useState(() => localStorage.getItem(LAST_ACTIVITY_KEY) ?? 'treadmill')
-  const [form, setForm] = useState<CardioForm>(() => readDrafts(today)[activity] ?? emptyForm(today))
+  const [form, setForm] = useState(() => readDrafts(today)[activity] ?? emptyForm(today))
   const { date, minutes, speedText, incline, level, distance, rpe, hr } = form
   const [detailed, setDetailed] = useState(!!(form.hr || form.distance))
   const [saving, setSaving] = useState(false)
@@ -95,23 +94,6 @@ export default function Cardio({ sessions, exercises, today }: { sessions: Worko
   const recentKeys = [...new Set(logs.map((l) => l.activity))].filter((k) => CARDIO_ACTIVITIES.some((a) => a.key === k)).slice(0, 4)
   const otherActivities = CARDIO_ACTIVITIES.filter((a) => !recentKeys.includes(a.key))
   const { prev: sameSetting, advice } = cardioAdvice(logs, draft, date)
-
-  // 補登也只參考所選日期之前的同類紀錄。保留這次手填的心率、距離和強度。
-  const last = date && date <= today && logs.find(l => l.activity === activity && l.date < date
-    && Number.isFinite(l.minutes) && l.minutes > 0)
-  function toggleSettings() {
-    if (form.previousSettings) {
-      edit({ ...form.previousSettings, previousSettings: undefined })
-    } else if (last) {
-      edit({
-        previousSettings: { minutes, speedText, incline, level },
-        minutes: last.minutes,
-        speedText: has('speed') ? String(last.speedKmh ?? '') : '',
-        incline: has('incline') ? String(last.inclinePct ?? '') : '',
-        level: has('level') ? String(last.level ?? '') : '',
-      })
-    }
-  }
 
   // 最近 7 天（含今天），和首頁的即時進度一致。
   const monday = addDays(today, -6)
@@ -219,19 +201,11 @@ export default function Cardio({ sessions, exercises, today }: { sessions: Worko
       </section>
 
       <section className="card cardio-form">
-        <div className="cardio-form-head">
-          <h2>記錄有氧</h2>
-          {!feedback && (form.previousSettings || last) && (
-            <button type="button" className="apply-settings" disabled={saving} onClick={toggleSettings}>
-              {form.previousSettings ? '還原設定' : last && `套用上次設定 · ${last.date.slice(5)}`}
-            </button>
-          )}
-        </div>
+        <h2>記錄有氧</h2>
         <div className="row">
           <label className="field grow">
             日期
-            <input type="date" value={date} max={today}
-              onChange={(e) => edit({ ...form.previousSettings, previousSettings: undefined, date: e.target.value })} />
+            <input type="date" value={date} max={today} onChange={(e) => edit({ date: e.target.value })} />
           </label>
           <label className="field grow">
             項目

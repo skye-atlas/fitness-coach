@@ -24,7 +24,7 @@ test('午間能接續晚餐兩道料理與共食調整，草稿不計入攝取�
   await expect(coach(page)).toContainText('晚餐草稿還沒儲存')
   await expect(coach(page)).toContainText('2 道料理')
   await expect(page.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1500')
-  await btn(page, '記錄餐點').tap()
+  await page.getByRole('button', { name: /飲食.*新增一餐/ }).tap()
   await expect(page.getByLabel('餐別')).toHaveValue('lunch')
   await page.getByRole('button', { name: /草稿.*晚餐.*2 道料理/ }).tap()
   await expect(page.locator('.ai-batch')).toContainText('110 kcal')
@@ -46,7 +46,7 @@ test('午間能接續晚餐兩道料理與共食調整，草稿不計入攝取�
 })
 
 test('同日多份草稿以最近修改為準，檢視不改順序，跨日後只能從原日期接續', async ({ page }) => {
-  await btn(page, '記錄餐點').tap()
+  await page.getByRole('button', { name: /飲食.*新增一餐/ }).tap()
   await btn(page, '手動輸入').tap()
   await page.getByLabel('名稱', { exact: true }).fill('外帶午餐')
   await page.getByLabel(/熱量 kcal/).fill('450')
@@ -110,7 +110,7 @@ test('修改及取代草稿都能直達原紀錄，未送出不影響確認，�
   await expect(btn(page, '標記今天已記完')).toBeVisible()
 })
 
-test('首頁七個活動日提醒可直達備份，匯出後移除，記錄體態入口開啟量測', async ({ page }) => {
+test('累積七個活動日後首頁不顯示備份提示，體態卡開啟趨勢，備份仍可在設定使用', async ({ page }) => {
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open('fitness-coach')
     open.onsuccess = () => {
@@ -123,20 +123,13 @@ test('首頁七個活動日提醒可直達備份，匯出後移除，記錄體�
     open.onerror = () => reject(open.error)
   }))
   await page.reload()
-  const link = page.getByRole('button', { name: /前往備份/ })
-  await link.tap()
-  const panel = page.getByRole('region', { name: '資料備份' })
-  await expect(panel).toBeFocused()
-  await expect(panel).toContainText('已累積 7 天紀錄')
-  await expect(btn(page, '匯出 JSON')).toBeInViewport({ ratio: 1 })
-  await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined }))
-  const download = page.waitForEvent('download')
-  await btn(page, '匯出 JSON').tap()
-  await download
-  await expect(panel).toContainText('上次匯出 2026-03-02 12:00')
-  await navigate(page, '首頁')
   await expect(page.getByRole('region', { name: '連續紀錄' })).toBeVisible()
-  await expect(link).toHaveCount(0)
-  await btn(page, '記錄體態').tap()
-  await expect(page.getByLabel('體重 kg', { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText(/尚無匯出紀錄|前往備份/)).toHaveCount(0)
+  await page.getByRole('button', { name: /體態.*觀察趨勢/ }).tap()
+  await expect(page.getByRole('heading', { name: '變化趨勢' })).toBeVisible()
+  await expect(page.getByLabel('體重 kg', { exact: true })).toHaveCount(0)
+  await navigate(page, '設定')
+  const panel = page.getByRole('region', { name: '資料備份' })
+  await expect(panel).toContainText('已累積 7 天紀錄')
+  await expect(panel.getByRole('button', { name: '匯出 JSON' })).toBeEnabled()
 })

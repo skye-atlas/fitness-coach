@@ -129,7 +129,7 @@ test('16、17 已確認後顯示待補筆數，同名午餐直達第一個缺欄
 })
 
 test('20 草稿按日期和餐別隔離，切頁及瀏覽器返回可繼續編輯或捨棄', async ({ page }) => {
-  await button(page, '記錄餐點').tap()
+  await button(page, /飲食.*新增一餐/).tap()
   const name = page.getByLabel('名稱', { exact: true })
   const kcal = page.getByLabel(/熱量 kcal/)
   await expect(page.getByRole('heading', { name: '新增午餐' })).toBeVisible()

@@ -36,7 +36,7 @@
 
 [recomp](./recomp.spec.ts) 涵蓋每日消耗校正與體態重組：不尋常飲食日的批次確認與還原、資料門檻與參考範圍、每次只調一半且最多 150 kcal、間隔 14 天、重組期間暫緩調低熱量的各種情況、規劃採用近 14 天平均、切換到重組的預覽與取消，以及每週回顧的判定結果。
 
-[draft-resume](./draft-resume.spec.ts) 核對草稿更新順序、跨頁與跨日接續、修改與取代、備份提醒和量測入口。[backup](./backup.spec.ts) 另檢查匯出日期與取消分享。[training](./training.spec.ts) 測試推薦課表、自訂、補登、接續及追加操作。
+[draft-resume](./draft-resume.spec.ts) 核對草稿更新順序、跨頁與跨日接續、修改與取代、體態趨勢入口，以及只在設定頁顯示的備份提醒。[backup](./backup.spec.ts) 另檢查匯出日期與取消分享。[training](./training.spec.ts) 測試推薦課表、自訂、補登、接續及追加操作。
 
 [reimport](./reimport.spec.ts) 測試單道或同批取代、跨分頁編輯衝突、交易失敗復原、餐點轉食譜與醬料缺值。[training-analysis](./training-analysis.spec.ts) 核對歷史動作比較、計次與計時、近期推薦與替換。[cardio](./cardio.spec.ts) 驗證同條件表現比較。
 
