@@ -1,22 +1,21 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import coachSticker from '../sprout-sticker.svg?inline'
-import { Bar, Icon, MacroStats } from '../components'
+import { Bar, Icon } from '../components'
 import { isCardio } from '../cardio'
 import { useBreakfast } from '../breakfast'
 import { db, type MealLog, type MealType } from '../db'
-import { clearConfirmation } from '../meals'
 import { currentMeal, type MealIntent } from '../mealDrafts'
-import { useFoods, useLocalDay, useSettings } from '../hooks'
+import { useLocalDay } from '../hooks'
 import { mealBudget } from '../budget'
 import { coachTips, type CoachTip } from '../coach'
 import { goalSource } from '../goals'
 import { todayWorkout } from '../workout'
 import DayConfirm from './DayConfirm'
-import MealBudget from './MealBudget'
+import BreakfastCard, { type BreakfastHandle } from './BreakfastCard'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, formatDate, hasMacroGap, logName, recentWeight, parseYmd, r0, r1, sumMacros, ymd,
+  addDays, formatDate, hasMacroGap, logName, recentWeight, parseYmd, r0, r1, sumMacros,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -35,17 +34,15 @@ export default function Home(props: HomeProps) {
 }
 
 function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refresh: () => void }) {
-  const [feedback, setFeedback] = useState('')
-  const [saving, setSaving] = useState(false)
+  const breakfastCard = useRef<BreakfastHandle>(null)
+  const [showMeals, setShowMeals] = useState<boolean>()
+  const [showReview, setShowReview] = useState<boolean>()
   const [heard, setHeard] = useState({ top: '', at: 0 })
-  const dayOfMonth = parseYmd(today).getDate()
-  const settings = useSettings()
-  const { review, data: reviewData } = useWeeklyReview()
-  const { fmap } = useFoods()
+  const weekly = useWeeklyReview()
+  const { review, data: reviewData, settings } = weekly
   const todayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today])
   const logs = todayLogs ?? []
   const breakfast = useBreakfast(today, todayLogs)
-  const { recipe, loggedDrink, drinkMacros, extras, skip, pending, pendingTotal, anyLogged, choose, setEaten } = breakfast
   // 「這一週」一律指含今天在內的最近 7 天，和每週回顧一致；用週一歸零的話，週一早上會顯示本週什麼都沒做
   const monday = addDays(today, -6)
   const weekSessions =
@@ -63,28 +60,6 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const gaps = logs.filter(hasMacroGap).length
   const usingDefaults = reviewData != null && goalSource(settings, reviewData.history).isDefault
 
-  async function logBreakfast() {
-    if (today !== ymd(new Date())) return refresh()
-    if (!breakfast.ready || !pending.length || saving) return
-    setSaving(true)
-    try {
-      const reset = await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
-        const existing = await db.mealLogs.where('date').equals(today).toArray()
-        const items = pending.filter((item) => !existing.some((l) => l.slot === item.slot ||
-          (item.recipeId != null && !l.slot && l.meal === 'breakfast' && l.recipeId === item.recipeId)))
-        if (today !== ymd(new Date()) || !items.length) return false
-        await db.mealLogs.bulkAdd(items)
-        return clearConfirmation(today)
-      })
-      if (today !== ymd(new Date())) return refresh()
-      setFeedback(reset ? '已加入早餐，請重新確認今天的飲食。' : '早餐已記錄，今日營養進度已更新。')
-    } catch {
-      setFeedback('記錄失敗，請再試一次。')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const { latest, average } = recentWeight(bodyLogs, today, settings.planStartDate)
   const trainedDays = new Set(weekSessions.filter((s) => s.sets.length > 0).map((s) => s.date))
   const activeDates = new Set(activityDates)
@@ -97,14 +72,16 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   // 小芽的提示：資料都讀到才判斷，避免先閃過一個不對的提示
   const ready = reviewData != null && review != null && breakfast.ready
   const marks = new Map(reviewData?.marks.map((m) => [m.date, m.dietDone]))
+  const dayDone = logs.length > 0 && marks.get(today) === true
+  const mealsOpen = showMeals ?? !dayDone
+  const reviewOpen = showReview ?? (review?.verdict === 'reached' || review?.verdict === 'too-fast')
+  const workout = todayWorkout(reviewData?.sessions ?? [], today)
   const yesterday = addDays(today, -1)
   const tips: CoachTip[] = ready
     ? coachTips({
         settings, logs, strengthDays: trainedDays.size,
-        workout: todayWorkout(reviewData.sessions, today),
-        budget: mealBudget(settings, logs, pending),
-        breakfastPending: pending.length,
-        dayDone: logs.length > 0 && marks.get(today) === true,
+        workout, budget: mealBudget(settings, logs),
+        breakfastPending: breakfast.pending.length, dayDone,
         yesterdayPending: marks.get(yesterday) == null && reviewData.mealLogs.some((l) => l.date === yesterday),
         weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
         verdict: review.verdict,
@@ -115,8 +92,15 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const at = heard.top === tips[0].key ? heard.at % lines.length : 0
   const coach = lines[at].tip
   const coachGo = () => {
-    if ('scroll' in coach.go) document.getElementById(coach.go.scroll)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    else onNavigate(coach.go.tab, coach.go.tab === 'diet' ? today : coach.go.param, coach.go.meal)
+    const go = coach.go
+    if (!('scroll' in go)) return onNavigate(go.tab, go.tab === 'diet' ? today : go.param, go.meal)
+    if (go.scroll === 'breakfast-card') breakfastCard.current?.expand()
+    if (go.scroll === 'weekly-review') setShowReview(true)
+    requestAnimationFrame(() => {
+      const target = document.getElementById(go.scroll)
+      target?.querySelector<HTMLButtonElement>('.home-fold-toggle')?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    })
   }
 
   return (
@@ -139,30 +123,46 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
 
       <section className="home-sticker-actions" aria-label="快速記錄">
         <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
-        <button className="home-sticker-action training" onClick={() => onNavigate('training')}><Icon name="training" size={48} /><strong>訓練</strong><small>記錄組數</small></button>
+        <button className="home-sticker-action training" onClick={() => onNavigate('training', workout.status === 'active' ? 'continue' : undefined)}>
+          <Icon name="training" size={48} /><strong>訓練</strong>
+          <small>{workout.status === 'done' ? `已完成 ${workout.sets} 組` : workout.status === 'active' ? '繼續訓練' : '記錄組數'}</small>
+        </button>
         <button className="home-sticker-action body" onClick={() => onNavigate('body')}><Icon name="body" size={48} /><strong>體態</strong><small>觀察趨勢</small></button>
       </section>
-
-      {feedback && <p className="feedback" role="status">{feedback}</p>}
 
       <DayConfirm onOpenDay={(date) => onNavigate('diet', date)} />
 
       <section className="home-sticker-nutrition" aria-label="今日營養">
-        <div className="home-sticker-nutrition-head"><h2>今天吃得如何？</h2><StickerRing value={total.kcal} max={settings.kcalGoal} /></div>
+        <div className="home-sticker-nutrition-head"><h2>{dayDone ? '今日營養總結' : '今天吃得如何？'}</h2><StickerRing value={total.kcal} max={settings.kcalGoal} /></div>
         <div className="home-sticker-calories"><strong>{r0(total.kcal)}</strong><span>／{r0(settings.kcalGoal)} kcal<br />已攝取</span></div>
         <Bar value={total.kcal} max={settings.kcalGoal} color="#ff7955" />
-        <p className="home-sticker-remaining">{total.kcal > settings.kcalGoal ? `超出目標 ${r0(total.kcal - settings.kcalGoal)} kcal` : `距離每日目標還有 ${r0(settings.kcalGoal - total.kcal)} kcal`}</p>
+        <p className="home-sticker-remaining">{total.kcal > settings.kcalGoal ? `超出目標 ${r0(total.kcal - settings.kcalGoal)} kcal` : `${dayDone ? '距離目標' : '今日剩餘'} ${r0(settings.kcalGoal - total.kcal)} kcal`}</p>
         <div className="home-sticker-macros">
-          <Macro label="蛋白質" value={total.protein} goal={settings.proteinGoal} color="var(--protein)" />
-          <Macro label="碳水化合物" value={total.carbs} goal={settings.carbGoal} color="var(--carbs)" />
-          <Macro label="脂肪" value={total.fat} goal={settings.fatGoal} color="var(--fat)" />
+          {([
+            ['protein', '蛋白質', settings.proteinGoal],
+            ['carbs', '碳水化合物', settings.carbGoal],
+            ['fat', '脂肪', settings.fatGoal],
+          ] as const).map(([key, label, goal]) => {
+            const missing = logs.some((l) => l[key] == null)
+            const unknown = missing && !logs.some((l) => l[key] != null)
+            return (
+              <div className="macro" key={key}>
+                <div className="row">
+                  <span>{label}</span>
+                  <span className="num muted">{unknown ? '待補填' : `${missing ? '已知 ' : ''}${r0(total[key])} / ${goal} g`}</span>
+                </div>
+                {unknown
+                  ? <div className="bar macro-unknown" aria-hidden="true" />
+                  : <Bar value={total[key]} max={goal} color={`var(--${key})`} />}
+              </div>
+            )
+          })}
         </div>
-        <MealBudget today={today} goals={settings} logs={logs} breakfast={breakfast} />
         {gaps > 0 && (
-          <p className="home-sticker-hint">有 {gaps} 筆餐點的營養素沒填，上面只算已知的部分，實際可能更高。<button type="button" onClick={() => onNavigate('diet', today, { editId: logs.find(hasMacroGap)!.id })}>去補填</button></p>
+          <p className="home-sticker-hint">有 {gaps} 筆營養資料待補填。<button type="button" onClick={() => onNavigate('diet', today, { editId: logs.find(hasMacroGap)!.id })}>去補填</button></p>
         )}
         {usingDefaults && (
-          <p className="home-sticker-hint">目標是 App 預設值，還沒依你的資料規劃，先當參考就好。<button type="button" onClick={() => onNavigate('settings')}>建立計畫</button></p>
+          <p className="home-sticker-hint">目前使用 App 預設目標。<button type="button" onClick={() => onNavigate('settings')}>建立計畫</button></p>
         )}
       </section>
 
@@ -174,95 +174,24 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
         </div>
       </section>
 
-      <section id="breakfast-card" className="card home-sticker-card home-sticker-breakfast">
-        <div className="row between home-sticker-card-head">
-          <img src={`${import.meta.env.BASE_URL}sticker-icons/food.svg`} alt="" width="38" height="38" />
-          <h2>今日早餐</h2>
-          <span className="muted">每月 {dayOfMonth} 號固定配方</span>
-        </div>
+      <BreakfastCard ref={breakfastCard} today={today} breakfast={breakfast} refresh={refresh} dayDone={dayDone} />
 
-        {loggedDrink ? (
-          <>
-            <label className="bf-row">
-              <input type="checkbox" checked disabled />
-              <span className="grow"><strong>五穀飲品</strong><span className="sub">{logName(loggedDrink)} · 已記錄</span></span>
-              <span className="num">{r0(loggedDrink.kcal)} kcal</span>
-            </label>
-            {loggedDrink.detail && <details><summary>查看記錄時的配方</summary><p className="note">{loggedDrink.detail}</p></details>}
-          </>
-        ) : recipe && drinkMacros ? (
-          <>
-            <label className="bf-row">
-              <input
-                type="checkbox"
-                checked={!skip.drink}
-                onChange={(e) => setEaten('drink', e.target.checked)}
-              />
-              <span className="grow">
-                <strong>五穀飲品</strong>
-                <span className="sub">{recipe.name}</span>
-              </span>
-              <span className="num">{r0(drinkMacros.kcal)} kcal</span>
-            </label>
-            <details><summary>查看飲品配方與克數</summary><ul className="list bf-ingredients">
-              {recipe.items.map((it, i) => (
-                <li key={i}>
-                  <span className="grow">{fmap.get(it.foodId)?.name ?? '（已刪除的食材）'}</span>
-                  <strong className="num">{it.grams} g</strong>
-                </li>
-              ))}
-            </ul></details>
-          </>
-        ) : (
-          <p className="muted">今天沒有排定飲品配方（自由選擇日）。可到「飲食 → 飲食計畫」設定。</p>
-        )}
-
-        {extras.map((r) => (
-          <div className="bf-row bf-extra" key={r.key}>
-            <label className="bf-toggle">
-              <input
-                type="checkbox"
-                aria-label={`今天有吃${r.label}`}
-                checked={!!r.logged || !skip[r.key]}
-                disabled={!!r.logged}
-                onChange={(e) => setEaten(r.key, e.target.checked)}
-              />
-              <strong>{r.label}</strong>
-            </label>
-            <span className="grow">
-              {r.logged ? (
-                <span className="sub">{logName(r.logged)} · 已記錄</span>
-              ) : (
-                <select aria-label={`${r.label}選項`} value={r.opt?.id ?? 0} onChange={(e) => choose(r.key, Number(e.target.value))}>
-                  {r.opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              )}
-            </span>
-            <span className="num">{r0(r.logged ? r.logged.kcal : r.m.kcal)} kcal</span>
-          </div>
-        ))}
-
-        {pending.length > 0 && (
-          <div style={{ marginTop: 12 }}>
-            <MacroStats m={pendingTotal} />
-          </div>
-        )}
-        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!breakfast.ready || !pending.length || saving} onClick={logBreakfast}>
-          {saving ? '記錄中…' : pending.length ? `我吃了，記錄早餐（${pending.length} 項）` : anyLogged ? '✓ 今日早餐已記錄' : '請勾選要記錄的項目'}
-        </button>
-        <p className="note">沒吃的項目取消勾選即可；選項可到「飲食 → 飲食計畫」調整。</p>
-      </section>
-
-      <section className="card home-sticker-card home-sticker-daily">
-        <h2>今日飲食</h2>
-        <ul className="list">
+      <section className="card home-sticker-card home-sticker-daily home-fold" aria-label="今日飲食">
+        <h2>
+          <button type="button" className="home-fold-toggle" aria-expanded={mealsOpen} aria-controls="daily-meal-list"
+            onClick={() => setShowMeals(!mealsOpen)}>
+            <span className="grow">今日飲食</span>
+            <span className="num">{dayDone && '✓ 已確認 · '}{logs.length} 筆</span>
+          </button>
+        </h2>
+        <ul className="list" id="daily-meal-list" hidden={!mealsOpen}>
           {MEAL_ORDER.map((meal) => (
             <MealRow key={meal} label={MEAL_LABEL[meal]} logs={logs.filter((l) => l.meal === meal)} />
           ))}
         </ul>
       </section>
 
-      <WeeklyReview onNavigate={onNavigate} />
+      <WeeklyReview weekly={weekly} open={reviewOpen} onToggle={() => setShowReview(!reviewOpen)} onNavigate={onNavigate} />
 
       <section className="card home-sticker-card home-sticker-weekly">
         <h2>近 7 天運動進度</h2>
@@ -325,18 +254,6 @@ function StickerRing({ value, max }: { value: number; max: number }) {
       <circle cx="24" cy="24" r={radius} fill="none" stroke="#ff7955" strokeWidth="6" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - pct)} transform="rotate(-90 24 24)" />
       <circle cx="24" cy="24" r="9" fill="#fff8e8" />
     </svg>
-  )
-}
-
-function Macro(props: { label: string; value: number; goal: number; color: string }) {
-  return (
-    <div className="macro">
-      <div className="row between">
-        <span>{props.label}</span>
-        <span className="num muted">{r0(props.value)} / {props.goal} g</span>
-      </div>
-      <Bar value={props.value} max={props.goal} color={props.color} />
-    </div>
   )
 }
 

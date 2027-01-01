@@ -1,5 +1,5 @@
 import { currentMeal, type MealIntent } from './mealDrafts'
-import { MIN_MEAL_KCAL, gramsLeft, proteinText, type Budget } from './budget'
+import { MIN_MEAL_KCAL, gramsLeft, type Budget } from './budget'
 import type { MealLog, Settings } from './db'
 import { hasMacroGap, logName, r0 } from './nutrition'
 import type { Verdict } from './review'
@@ -85,7 +85,7 @@ export function coachTips(i: CoachInput): CoachTip[] {
     if (!has('breakfast') && i.breakfastPending > 0) {
       tips.push({
         key: 'breakfast', title: '早餐吃了嗎？', message: `今天的固定早餐有 ${i.breakfastPending} 項，吃了就按一下記錄。`,
-        more: '沒吃的項目取消勾選就好，額度會跟著調整。', action: '記錄早餐', go: { scroll: 'breakfast-card' },
+        more: '吃了哪些就勾哪些，按下記錄才會計入今天的營養。', action: '記錄早餐', go: { scroll: 'breakfast-card' },
       })
     } else if (!i.logs.length) {
       tips.push({
@@ -123,12 +123,16 @@ export function coachTips(i: CoachInput): CoachTip[] {
     const names = i.budget.meals.map((m) => (m === 'lunch' ? '午餐' : '晚餐'))
     if (names.length) {
       const per = i.budget.perMeal
-      const amount = per && per.kcal >= MIN_MEAL_KCAL
-        ? `${names.length > 1 ? '午、晚餐平均各' : names[0]}約 ${r0(per.kcal)} kcal${per.protein == null ? '' : `、${proteinText(per.protein, i.budget.actualProteinLeft)}`}。`
-        : `剩下的額度不多，${names[0]}正常吃就好，看整週平均。`
+      const protein = !gap && per?.protein && per.protein > 0
+        ? `、蛋白質 ${gramsLeft(per.protein)}` : ''
+      const amount = i.budget.kcal < 0
+        ? '今天的熱量已超出目標，先看整週趨勢。'
+        : gap ? '還有營養資料待補，先把下一餐記下來。'
+        : per && per.kcal >= MIN_MEAL_KCAL
+          ? `${names.length > 1 ? '午、晚餐平均各' : names[0]}約 ${r0(per.kcal)} kcal${protein}。`
+          : `${names[0]}照常記錄就好，留意整週的平均。`
       tips.push({
         key: 'meal', title: trained ? '練完了，好好吃飯' : `接下來是${names[0]}`, message: `${trained ? `今天做了 ${i.workout.sets} 組。` : ''}${amount}`,
-        more: i.budget.reservedKcal > 0 ? '這是預留早餐後的額度。沒吃早餐可在下方取消預留。' : undefined,
         action: `記錄${names[0]}`, go: { tab: 'diet', meal: { add: i.budget.meals[0] } },
       })
     } else {

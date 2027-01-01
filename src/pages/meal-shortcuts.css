@@ -1,0 +1,12 @@
+.meal-shortcuts { margin: 0 0 10px; color: var(--ink); font-size: 14px; }
+.meal-shortcuts summary { min-height: 44px; line-height: 26px; }
+.meal-history-row, .copy-meals label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.meal-history-row { width: 100%; border: 0; border-top: 1px solid var(--line); background: transparent; font: inherit; color: inherit; text-align: left; }
+.meal-shortcuts span { flex: 1; overflow-wrap: anywhere; }
+.meal-shortcuts small { color: var(--muted); }
+.copy-meals, .copy-group { border-top: 1px solid var(--line); }
+.copy-meals { margin: 12px 0 0; }
+.copy-meals input { width: 20px; height: 20px; flex-shrink: 0; }
+.copy-group label + label { padding-left: 16px; }
+.log-nutrients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; font-size: 13px; gap: 4px; }
+.log-nutrients span { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; font-weight: 700; }

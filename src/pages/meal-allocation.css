@@ -1,0 +1,49 @@
+.meal-allocation, .meal-review {
+  margin: 12px 0 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.meal-review h3 { margin: 0 0 4px; color: var(--accent); font-size: 14px; }
+.meal-review p, .meal-allocation p { margin: 0; }
+.meal-review { padding-bottom: 6px; }
+.meal-balance { display: flex; flex-wrap: wrap; gap: 0 6px; font-weight: 700; }
+.meal-allocation button {
+  min-height: 44px;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+.meal-allocation .meal-toggle { display: flex; width: 100%; align-items: center; gap: 5px; font-size: 13px; }
+.meal-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.meal-project { display: flex; align-items: center; gap: 7px; min-height: 44px; cursor: pointer; }
+.meal-project input { margin: 0; }
+.meal-project span { margin-left: auto; color: var(--muted); font-size: 13px; }
+.meal-splits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+  margin: 4px 0 8px;
+  border-radius: 13px;
+  background: #f4efe2;
+}
+.meal-splits button { font-size: 13px; color: var(--muted); border: 1px solid transparent; border-radius: 10px; }
+.meal-splits button[aria-pressed="true"] { background: #ffdfd3; color: var(--ink); border-color: var(--ink); }
+.meal-allocation table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.meal-allocation th, .meal-allocation td { padding: 7px 0; text-align: right; }
+.meal-allocation th:first-child { width: 30%; text-align: left; }
+.meal-allocation thead th { font-size: 12px; font-weight: 500; color: var(--muted); }
+.meal-allocation tbody tr { border-top: 1px solid var(--line); }
+.meal-allocation td { font-weight: 650; }
+.meal-allocation .meal-history > * { font-size: 13px; font-weight: 500; color: var(--muted); }
+.meal-allocation th:has(button) { padding: 0; }
+.meal-allocation th button { width: 100%; text-align: left; }
+.meal-allocation th button span { color: var(--protein); }
+.meal-allocation [aria-live] p { padding: 4px 0 8px; color: var(--muted); font-size: 13px; }

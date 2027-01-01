@@ -35,7 +35,10 @@ async function loadTimeline(page: Page, bodyLogs: { date: string; weight: number
     }
   }), data)
   await page.reload()
-  await expect(page.getByRole('region', { name: '每週回顧' })).toContainText('確認記完 7 / 7 天')
+  const review = page.getByRole('region', { name: '每週回顧' })
+  await expect(review).toContainText('確認記完 7 / 7 天')
+  const expand = review.getByRole('button', { name: '展開每週回顧' })
+  if (await expand.isVisible()) await expand.click()
 }
 
 async function storedPlan(page: Page) {

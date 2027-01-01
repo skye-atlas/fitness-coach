@@ -8,7 +8,7 @@
 | 2 | P0 | 校正消耗、取整結果或扣除赤字後的熱量無效時，阻擋套用並保留歷史。 | [energy](./energy.spec.ts) |
 | 3 | P1 | 以今天為基準計算本階段近七日平均。只有舊體重時，回顧引導補量測。 | [energy](./energy.spec.ts) |
 | 4 | P1 | 設定與回顧切換階段時，預覽並重設起點。同階段微調才沿用舊起點。 | [energy](./energy.spec.ts)、[goals](./goals.spec.ts) |
-| 5 | P1 | 早餐預留只影響額度，蛋白質達標按實際已知攝取判定，可直接取消預留。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
+| 5 | P1 | 正式進度只依實際攝取。勾選預定早餐只改變分配試算，不會改變達標狀態。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
 | 6 | P1 | 更換排程後保留已記錄的早餐。換機還原同日選項和排除狀態，隔日重設排除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
 | 7 | P1 | 跨夜和回到前景時更新首頁。禁止新增、確認或匯入未來的飲食紀錄。 | [meal-flows](./meal-flows.spec.ts)、[dates](./dates.spec.ts)、[backup](./backup.spec.ts) |
 | 8 | P1 | 相同動作追加組數，舊課表不重複計數。六組只做三組時仍在訓練中。 | [player](./player.spec.ts) |
@@ -31,3 +31,5 @@
 | 25 | P2 | 手動調整後分開顯示數值來源與階段狀態，歷史仍採當時目標。 | [goals](./goals.spec.ts) |
 
 備份第 3 版包含早餐偏好。第 1、2 版沒有這些資料，匯入後會清除目的裝置原有的早餐偏好。餐點草稿保存在同一個瀏覽器分頁，有氧草稿只保留當日。餐點及有氧的刪除復原限目前畫面 12 秒，批次確認可在首頁復原最近一次操作。
+
+新版另以 [allocation](./allocation.spec.ts) 驗證午晚餐分配、預定早餐試算及記完後的回顧，以 [preview](./preview.spec.ts) 核對四種新增方式的餐前預覽與實際寫入。[home-fold](./home-fold.spec.ts) 涵蓋首頁收合、展開與跨頁早餐確認，[meal-shortcuts](./meal-shortcuts.spec.ts) 驗證常吃餐點與昨日紀錄複製。

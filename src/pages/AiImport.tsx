@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { LABEL_PROMPT, MEAL_PROMPT, parseLabel, parseMeal, type ImportItem } from '../aiImport'
 import { Icon, MacroStats, NumInput } from '../components'
 import { db, type Food } from '../db'
-import { foodMacros, hasMacroGap, macroText, r0, r1, sumMacros, type PartialMacros } from '../nutrition'
+import { foodMacros, hasMacroGap, macroText, r0, r1, type PartialMacros } from '../nutrition'
+import MealPreview, { type PreviewContext } from './MealPreview'
 
 /** 複製提示詞、貼上回覆這兩步，一餐匯入與營養標示匯入共用 */
 export function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string; step1?: string }) {
@@ -88,6 +89,7 @@ export interface ImportedEntry {
 export interface ImportDraft { text: string; rows: Row[]; error: string }
 
 export function MealImport(props: {
+  context: PreviewContext
   foods: Food[]; mealLabel: string; onAdd: (entries: ImportedEntry[]) => void
   value: ImportDraft; onChange: (draft: ImportDraft) => void; saving: boolean
 }) {
@@ -114,7 +116,7 @@ export function MealImport(props: {
       : { kcal: r.base.kcal * k, protein: scale(r.base.protein), carbs: scale(r.base.carbs), fat: scale(r.base.fat) }
     return { ...r, local: !!local, m }
   })
-  const total = sumMacros(computed.map((c) => c.m))
+  const invalidWeight = computed.some((c) => (c.base.grams > 0 || c.local) && c.grams <= 0)
   const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
   return (
@@ -151,13 +153,14 @@ export function MealImport(props: {
               </li>
             ))}
           </ul>
-          <MacroStats m={total} />
-          {computed.some((c) => hasMacroGap(c.m)) && <p className="note">有品項缺少營養素，合計只算已知的部分。加入後可以在日誌點那一筆補填。</p>}
-          <p className="note">重量可以直接修改，營養值會等比例換算。這些都是照片估算值，油和醬料的誤差通常最大。</p>
+          <p className="note">照片為估算值，修改重量可同步換算營養。{computed.some((c) => hasMacroGap(c.m)) && '缺少的營養素可稍後補填。'}</p>
+          {invalidWeight
+            ? <p className="planner-error" role="alert">請填入大於 0 的重量，或移除沒吃的品項。</p>
+            : <MealPreview {...props.context} items={computed.map((c) => c.m)} />}
           <button
             className="btn primary block"
             style={{ marginTop: 12 }}
-            disabled={props.saving || computed.some((c) => (c.base.grams > 0 || c.local) && c.grams <= 0)}
+            disabled={props.saving || invalidWeight}
             onClick={() =>
               onAdd(computed.map((c) => ({ name: c.grams > 0 ? `${c.name.trim() || '未命名'} ${c.grams}g` : c.name.trim() || '未命名', detail: c.base.note, m: c.m })))
             }

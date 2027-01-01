@@ -1,0 +1,21 @@
+.meal-preview { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+.meal-preview h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 15px; }
+.meal-preview h3::before { content: ''; width: 8px; height: 8px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--peach); }
+.meal-preview table { table-layout: fixed; width: 100%; border-spacing: 0; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.meal-preview th, .meal-preview td { text-align: right; overflow-wrap: anywhere; padding: 2px 7px; }
+.meal-preview th { color: var(--muted); font-weight: 500; font-size: 13px; }
+.meal-preview th:first-child { padding-left: 0; text-align: left; width: 30%; }
+.meal-preview tr > :last-child { background: #ffdfd3; color: var(--ink); font-weight: 750; }
+.meal-preview thead th:last-child { padding-top: 4px; border-radius: 9px 9px 0 0; }
+.meal-preview tbody tr:last-child td:last-child { padding-bottom: 4px; border-radius: 0 0 9px 9px; }
+.meal-preview-gap { color: var(--muted); font-size: 12px; font-weight: 500; }
+.meal-preview p { margin: 8px 0 0; color: var(--accent); font-weight: 650; font-size: 13px; }
+.meal-preview p span { white-space: nowrap; }
+.meal-portion { flex: 0 0 94px; }
+.meal-portion select { width: 100%; }
+.meal-portion-note { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+@media (max-height: 780px) {
+  .meal-preview { margin-top: 8px; padding-top: 7px; }
+  .meal-preview th, .meal-preview td { padding-top: 1px; padding-bottom: 1px; }
+  .meal-preview p { margin-top: 5px; }
+}

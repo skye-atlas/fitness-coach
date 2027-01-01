@@ -31,8 +31,13 @@ export function useWeeklyReview() {
 }
 
 /** 首頁的每週回顧：把一週的執行情況和體重趨勢放在一起，給一個結論。只給建議，不會自己改計畫。 */
-export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body', intent?: string) => void }) {
-  const { today, settings, data, review } = useWeeklyReview()
+export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
+  weekly: ReturnType<typeof useWeeklyReview>
+  open: boolean
+  onToggle: () => void
+  onNavigate: (tab: 'diet' | 'training' | 'body', intent?: string) => void
+}) {
+  const { today, settings, data, review } = weekly
   const [confirming, setConfirming] = useState(false)
   const [msg, setMsg] = useState('')
 
@@ -109,63 +114,70 @@ export default function WeeklyReview({ onNavigate }: { onNavigate: (tab: 'diet' 
   ]
 
   return (
-    <section id="weekly-review" className="card home-sticker-card review-card" aria-labelledby="review-title">
-      <div className="row between">
-        <h2 id="review-title">每週回顧</h2>
-        <span className="muted num" style={{ fontSize: 12 }}>{r.from.slice(5)} – {r.to.slice(5)}</span>
-      </div>
+    <section id="weekly-review" className="card home-sticker-card review-card home-fold" aria-label="每週回顧">
+      <h2 id="review-title">
+        <button type="button" className="home-fold-toggle" aria-label={open ? '收合每週回顧' : '展開每週回顧'}
+          aria-expanded={open} aria-controls="weekly-detail"
+          onClick={() => { setConfirming(false); onToggle() }}>
+          <span className="grow">每週回顧</span>
+          <span className="num">{r.from.slice(5)} – {r.to.slice(5)}</span>
+        </button>
+      </h2>
+      {!open && <p className="review-headline">{r.headline}</p>}
       {msg && <p key={msg} className="plan-applied" role="status">✓ {msg}</p>}
-      <p className={`review-verdict review-${r.verdict}`}>
-        <strong>{r.headline}</strong>
-        <span>{r.detail}</span>
-      </p>
-      <dl className="review-facts">
-        {facts.map(([label, value, sub]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd><strong>{value}</strong><span>{sub}</span></dd>
-          </div>
-        ))}
-      </dl>
-
-      {canSwitch && latest && weight != null && (
-        confirming ? (
-          <div className="adjust-preview">
-            <h3>轉為維持階段</h3>
-            <p>{phasePreview(today, latest.date, weight, weight)}</p>
-            <ul className="list">
-              {([
-                ['每日熱量目標', settings.kcalGoal, next.kcal, 'kcal'],
-                ['蛋白質', settings.proteinGoal, next.protein, 'g'],
-                ['碳水', settings.carbGoal, next.carbs, 'g'],
-                ['脂肪', settings.fatGoal, next.fat, 'g'],
-              ] as const).map(([label, from, to, unit]) => (
-                <li key={label}>
-                  <span className="grow">{label}</span>
-                  <span className="num">{from} → <strong>{to}</strong> {unit}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="note">
-              熱量調回目前採用的每日消耗 {settings.tdee} kcal。之後回顧會改看體重是否穩定；剛調高熱量的頭一兩週，體重因為水分和食物量上升 0.5–1 kg 是正常的。
-            </p>
-            <div className="row" style={{ marginTop: 10 }}>
-              <button className="btn grow" onClick={() => setConfirming(false)}>先不要</button>
-              <button className="btn primary grow" onClick={switchToMaintain}>確認轉為維持</button>
+      <div id="weekly-detail" hidden={!open}>
+        <p className={`review-verdict review-${r.verdict}`}>
+          <strong>{r.headline}</strong>
+          <span>{r.detail}</span>
+        </p>
+        <dl className="review-facts">
+          {facts.map(([label, value, sub]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd><strong>{value}</strong><span>{sub}</span></dd>
             </div>
-          </div>
-        ) : (
-          <button className="btn primary block" style={{ marginTop: 10 }} onClick={() => { setConfirming(true); setMsg('') }}>預覽維持階段的計畫</button>
-        )
-      )}
-      {r.goTo && r.verdict !== 'reached' && (
-        <button className="btn block" style={{ marginTop: 10 }}
-          onClick={() => r.goTo === 'body' ? onNavigate('body', showEnergy ? 'energy' : 'measure') : onNavigate(r.goTo!)}
-        >{showEnergy ? '前往能量分析' : GO_LABEL[r.goTo]}</button>
-      )}
-      {r.planChanged && <p className="note">這段期間在 {r.planChanged.slice(5)} 調整過計畫：飲食照每天當時的目標比，運動以調整後的為準。</p>}
-      {r.changedToday && <p className="note">今天調整的計畫從今天起算，不影響這次的飲食與運動回顧。</p>}
-      <p className="note">回顧只提供建議，不會自己更改計畫。飲食和運動看到昨天為止的 7 天，體重和腰圍看最近 21 天的趨勢。</p>
+          ))}
+        </dl>
+
+        {canSwitch && latest && weight != null && (
+          confirming ? (
+            <div className="adjust-preview">
+              <h3>轉為維持階段</h3>
+              <p>{phasePreview(today, latest.date, weight, weight)}</p>
+              <ul className="list">
+                {([
+                  ['每日熱量目標', settings.kcalGoal, next.kcal, 'kcal'],
+                  ['蛋白質', settings.proteinGoal, next.protein, 'g'],
+                  ['碳水', settings.carbGoal, next.carbs, 'g'],
+                  ['脂肪', settings.fatGoal, next.fat, 'g'],
+                ] as const).map(([label, from, to, unit]) => (
+                  <li key={label}>
+                    <span className="grow">{label}</span>
+                    <span className="num">{from} → <strong>{to}</strong> {unit}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="note">
+                熱量調回目前採用的每日消耗 {settings.tdee} kcal。之後回顧會改看體重是否穩定；剛調高熱量的頭一兩週，體重因為水分和食物量上升 0.5–1 kg 是正常的。
+              </p>
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="btn grow" onClick={() => setConfirming(false)}>先不要</button>
+                <button className="btn primary grow" onClick={switchToMaintain}>確認轉為維持</button>
+              </div>
+            </div>
+          ) : (
+            <button className="btn primary block" style={{ marginTop: 10 }} onClick={() => { setConfirming(true); setMsg('') }}>預覽維持階段的計畫</button>
+          )
+        )}
+        {r.goTo && r.verdict !== 'reached' && (
+          <button className="btn block" style={{ marginTop: 10 }}
+            onClick={() => r.goTo === 'body' ? onNavigate('body', showEnergy ? 'energy' : 'measure') : onNavigate(r.goTo!)}
+          >{showEnergy ? '前往能量分析' : GO_LABEL[r.goTo]}</button>
+        )}
+        {r.planChanged && <p className="note">這段期間在 {r.planChanged.slice(5)} 調整過計畫：飲食照每天當時的目標比，運動以調整後的為準。</p>}
+        {r.changedToday && <p className="note">今天調整的計畫從今天起算，不影響這次的飲食與運動回顧。</p>}
+        <p className="note">回顧只提供建議，不會自己更改計畫。飲食和運動看到昨天為止的 7 天，體重和腰圍看最近 21 天的趨勢。</p>
+      </div>
     </section>
   )
 }

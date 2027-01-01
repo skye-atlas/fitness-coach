@@ -19,24 +19,29 @@ function readJson<T>(key: string, fallback: T): T {
 
 /**
  * 今天的固定早餐：飲品依日期帶入，蛋製品／優格／水果每類當天擇一。
- * 首頁的早餐卡與午晚餐額度共用，pending 就是「還沒記錄、也沒取消勾選」的項目。
+ * 首頁、日誌與分配試算共用，pending 只代表預定項目，不是已攝取。
  * @param logs 今天的飲食紀錄；還在讀取時是 undefined
  */
 export function useBreakfast(today: string, logs: MealLog[] | undefined) {
   const dayOfMonth = parseYmd(today).getDate()
   const { fmap } = useFoods()
-  const recipe = useLiveQuery(async () => {
+  const schedule = useLiveQuery(async () => {
     const plan = await db.mealPlans.get(dayOfMonth)
-    return plan ? ((await db.recipes.get(plan.recipeId)) ?? null) : null
+    const recipe = plan ? ((await db.recipes.get(plan.recipeId)) ?? null) : null
+    return { dayOfMonth, recipe }
   }, [dayOfMonth])
+  // 換日時 useLiveQuery 可能暫時保留前一次查詢的結果。
+  const recipe = schedule?.dayOfMonth === dayOfMonth ? schedule.recipe : undefined
+  const current = logs?.every((l) => l.date === today) ? logs : undefined
+  const logged = current?.filter((l) => l.meal === 'breakfast') ?? []
   const options = useLiveQuery(() => db.breakfastOptions.toArray(), [])
   const [choice, setChoice] = useState(() => readJson<Record<string, number>>(CHOICE_KEY, {}))
   const [skipped, setSkipped] = useState(() => readJson<{ date: string; keys: Record<string, boolean> }>(SKIP_KEY, { date: today, keys: {} }))
   const skip = skipped.date === today ? skipped.keys : {}
 
   // 優先用記錄當時的欄位。舊版沒有 slot 的早餐才以當日配方比對。
-  const loggedDrink = logs?.find((l) => l.slot === 'drink')
-    ?? logs?.find((l) => recipe && !l.slot && l.meal === 'breakfast' && l.recipeId === recipe.id)
+  const loggedDrink = current?.find((l) => l.slot === 'drink')
+    ?? logged.find((l) => recipe && !l.slot && l.recipeId === recipe.id)
   const drinkLogged = !!loggedDrink
   const drinkMacros = recipe ? recipeMacros(recipe, fmap) : null
 
@@ -47,7 +52,7 @@ export function useBreakfast(today: string, logs: MealLog[] | undefined) {
       ...g,
       opts,
       opt,
-      logged: logs?.find((l) => l.slot === g.key),
+      logged: current?.find((l) => l.slot === g.key),
       m: opt ? foodMacros(fmap.get(opt.foodId), opt.grams) : ZERO,
     }
   }).filter((r) => r.opts.length > 0 || r.logged)
@@ -88,9 +93,9 @@ export function useBreakfast(today: string, logs: MealLog[] | undefined) {
   }
 
   return {
-    /** 需要的資料都讀到了；沒讀完前 pending 會偏少，不能拿來算額度 */
-    ready: logs !== undefined && recipe !== undefined && options !== undefined && (fmap.size > 0 || (!recipe && !options.length)),
-    recipe, loggedDrink, drinkLogged, drinkMacros, extras, skip, pending,
+    /** 資料載入時 pending 會偏少，完成後才能顯示與試算。 */
+    ready: current !== undefined && recipe !== undefined && options !== undefined && (fmap.size > 0 || (!recipe && !options.length)),
+    recipe, loggedDrink, drinkLogged, drinkMacros, extras, skip, pending, logged, fmap,
     pendingTotal: sumMacros(pending),
     anyLogged: drinkLogged || extras.some((r) => r.logged),
     choose, setEaten, releasePending,

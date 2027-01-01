@@ -17,16 +17,20 @@ async function lunch(p: Page, kcal: number, protein?: number, double = false) {
   await expect(p.getByRole('status').filter({ hasText: '午餐已加入' })).toBeVisible()
 }
 
-test('05 預扣早餐不能當作已吃，確認飲食也不會把 105 / 110 g 改成達標', async ({ page }) => {
+test('05 試算早餐不能當作已吃，確認飲食也不會把 105 / 110 g 改成達標', async ({ page }) => {
   await navigate(page, '飲食')
   await lunch(page, 620, 75)
-  await navigate(page, '首頁')
-  const budget = page.getByRole('region', { name: '晚餐額度' })
+  const budget = page.getByRole('region', { name: '餐次分配' })
+  await expect(budget).toContainText('880 kcal')
+  await expect(budget).toContainText('蛋白質 35 g')
+  await button(page, '查看餐次分配').click()
+  await page.getByLabel(/納入預定早餐試算/).check()
   await expect(budget).toContainText('416 kcal')
   await expect(budget).not.toContainText('蛋白質已達標')
-  await expect(budget).toContainText('還差 35 g')
-  await button(page, '取消早餐預留').click()
-  await expect(budget).toContainText('880 kcal')
+  await expect(budget).toContainText('蛋白質 35 g')
+  await navigate(page, '首頁')
+  await expect(budget).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 880 kcal')
   await navigate(page, '飲食')
   await button(page, '編輯 蔬菜便當').click()
   await page.getByLabel('蛋白質 g').fill('105')
@@ -42,16 +46,16 @@ test('05 預扣早餐不能當作已吃，確認飲食也不會把 105 / 110 g �
 
 test('06 固定早餐改排程不會再扣一杯，也保留原配方紀錄', async ({ page }) => {
   await button(page, /我吃了，記錄早餐/).click()
-  await expect(button(page, /今日早餐已記錄/)).toBeDisabled()
+  await expect(button(page, /今日早餐已記錄/)).toHaveAttribute('aria-expanded', 'false')
   await navigate(page, '飲食')
   await page.getByRole('tab', { name: '飲食計畫' }).click()
   await button(page, '更換配方').click()
   await page.getByLabel('2 號改成').selectOption('3')
   await expect(page.locator('.plan-day')).toContainText('Day 3')
   await page.reload()
-  await expect(button(page, /今日早餐已記錄/)).toBeDisabled()
+  await expect(button(page, /今日早餐已記錄/)).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('#breakfast-card')).toContainText('Day 2')
-  await expect(page.getByRole('region', { name: '午餐、晚餐額度' })).toContainText('1036 kcal')
+  await expect(page.getByRole('region', { name: '今日營養' })).toContainText('1036 kcal')
 })
 
 test('07 首頁開著跨日，舊配方不得落到昨天，明天也不能預先記完', async ({ page }) => {
@@ -60,7 +64,7 @@ test('07 首頁開著跨日，舊配方不得落到昨天，明天也不能預�
   await expect(page.locator('#breakfast-card')).toContainText('Day 3')
   await expect(button(page, /我吃了，記錄早餐/)).toBeEnabled()
   await button(page, /我吃了，記錄早餐/).tap()
-  await expect(button(page, /今日早餐已記錄/)).toBeDisabled()
+  await expect(button(page, /今日早餐已記錄/)).toHaveAttribute('aria-expanded', 'false')
   await navigate(page, '飲食')
   await expect(button(page, /編輯 Day 3/)).toBeVisible()
   await expect(button(page, '後一天')).toBeDisabled()
@@ -71,7 +75,7 @@ test('07 首頁開著跨日，舊配方不得落到昨天，明天也不能預�
 
 test('13 快速連按只記一次，已確認的日子刪除一餐後能完整復原', async ({ page }) => {
   await button(page, /我吃了，記錄早餐/).click()
-  await expect(button(page, /今日早餐已記錄/)).toBeDisabled()
+  await expect(button(page, /今日早餐已記錄/)).toHaveAttribute('aria-expanded', 'false')
   await navigate(page, '飲食')
   await lunch(page, 520, 30, true)
   await expect(button(page, '編輯 蔬菜便當')).toHaveCount(1)
@@ -162,7 +166,7 @@ test('20 草稿按日期和餐別隔離，切頁及瀏覽器返回可繼續編�
 test('21 無空格餐名保留完整熱量、刪除鍵、插畫及五個導覽鍵', async ({ page }) => {
   const name = 'ChickenSaladWithExtraFreshVegetables'.repeat(3)
   await button(page, /我吃了，記錄早餐/).tap()
-  await expect(button(page, /今日早餐已記錄/)).toBeDisabled()
+  await expect(button(page, /今日早餐已記錄/)).toHaveAttribute('aria-expanded', 'false')
   await navigate(page, '飲食')
   await button(page, '新增午餐').tap()
   await page.getByLabel('名稱', { exact: true }).fill(name)
@@ -188,7 +192,7 @@ test('21 無空格餐名保留完整熱量、刪除鍵、插畫及五個導覽�
 })
 
 test('22 早餐文字連動勾選，點按區至少 44 px，選單獨立操作', async ({ page }) => {
-  const budget = page.getByRole('region', { name: '午餐、晚餐額度' })
+  const breakfast = button(page, /預定早餐/)
   for (const kind of ['蛋製品', '希臘優格', '水果']) {
     const label = page.locator('label.bf-toggle').filter({ hasText: kind })
     const cb = page.getByRole('checkbox', { name: '今天有吃' + kind })
@@ -197,12 +201,13 @@ test('22 早餐文字連動勾選，點按區至少 44 px，選單獨立操作',
     expect(size?.width).toBeGreaterThanOrEqual(44)
     await label.getByText(kind).tap()
     await expect(cb).not.toBeChecked()
-    await expect(budget).not.toContainText('1036 kcal')
+    await expect(breakfast).not.toContainText('464 kcal')
     await page.getByLabel(kind + '選項').selectOption({ index: 0 })
     await expect(cb).not.toBeChecked()
     await label.getByText(kind).tap()
     await expect(cb).toBeChecked()
-    await expect(budget).toContainText('1036 kcal')
+    await expect(breakfast).toContainText('464 kcal')
+    await expect(page.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1500 kcal')
   }
 })
 
@@ -244,7 +249,8 @@ test('11 食譜及早餐編輯不會把空名稱或無效用量寫進配方', as
   await expect(ingredient).toHaveValue(before)
   await expect(page.getByLabel('食譜名稱')).toHaveValue(/Day 2/)
   await navigate(page, '首頁')
-  await expect(page.getByRole('region', { name: '午餐、晚餐額度' })).toContainText('1036 kcal')
+  await expect(button(page, /預定早餐/)).toContainText('464 kcal')
+  await expect(page.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1500 kcal')
 })
 
 test('13、20 AI 匯入草稿保留重量及未知營養，連按整批只存一份', async ({ page }) => {
@@ -277,7 +283,7 @@ test('07 從背景切回視窗就更新今天的排程與日期', async ({ page 
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
   await expect(page.locator('#breakfast-card')).toContainText('Day 3')
   await button(page, /我吃了，記錄早餐/).tap()
-  await expect(button(page, /今日早餐已記錄/)).toBeDisabled()
+  await expect(button(page, /今日早餐已記錄/)).toHaveAttribute('aria-expanded', 'false')
   await navigate(page, '飲食')
   await expect(button(page, /編輯 Day 3/)).toHaveCount(1)
   await button(page, '前一天').tap()

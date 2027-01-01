@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
-import { Icon, MacroStats, NumInput, PageTitle, Seg } from '../components'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Icon, NumInput, PageTitle, Seg } from '../components'
 import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Recipe } from '../db'
 import { useBreakfast } from '../breakfast'
 import { goalsOn } from '../goals'
@@ -14,10 +14,13 @@ import {
   addDays, foodMacros, formatDate, r0, recipeDetail, recipeMacros, sumMacros, ymd, type PartialMacros, logDetail, logName, hasMacroGap, macroText, PARTIAL_RATIO, unitOf } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { MealImport, type ImportDraft, type ImportedEntry } from './AiImport'
-import EditMeal, { fmtNum, MacroInputs, parseMacros, type MacroText } from './EditMeal'
+import EditMeal, { MacroInputs, parseMacros, type MacroText } from './EditMeal'
 import FoodTab from './Foods'
+import BreakfastCard from './BreakfastCard'
+import { MealShortcuts, CopyYesterday } from './MealShortcuts'
 import MealBudget from './MealBudget'
 import RecipeTab, { PlanCalendar } from './Recipes'
+import MealPreview, { type PreviewContext } from './MealPreview'
 
 type Tab = 'log' | 'recipes' | 'foods' | 'plan'
 
@@ -67,7 +70,7 @@ interface Shared {
 interface LogProps extends Shared { initialDate?: string; intent?: MealIntent }
 
 function LogTab({ initialDate, intent, ...shared }: LogProps) {
-  const { day: today } = useLocalDay()
+  const { day: today, refresh } = useLocalDay()
   // 開著表單跨日保留原日期，未指定日期的日誌則跟著本機時間。
   const [selected, setSelected] = useState(initialDate && initialDate < today ? initialDate : undefined)
   const [adding, setAdding] = useState<MealType | null>(intent && 'add' in intent ? intent.add : null)
@@ -80,13 +83,14 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   const confirm = useRef(!!intent && 'confirm' in intent)
   const settings = useSettings()
   const goalHistory = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
-  const dayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date])
-  const logs = dayLogs?.filter((item) => item.date === date) ?? []
+  const day = useLiveQuery(async () => ({ date, rows: await db.mealLogs.where('date').equals(date).toArray() }), [date])
+  const dayLogs = day?.date === date ? day.rows : undefined
+  const logs = dayLogs ?? []
   const editing = logs.find((l) => l.id === editId)
   const goals = goalsOn(date, goalHistory, settings)
   const pastGoal = goals.kcalGoal !== settings.kcalGoal
   const mark = useLiveQuery(() => db.dayMarks.get(date), [date])
-  const done = mark?.date === date && mark.dietDone
+  const done = mark?.date === date ? mark.dietDone : undefined
   const isToday = date === today
   const breakfast = useBreakfast(today, isToday ? dayLogs : undefined)
   const total = sumMacros(logs)
@@ -120,6 +124,12 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   function resetFeedback() {
     setUndo(undefined)
     setFeedback('')
+  }
+
+  function openMeal(meal: MealType) {
+    setFormDate(date)
+    setAdding(meal)
+    resetFeedback()
   }
 
   async function remove(item: MealLog) {
@@ -174,9 +184,21 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
           <strong>{formatDate(date)}</strong>
           <button className="btn small date-nav" disabled={date >= today} onClick={() => move(1)} aria-label="後一天"><Icon name="next" size={22} /></button>
         </div>
-        <div className="goal-summary"><strong>{r0(total.kcal)} <small>/ {goals.kcalGoal} kcal</small></strong><p>蛋白質 {r0(total.protein)} / {goals.proteinGoal} g　碳水 {r0(total.carbs)} / {goals.carbGoal} g　脂肪 {r0(total.fat)} / {goals.fatGoal} g</p></div>
+        <div className="goal-summary">
+          <strong>{r0(total.kcal)} <small>/ {goals.kcalGoal} kcal</small></strong>
+          <div className="log-nutrients">
+            {([['protein', '蛋白質', goals.proteinGoal], ['carbs', '碳水', goals.carbGoal], ['fat', '脂肪', goals.fatGoal]] as const).map(([key, label, goal]) => {
+              const missing = logs.some(l => l[key] == null)
+              const any = logs.some(l => l[key] != null)
+              return <div key={key}>{label} <span>{missing && !any ? '待補填' : `${missing ? '已知 ' : ''}${r0(total[key])} / ${goal} g`}</span></div>
+            })}
+          </div>
+        </div>
         {gaps > 0 && <p className="note" style={{ marginTop: 0 }}>有 {gaps} 筆餐點的營養素沒填，合計只算已知的部分。點那一筆就能補填。</p>}
-        {isToday && <MealBudget today={today} goals={goals} logs={logs} breakfast={breakfast} />}
+        {isToday && dayLogs && <>
+          <MealBudget today={today} goals={goals} logs={logs} breakfast={breakfast} onAdd={openMeal} />
+          <BreakfastCard compact today={today} breakfast={breakfast} refresh={refresh} dayDone={!!done} />
+        </>}
         {pastGoal && <p className="note" style={{ marginTop: 0 }}>這是當時生效的目標，和現在的 {settings.kcalGoal} kcal 不同。</p>}
         {logs.length > 0 && (
           <div className="day-done">
@@ -202,7 +224,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
 
           return (
             <div key={mt}>
-              <div className="meal-heading"><h3>{MEAL_LABEL[mt]}</h3><span>{items.length ? r0(sumMacros(items).kcal) + " kcal" : "尚未記錄"}</span><button className="btn small" onClick={() => { setFormDate(date); setAdding(mt); resetFeedback() }}>新增{MEAL_LABEL[mt]}</button></div>
+              <div className="meal-heading"><h3>{MEAL_LABEL[mt]}</h3><span>{items.length ? r0(sumMacros(items).kcal) + " kcal" : "尚未記錄"}</span><button className="btn small" onClick={() => openMeal(mt)}>新增{MEAL_LABEL[mt]}</button></div>
               <ul className="list">
                 {items.map((l) => (
                   <li key={l.id}>
@@ -225,8 +247,9 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
           )
         })}
         {!logs.length && <p className="muted" style={{ marginTop: 10 }}>這天還沒有紀錄。</p>}
+        {isToday && dayLogs && !done && <CopyYesterday key={date} date={date} logs={logs} onSaved={(msg) => { resetFeedback(); setFeedback(msg) }} />}
       </section>}
-      {adding && <AddMeal key={date + adding} date={date} meal={adding} {...shared} onMeal={setAdding} onClose={closeEditor} />}
+      {adding && <AddMeal key={date + adding} date={date} meal={adding} logs={logs} goals={goals} {...shared} onMeal={setAdding} onClose={closeEditor} />}
       {undo && undo.item.date === date && (
         <div className="undo-meal" role="status">
           <span>已刪除一筆{MEAL_LABEL[undo.item.meal]}。{undo.marked && '當日需重新確認。'}</span>
@@ -238,21 +261,20 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   )
 }
 
-interface AddProps extends Shared {
-  date: string
-  meal: MealType
+interface AddProps extends Shared, PreviewContext {
   onMeal: (meal: MealType) => void
   onClose: (message?: string) => void
 }
 
-function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps) {
+function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClose }: AddProps) {
   const state = useMealDraft('add:' + date + ':' + meal, {
     mode: 'manual' as 'manual' | 'recipe' | 'food' | 'ai',
-    name: '', manual: NO_MACROS, recipeId: 0, foodId: 0, grams: 100, portion: 1,
+    name: '', estimated: false, manual: NO_MACROS, manualPortion: 1, recipeId: 0, foodId: 0, grams: 100, portion: 1,
     ai: { text: '', rows: [], error: '' } as ImportDraft,
   })
   const { draft, setDraft } = state
-  const { mode, recipeId, foodId, grams, portion, name, manual } = draft
+  const { mode, recipeId, foodId, grams, portion, name, manual, manualPortion = 1 } = draft
+  const context = { date, meal, logs, goals }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const busy = useRef(false)
@@ -262,17 +284,16 @@ function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps
   }
   // 以前記過的項目：打名稱時列出來，點一下帶入當時的數值，不用重打。
   // 來源就是飲食日誌本身（不含從食譜記的和首頁的固定早餐），同名只留最近一次。
-  const pastItems = useLiveQuery(async () => {
-    const all = await db.mealLogs.orderBy('date').reverse().toArray()
-    const seen = new Map<string, (typeof all)[number]>()
-    for (const l of all) {
+  const history = useLiveQuery(() => db.mealLogs.where('date').belowOrEqual(date).reverse().toArray(), [date])
+  const pastItems = useMemo(() => {
+    const seen = new Map<string, MealLog>()
+    for (const l of history ?? []) {
       if (l.recipeId != null || l.slot != null) continue
       const key = logName(l).trim()
       if (key && !seen.has(key)) seen.set(key, l)
     }
-    // 帶入時用含份量的名稱，數值才對得上
-    return [...seen.values()].map((l) => ({ ...l, name: logName(l) }))
-  }, []) ?? []
+    return [...seen.values()]
+  }, [history])
   const nameQuery = name.trim().toLowerCase()
   const suggestions = nameQuery
     ? pastItems.filter((l) => l.name.toLowerCase().includes(nameQuery) && l.name.trim().toLowerCase() !== nameQuery).slice(0, 5)
@@ -280,7 +301,12 @@ function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps
   // 名稱完全相同、但數值還沒填：也提示可以帶入
   const exact = nameQuery && manual.kcal === '' ? pastItems.find((l) => l.name.trim().toLowerCase() === nameQuery) : undefined
   function fillFromPast(l: MealLog) {
-    update({ name: l.name, manual: { kcal: fmtNum(l.kcal), protein: fmtNum(l.protein), carbs: fmtNum(l.carbs), fat: fmtNum(l.fat) } })
+    const multiplier = l.portion ?? 1
+    const perServing = (n?: number) => n == null ? '' : String(n / multiplier)
+    update({
+      name: l.name, estimated: l.source === 'ai', manualPortion: multiplier,
+      manual: { kcal: perServing(l.kcal), protein: perServing(l.protein), carbs: perServing(l.carbs), fat: perServing(l.fat) },
+    })
   }
   const manualMacros = parseMacros(manual)
 
@@ -291,17 +317,45 @@ function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps
   const recipe = recipeOptions.find((r) => r.id === recipeId) ?? recipeOptions[0]
   const food = fmap.get(foodId) ?? foods[0]
 
-  let preview: { name: string; detail?: string; recipeId?: number; m: PartialMacros } | null = null
+  let preview: { name: string; source?: 'ai'; detail?: string; recipeId?: number; portion?: number; m: PartialMacros } | null = null
   if (mode === 'recipe' && recipe) {
+    // 日誌的名稱、配方克數均以一份保存。顯示時才由 logName、logDetail 換算。
     preview = {
-      name: portion === 1 ? recipe.name : `${recipe.name}（${portion} 份）`,
-      detail: recipeDetail(recipe, fmap, portion), recipeId: recipe.id, m: recipeMacros(recipe, fmap, portion),
+      name: recipe.name, portion: portion === 1 ? undefined : portion,
+      detail: recipeDetail(recipe, fmap), recipeId: recipe.id, m: recipeMacros(recipe, fmap, portion),
     }
   } else if (mode === 'food' && food && grams > 0) {
     preview = { name: `${food.name} ${grams}${unitOf(food)}`, m: foodMacros(food, grams) }
   } else if (mode === 'manual' && name.trim() && manualMacros) {
-    preview = { name: name.trim(), m: manualMacros }
+    const scale = (n?: number) => n == null ? undefined : n * manualPortion
+    preview = {
+      name: name.trim(), source: draft.estimated ? 'ai' : undefined, portion: manualPortion === 1 ? undefined : manualPortion,
+      m: {
+        kcal: manualMacros.kcal * manualPortion, protein: scale(manualMacros.protein),
+        carbs: scale(manualMacros.carbs), fat: scale(manualMacros.fat),
+      },
+    }
   }
+
+  // 預覽第一次出現時，若名稱、營養欄及加入鍵可以同時放下，讓加入鍵避開底欄。
+  // 軟鍵盤已佔用視窗時交給瀏覽器維持輸入焦點，不隨每次鍵入捲動。
+  const submitButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (window.scrollY > 130) document.querySelector('.add-meal-card')?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  }, [])
+  const showManual = mode === 'manual' && !!preview
+  const scaled = manualPortion !== 1
+  useEffect(() => {
+    const button = submitButton.current
+    if (!showManual || !button || (window.visualViewport?.height ?? innerHeight) < innerHeight - 80) return
+    const firstField = button.closest('.add-meal-card')?.querySelector('label.field')
+    const bottomNav = document.querySelector('nav.tabs')
+    if (!firstField || !bottomNav) return
+    const offset = button.getBoundingClientRect().bottom + 10 - bottomNav.getBoundingClientRect().top
+    if (offset > 0 && firstField.getBoundingClientRect().top >= offset) {
+      window.scrollBy({ top: offset, behavior: 'instant' })
+    }
+  }, [showManual, scaled])
 
   async function submit(items: NewMeal[], message: string) {
     if (busy.current || !items.length) return
@@ -356,22 +410,34 @@ function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps
       />
       {mode === 'manual' && (
         <>
-          <label className="field" style={{ marginBottom: 10 }}>
-            名稱
-            <input value={name} placeholder="例：糙米飯、雞胸肉、蔬菜" onChange={(e) => update({ name: e.target.value })} />
-          </label>
+          {!name && !manual.kcal && <MealShortcuts history={history} date={date} meal={meal} onPick={fillFromPast} />}
+          <div className="row" style={{ marginBottom: 10 }}>
+            <label className="field grow">
+              名稱
+              <input value={name} placeholder="例：雞腿便當" onChange={(e) => update({ name: e.target.value })} />
+            </label>
+            <label className="field meal-portion">
+              份量
+              <select value={manualPortion} onChange={(e) => update({ manualPortion: Number(e.target.value) })}>
+                {[...new Set([0.5, 0.75, 1, 1.5, 2, 3, manualPortion])].sort((a, b) => a - b)
+                  .map(p => <option key={p} value={p}>{p} 份</option>)}
+              </select>
+            </label>
+          </div>
           {(exact || suggestions.length > 0) && (
             <div className="past-items" role="group" aria-label="以前記過的項目">
               <span className="sub">以前記過，點一下帶入：</span>
               {(exact ? [exact, ...suggestions] : suggestions).map((l) => (
                 <button key={l.id} type="button" className="past-item" onClick={() => fillFromPast(l)}>
-                  <strong>{l.name}</strong>
+                  <strong>{logName(l)}</strong>
                   <span className="sub">{r0(l.kcal)} kcal · {macroText(l)} · {l.date.slice(5)}</span>
                 </button>
               ))}
             </div>
           )}
-          <MacroInputs value={manual} onChange={(manual) => update({ manual })} />
+          {draft.estimated && <p className="note">帶入上次的 AI 估算，請核對份量。</p>}
+          {scaled && <p className="meal-portion-note">請填每份數值，下方自動換算為 {manualPortion} 份。</p>}
+          <MacroInputs value={manual} onChange={(manual) => update({ manual, estimated: false })} />
           {name.trim() !== '' && manual.kcal.trim() === '' && (
             <p className="note">請填熱量才能加入。真的是 0 kcal（例如黑咖啡、無糖茶）就填 0；不確定的話，可以改用「AI 匯入」估算。</p>
           )}
@@ -415,16 +481,12 @@ function AddMeal({ foods, fmap, recipes, date, meal, onMeal, onClose }: AddProps
           </label>
         </div>
       )}
-      {mode === 'ai' && <MealImport foods={foods} mealLabel={MEAL_LABEL[meal]} saving={saving} value={draft.ai} onChange={(ai) => update({ ai })} onAdd={addImported} />}
-      {preview && mode !== 'manual' && (
-        <div style={{ marginTop: 10 }}>
-          <MacroStats m={sumMacros([preview.m])} />
-          {preview.detail && <p className="sub" style={{ marginTop: 6 }}>{preview.detail}</p>}
-        </div>
-      )}
+      {mode === 'ai' && <MealImport context={context} foods={foods} mealLabel={MEAL_LABEL[meal]} saving={saving} value={draft.ai} onChange={(ai) => update({ ai })} onAdd={addImported} />}
+      {mode === 'recipe' && recipe && <p className="note">{recipeDetail(recipe, fmap, portion)}</p>}
+      {preview && <MealPreview {...context} items={[preview.m]} />}
       {error && <p role="alert" className="planner-error">{error}</p>}
       {mode !== 'ai' && (
-        <button className="btn primary block" style={{ marginTop: 12 }} disabled={!preview || saving} onClick={add}>
+        <button ref={submitButton} className="btn primary block" style={{ marginTop: 12 }} disabled={!preview || saving} onClick={add}>
           加入{MEAL_LABEL[meal]}
         </button>
       )}

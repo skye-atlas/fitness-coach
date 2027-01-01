@@ -1,0 +1,71 @@
+/* 同一個收合操作，首頁沿用貼紙卡，日誌只用細線。 */
+.home-sticker .home-fold {
+  padding: 7px 15px;
+}
+.home-fold > h2, .bf-compact > h2 {
+  margin: 0;
+}
+.home-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.home-fold-toggle::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 3px 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.home-fold-toggle[aria-expanded=true]::after {
+  margin: 3px 4px 0 2px;
+  transform: rotate(225deg);
+}
+.home-fold-toggle .num {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.home-fold-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.home-fold > div:not([hidden]) { padding-bottom: 8px; }
+.home-sticker .home-fold .note, .bf-compact .note {
+  margin: 6px 0;
+}
+.home-sticker .home-fold .review-verdict { margin: 4px 0 10px; }
+.home-fold .review-headline { margin: 1px 0 10px; font-size: 14px; line-height: 1.5; }
+.home-sticker .home-sticker-macros .macro { display: flex; flex-direction: column; }
+.home-sticker .home-sticker-macros .macro .row .muted { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.home-sticker .home-sticker-macros .bar { margin-top: auto; }
+.home-sticker .home-sticker-macros .macro-unknown {
+  background: repeating-linear-gradient(120deg, #dce7d4 0 4px, transparent 4px 7px);
+}
+.bf-compact { border-bottom: 1px solid var(--line); }
+.bf-compact .home-fold-toggle { font-size: 14px; font-weight: 750; }
+.bf-compact #breakfast-detail { padding: 0 0 8px; }
+.bf-compact .bf-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.bf-compact .bf-row .num { white-space: nowrap; }
+.bf-skip {
+  display: block;
+  margin: 3px auto 0;
+  padding: 0 10px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

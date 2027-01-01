@@ -61,5 +61,7 @@ test('食材未填完整可只記今天的一餐，保留未知、撤銷原確�
   await expect(entry).toContainText(/脂肪\s*0(?:\.0+)?\s*g/)
   await expect(entry).toContainText('230 kcal')
   await expect(page.getByRole('button', { name: '標記今天已記完' })).toBeVisible()
+  await expect(page.getByRole('region', { name: '餐次分配' })).toContainText('蛋白質待補填')
+  await page.getByRole('button', { name: '查看餐次分配' }).tap()
   await expect(page.getByText(/有餐點沒填蛋白質/)).toBeVisible()
 })
