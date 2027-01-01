@@ -3,13 +3,12 @@ import { useEffect, useState } from 'react'
 import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat, type Series } from '../components'
 import { db, type BodyLog, type MealLog, type Settings } from '../db'
 import { useSettings } from '../hooks'
-import { addGoalRecord, goalsOn } from '../goals'
-import { addDays, CAL_MIN, calibrateTdee, daysBetween, isCompleteDay, KCAL_PER_KG, movingAverage, r0, r1, ymd } from '../nutrition'
+import { addGoalRecord, goalSource, tdeeSourceLabel } from '../goals'
+import DayConfirm from './DayConfirm'
+import { addDays, CAL_MIN, calibrateTdee, daysBetween, KCAL_PER_KG, movingAverage, r0, r1, ymd } from '../nutrition'
 import { buildPlan, milestones } from '../plan'
 
-const TDEE_SOURCE = { estimate: '公式估算', calibrated: '依紀錄校正', manual: '手動輸入' } as const
-
-export default function Body() {
+export default function Body({ onOpenDay }: { onOpenDay: (date: string) => void }) {
   const today = ymd(new Date())
   const logs = useLiveQuery(() => db.bodyLogs.orderBy('date').toArray(), []) ?? []
   const mealLogs = useLiveQuery(() => db.mealLogs.toArray(), []) ?? []
@@ -28,6 +27,7 @@ export default function Body() {
         <Overview today={today} logs={logs} settings={settings} />
       ) : (
         <>
+          <DayConfirm onOpenDay={onOpenDay} />
           <Energy today={today} logs={logs} mealLogs={mealLogs} settings={settings} />
           <Simulator latest={[...logs].reverse()} tdee={settings.tdee} intake={settings.kcalGoal} targetBf={settings.targetBodyFat} />
         </>
@@ -246,13 +246,13 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
   const [msg, setMsg] = useState('')
 
   const doneMap = new Map(marks.map((m) => [m.date, m.dietDone]))
-  const cal = calibrateTdee(logs, mealLogs, today, (date, kcal) => isCompleteDay(kcal, doneMap.get(date), goalsOn(date, history, settings).kcalGoal))
+  const cal = calibrateTdee(logs, mealLogs, today, (date) => doneMap.get(date) === true)
   const newTdee = cal.ok ? Math.round(cal.tdee! / 10) * 10 : settings.tdee
   const tdeeGap = newTdee - settings.tdee
   const ready: [label: string, have: number, need: number, unit: string][] = [
     ['體重紀錄', cal.weighDays, CAL_MIN.weighDays, '筆'],
     ['體重紀錄的時間跨度', cal.spanDays, CAL_MIN.spanDays, '天'],
-    ['飲食記完整的天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
+    ['確認記完飲食的天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
   ]
 
   // 採用推算值後的熱量與營養素：目標和速度不變，只換每日消耗重算
@@ -310,7 +310,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
         <Stat label="每日攝取目標" value={r0(settings.kcalGoal)} unit="kcal" />
       </div>
       <p className="note">
-        「目前採用」是計畫用來算熱量目標的每日消耗，來源是{TDEE_SOURCE[settings.tdeeSource ?? 'manual']}。
+        「目前採用」是計畫用來算熱量目標的每日消耗，來源是{tdeeSourceLabel(settings)}；每日攝取目標的來源是{goalSource(settings, history).label}。
         「依紀錄推算」是用近 {cal.windowDays} 天的實際飲食和體重變化反推的，比公式更貼近你自己。
         攝取目標低於每日消耗的部分就是計畫的赤字（目前 {r0(Math.max(0, settings.tdee - settings.kcalGoal))} kcal）。
       </p>
@@ -327,8 +327,8 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
       ))}
       {cal.partialDays > 0 && (
         <p className="note">
-          另有 {cal.partialDays} 天有紀錄但看起來沒記完（不到當天目標的六成，也沒有標記已記完），沒有計入。
-          如果那幾天真的就吃這麼少，到飲食日誌把那天標記為「已記完」即可。
+          另有 {cal.partialDays} 天有紀錄，但還沒確認記完或標成沒記完，所以沒有計入。
+          確認沒有漏記的話，到飲食日誌把那天標記為「已記完」即可。
         </p>
       )}
 

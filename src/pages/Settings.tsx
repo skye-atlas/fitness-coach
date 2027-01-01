@@ -1,13 +1,16 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { NumInput, PageTitle } from '../components'
-import { db, TABLES, type Settings } from '../db'
+import { clearLegacyBlank, db, TABLES, type Settings } from '../db'
 import GoalPlanner from './GoalPlanner'
 import { addGoalRecord } from '../goals'
 import { useSettings } from '../hooks'
 import { ymd } from '../nutrition'
 import { bmr, macroKcal, manualWarnings } from '../plan'
 import { duplicateDays, mergeSameDaySessions } from '../workout'
+
+/** 備份格式版本。2 起，飲食紀錄沒填的營養素不再存成 0 */
+const BACKUP_VERSION = 2
 
 type NumericKey = 'kcalGoal' | 'proteinGoal' | 'carbGoal' | 'fatGoal' | 'tdee' | 'targetBodyFat' | 'weeklyWorkoutGoal'
 
@@ -133,7 +136,7 @@ export default function SettingsPage() {
   async function exportData() {
     const data: Record<string, unknown[]> = {}
     for (const t of TABLES) data[t] = await db.table(t).toArray()
-    const blob = new Blob([JSON.stringify({ app: 'fitness-coach', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], {
+    const blob = new Blob([JSON.stringify({ app: 'fitness-coach', version: BACKUP_VERSION, exportedAt: new Date().toISOString(), data }, null, 2)], {
       type: 'application/json',
     })
     const filename = `fitness-backup-${ymd(new Date())}.json`
@@ -160,6 +163,7 @@ export default function SettingsPage() {
     try {
       const parsed = JSON.parse(await file.text())
       if (parsed?.app !== 'fitness-coach' || !parsed.data) throw new Error('不是這個 App 的備份檔')
+      if (!(parsed.version >= 2) && Array.isArray(parsed.data.mealLogs)) parsed.data.mealLogs.forEach(clearLegacyBlank)
       if (!confirm('匯入會覆蓋目前所有資料，確定繼續？')) return
       await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
         for (const t of TABLES) {

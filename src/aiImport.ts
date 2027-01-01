@@ -1,4 +1,4 @@
-import type { Macros } from './nutrition'
+import { hasMacroGap, type Macros, type PartialMacros } from './nutrition'
 
 /**
  * 「貼上 AI 回覆」的提示詞與解析。
@@ -34,7 +34,7 @@ export const LABEL_PROMPT = `請讀取我附上的營養標示照片，整理成
 \`\`\`
 `
 
-export interface ImportItem extends Macros {
+export interface ImportItem extends PartialMacros {
   name: string
   grams: number
   note?: string
@@ -77,20 +77,25 @@ function num(v: unknown): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
-function macros(o: Record<string, unknown>): Macros | undefined {
+/** 回覆裡沒給的營養素保留為未知，不補 0 */
+function macros(o: Record<string, unknown>): PartialMacros | undefined {
   const kcal = num(o.kcal ?? o.calories ?? o.energy)
   if (kcal == null) return undefined
   return {
     kcal,
-    protein: num(o.protein) ?? 0,
-    carbs: num(o.carbs ?? o.carb ?? o.carbohydrates ?? o.carbohydrate) ?? 0,
-    fat: num(o.fat) ?? 0,
+    protein: num(o.protein),
+    carbs: num(o.carbs ?? o.carb ?? o.carbohydrates ?? o.carbohydrate),
+    fat: num(o.fat),
   }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-function isSuspect(m: Macros): boolean {
+/** 食材庫的營養值必須齊全，缺的補 0 */
+const filled = (m: PartialMacros): Macros => ({ kcal: m.kcal, protein: m.protein ?? 0, carbs: m.carbs ?? 0, fat: m.fat ?? 0 })
+
+function isSuspect(p: PartialMacros): boolean {
+  const m = filled(p)
   const fromMacros = m.protein * 4 + m.carbs * 4 + m.fat * 9
   return Math.abs(m.kcal - fromMacros) > Math.max(50, m.kcal * 0.25)
 }
@@ -106,7 +111,7 @@ export function parseMeal(text: string): Result<ImportItem[]> {
     const name = typeof raw.name === 'string' ? raw.name.trim() : ''
     const m = macros(raw)
     if (!name || !m) continue
-    items.push({ name, grams: num(raw.grams ?? raw.weight) ?? 0, note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : undefined, ...m, suspect: isSuspect(m) })
+    items.push({ name, grams: num(raw.grams ?? raw.weight) ?? 0, note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : undefined, ...m, suspect: !hasMacroGap(m) && isSuspect(m) })
   }
   if (!items.length) return { ok: false, error: '回覆裡沒有可用的項目：每一項至少要有名稱和熱量。' }
   return { ok: true, value: items }
@@ -119,10 +124,11 @@ export function parseLabel(text: string): Result<ImportedFood> {
   const name = raw && typeof raw.name === 'string' ? raw.name.trim() : ''
   const m = raw ? macros(raw) : undefined
   if (!name || !m) return { ok: false, error: '找不到結果。請確認貼上的是 AI 的完整回覆，結尾要有 {"food": {...}} 這段。' }
+  if (hasMacroGap(m)) return { ok: false, error: '回覆裡缺少蛋白質、碳水或脂肪。請 AI 對照標示補齊，標示上是 0 的也要填 0。' }
   if (m.kcal > 900) return { ok: false, error: `每 100 公克 ${m.kcal} kcal 超出食物可能的範圍，可能是把「每份」當成「每 100 公克」了，請回頭確認。` }
   const u = typeof raw!.unit === 'string' ? raw!.unit.trim().toLowerCase() : ''
   const unit = u === 'ml' || u === '毫升' ? 'ml' as const : 'g' as const
-  return { ok: true, value: { name, unit, ...m } }
+  return { ok: true, value: { name, unit, ...filled(m) } }
 }
 
 // ── 食譜匯入 ─────────────────────────────────────────────
@@ -178,7 +184,7 @@ export function parseRecipe(text: string): Result<ImportedRecipe> {
     const per = isObj(it.per100) ? macros(it.per100) : isObj(it.per100g) ? macros(it.per100g) : undefined
     if (!name || !amount || !per) continue
     const u = typeof it.unit === 'string' ? it.unit.trim().toLowerCase() : ''
-    items.push({ name, amount, unit: u === 'ml' || u === '毫升' ? 'ml' : 'g', per100: per, suspect: per.kcal > 900 || isSuspect(per) })
+    items.push({ name, amount, unit: u === 'ml' || u === '毫升' ? 'ml' : 'g', per100: filled(per), suspect: hasMacroGap(per) || per.kcal > 900 || isSuspect(per) })
   }
   if (!items.length) return { ok: false, error: '回覆裡沒有可用的食材：每一項至少要有名稱、用量，和每 100 g 的熱量。' }
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'AI 匯入的食譜'

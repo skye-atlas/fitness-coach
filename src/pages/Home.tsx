@@ -5,9 +5,11 @@ import { Bar, Icon, MacroStats } from '../components'
 import { isCardio } from '../cardio'
 import { BREAKFAST_GROUPS, db, type MealLog, type MealType } from '../db'
 import { useFoods, useSettings } from '../hooks'
+import { goalSource } from '../goals'
+import DayConfirm from './DayConfirm'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
-  addDays, foodMacros, formatDate, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, unitOf, ymd, ZERO,
+  addDays, foodMacros, formatDate, hasMacroGap, movingAverage, parseYmd, r0, r1, recipeDetail, recipeMacros, sumMacros, unitOf, ymd, ZERO,
 } from '../nutrition'
 
 export const MEAL_LABEL: Record<MealType, string> = {
@@ -21,14 +23,14 @@ export const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
 /** 記住上次選的蛋製品／優格／水果，隔天預設沿用 */
 const CHOICE_KEY = 'breakfast-choice'
 
-export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body') => void }) {
+export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'training' | 'body' | 'settings', date?: string) => void }) {
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const [showExtraTip, setShowExtraTip] = useState(false)
   const today = ymd(new Date())
   const dayOfMonth = parseYmd(today).getDate()
   const settings = useSettings()
-  const { review } = useWeeklyReview()
+  const { review, data: reviewData } = useWeeklyReview()
   const { fmap } = useFoods()
   const logs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today]) ?? []
   const recipe = useLiveQuery(async () => {
@@ -58,6 +60,8 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
   })
 
   const total = sumMacros(logs)
+  const gaps = logs.filter(hasMacroGap).length
+  const usingDefaults = reviewData != null && goalSource(settings, reviewData.history).isDefault
   const drinkLogged = recipe ? logs.some((l) => l.recipeId === recipe.id) : false
   const drinkMacros = recipe ? recipeMacros(recipe, fmap) : null
 
@@ -140,7 +144,7 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
               : v === 'need-weight'
                 ? { message: '這幾天量一次體重，我才看得出趨勢。', tip: '固定在早上起床後量，數字比較穩定。', action: '記錄體態', tab: 'body' }
                 : v === 'need-diet'
-                  ? { message: '這週把飲食記完整，下週就能一起看進度。', tip: '記完的日子按一下「已記完」，推算會更準。', action: '前往飲食日誌', tab: 'diet' }
+                  ? { message: '這週把飲食記完整，下週就能一起看進度。', tip: '記完的日子要確認「已記完」，才會計入回顧。', action: '前往飲食日誌', tab: 'diet' }
                   : v === 'recomp'
                     ? { message: '體重持平，但腰圍在縮小，方向是對的。', tip: '有在重訓時，體重不一定跟著掉。先維持現狀。', action: '看每週回顧', tab: 'review' }
                   : v === 'on-track' || v === 'stable'
@@ -176,6 +180,8 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
 
       {feedback && <p className="feedback" role="status">{feedback}</p>}
 
+      <DayConfirm onOpenDay={(date) => onNavigate('diet', date)} />
+
       <section className="home-sticker-nutrition" aria-label="今日營養">
         <div className="home-sticker-nutrition-head"><h2>今天吃得如何？</h2><StickerRing value={total.kcal} max={settings.kcalGoal} /></div>
         <div className="home-sticker-calories"><strong>{r0(total.kcal)}</strong><span>／{r0(settings.kcalGoal)} kcal<br />已攝取</span></div>
@@ -186,6 +192,12 @@ export default function Home({ onNavigate }: { onNavigate: (tab: 'diet' | 'train
           <Macro label="碳水化合物" value={total.carbs} goal={settings.carbGoal} color="var(--carbs)" />
           <Macro label="脂肪" value={total.fat} goal={settings.fatGoal} color="var(--fat)" />
         </div>
+        {gaps > 0 && (
+          <p className="home-sticker-hint">有 {gaps} 筆餐點的營養素沒填，上面只算已知的部分，實際會更高。<button type="button" onClick={() => onNavigate('diet')}>去補填</button></p>
+        )}
+        {usingDefaults && (
+          <p className="home-sticker-hint">目標是 App 預設值，還沒依你的資料規劃，先當參考就好。<button type="button" onClick={() => onNavigate('settings')}>建立計畫</button></p>
+        )}
       </section>
 
       <section className="home-sticker-streak" aria-label="連續紀錄">

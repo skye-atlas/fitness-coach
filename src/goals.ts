@@ -1,4 +1,4 @@
-import { db, type GoalRecord, type Settings } from './db'
+import { db, DEFAULT_SETTINGS, type GoalRecord, type Settings } from './db'
 
 export type DayGoals = Pick<Settings, 'kcalGoal' | 'proteinGoal' | 'carbGoal' | 'fatGoal'>
 
@@ -39,6 +39,27 @@ export async function addGoalRecord(rec: Omit<GoalRecord, 'id'>, before: Setting
     })
   }
   await db.goalHistory.add(rec)
+}
+
+const NUTRITION_KEYS = ['kcalGoal', 'proteinGoal', 'carbGoal', 'fatGoal'] as const
+
+/** 每日消耗的來源。沒有標記來源的，數值還是預設值就是沒設定過；改過的則是早期手動輸入 */
+export function tdeeSourceLabel(s: Settings): string {
+  if (s.tdeeSource === 'estimate') return '公式估算'
+  if (s.tdeeSource === 'calibrated') return '依紀錄校正'
+  return !s.tdeeSource && s.tdee === DEFAULT_SETTINGS.tdee ? 'App 預設值' : '手動輸入'
+}
+
+/** 熱量與營養素目標的來源；各頁共用，同一組數字才不會在不同頁寫成不同來源 */
+export function goalSource(s: Settings, history: GoalRecord[]): { isDefault: boolean; label: string } {
+  const latest = history.reduce<GoalRecord | undefined>((a, h) => (!a || later(h, a) ? h : a), undefined)
+  if (!latest || latest.source === 'baseline') {
+    return NUTRITION_KEYS.every((k) => s[k] === DEFAULT_SETTINGS[k])
+      ? { isDefault: true, label: 'App 預設值' }
+      : { isDefault: false, label: '手動調整' }
+  }
+  const label = latest.source === 'plan' || !latest.source ? '依個人資料規劃' : goalRecordLabel(latest)
+  return { isDefault: false, label: `${label}（${latest.date}）` }
 }
 
 /** 目標歷史每一筆的說明文字 */

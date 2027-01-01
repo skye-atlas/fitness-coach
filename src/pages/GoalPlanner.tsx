@@ -2,14 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
-import { addGoalRecord, goalRecordLabel } from '../goals'
+import { addGoalRecord, goalRecordLabel, goalSource, tdeeSourceLabel } from '../goals'
 import { KCAL_PER_KG, r0, r1, ymd } from '../nutrition'
 import {
   ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, PROTEIN_PER_KG,
   type Activity, type GoalType, type Pace, type Sex,
 } from '../plan'
-
-const TDEE_SOURCE = { estimate: '公式估算', calibrated: '由紀錄校正', manual: '手動輸入' } as const
 
 /** 設定頁的「個人資料」與「目前計畫」：使用者給目標，熱量與營養素由 plan.ts 推算 */
 export default function GoalPlanner({ settings }: { settings: Settings }) {
@@ -83,7 +81,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
       await save({
         kcalGoal: plan.kcal, proteinGoal: plan.protein, carbGoal: plan.carbs, fatGoal: plan.fat,
-        tdee, tdeeSource: tdeeMode === 'estimate' ? 'estimate' : (settings.tdeeSource ?? 'manual'),
+        tdee, tdeeSource: tdeeMode === 'estimate' ? 'estimate' : settings.tdeeSource,
         goalType: maintainMode ? 'weight' : goalType, phase: maintainMode ? 'maintain' : 'cut',
         pace, targetWeight, targetBodyFat: plan.targetBodyFat ?? settings.targetBodyFat,
         weeklyWorkoutGoal: strength, weeklyCardioMinutes: cardio,
@@ -171,7 +169,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           <p className="muted">目前用的是預設數值，還沒有依你的個人資料規劃。</p>
         )}
         <p className="note" style={{ marginTop: 0 }}>
-          數值來源：{!history.length || history[0].source === 'baseline' ? 'App 預設值' : `${history[0].source === 'plan' || !history[0].source ? '依個人資料規劃' : goalRecordLabel(history[0])}（${history[0].date}）`}
+          數值來源：{goalSource(settings, history).label}
         </p>
         <div className="grid4">
           <Stat label="每日熱量" value={r0(settings.kcalGoal)} unit="kcal" />
@@ -180,7 +178,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
           <Stat label="脂肪" value={r0(settings.fatGoal)} unit="g" />
         </div>
         <div className="grid2" style={{ marginTop: 8 }}>
-          <Stat label={`每日消耗（${TDEE_SOURCE[settings.tdeeSource ?? 'manual']}）`} value={r0(settings.tdee)} unit="kcal" />
+          <Stat label={`每日消耗（${tdeeSourceLabel(settings)}）`} value={r0(settings.tdee)} unit="kcal" />
           <Stat label="理論達成時間" value={curWeeks != null ? `約 ${curWeeks}` : '—'} unit={curWeeks != null ? '週' : undefined} />
           <Stat label="每週肌力訓練" value={String(settings.weeklyWorkoutGoal)} unit="天" />
           <Stat label="每週有氧" value={settings.weeklyCardioMinutes != null ? String(settings.weeklyCardioMinutes) : '—'} unit={settings.weeklyCardioMinutes != null ? '分鐘' : undefined} />
@@ -289,7 +287,7 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
                         <strong>每日消耗</strong>：
                         {tdeeMode === 'estimate' && activity
                           ? `基礎代謝 × 活動係數 ${ACTIVITY[activity].factor}（${ACTIVITY[activity].label}）≈ ${tdee} kcal。公式對個人的誤差約 ±10%。`
-                          : `沿用目前設定的 ${tdee} kcal（${TDEE_SOURCE[settings.tdeeSource ?? 'manual']}）。`}
+                          : `沿用目前設定的 ${tdee} kcal（${tdeeSourceLabel(settings)}）。`}
                       </li>
                       <li>
                         <strong>每日熱量</strong>：

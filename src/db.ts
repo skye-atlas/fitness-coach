@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable, type Transaction } from 'dexie'
+import { isLegacyBlank } from './nutrition'
 
 // ── 資料型別 ──────────────────────────────────────────────
 
@@ -45,9 +46,10 @@ export interface MealLog {
   name: string
   detail?: string
   kcal: number
-  protein: number
-  carbs: number
-  fat: number
+  /** 三大營養素沒填時不存這個欄位（未知）；0 代表確認為零 */
+  protein?: number
+  carbs?: number
+  fat?: number
   recipeId?: number
   /** 資料來源；'ai' 表示由 AI 回覆匯入的估算值，沒標的是手動、食譜或食材計算 */
   source?: 'ai'
@@ -156,7 +158,7 @@ export interface GoalRecord {
   note?: string
 }
 
-/** 每天的標記；目前只有「這天的飲食已經記完」，推算每日消耗時用來排除沒記完的日子 */
+/** 每天的標記：飲食是否記完。true 已記完（才計入每日消耗的推算）、false 使用者表示沒記完、沒有標記則是還沒回答 */
 export interface DayMark {
   date: string // YYYY-MM-DD
   dietDone?: boolean
@@ -299,6 +301,19 @@ db.version(8).stores({}).upgrade(async (tx) => {
     await foods.update(WHEY, WHEY_NUTRITION)
   }
 })
+
+// v9：舊版把沒填的營養素存成 0，改成不存（未知）
+db.version(9).stores({}).upgrade((tx) =>
+  tx.table<MealLog, number>('mealLogs').toCollection().modify((l) => clearLegacyBlank(l)),
+)
+
+/** 舊紀錄的「三大營養素全是 0」改回未填；資料庫升級與匯入舊備份共用 */
+export function clearLegacyBlank(l: MealLog): void {
+  if (!isLegacyBlank(l)) return
+  delete l.protein
+  delete l.carbs
+  delete l.fat
+}
 
 // 每 100g 乾重的估算參考值；乳清請到「飲食 → 食材」改成實際產品標示
 const SEED_FOODS: Food[] = [

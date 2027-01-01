@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { LABEL_PROMPT, MEAL_PROMPT, parseLabel, parseMeal, type ImportItem } from '../aiImport'
 import { Icon, MacroStats, NumInput } from '../components'
 import { db, type Food } from '../db'
-import { foodMacros, r0, r1, sumMacros, type Macros } from '../nutrition'
+import { foodMacros, hasMacroGap, macroText, r0, r1, sumMacros, type PartialMacros } from '../nutrition'
 
 /** 複製提示詞、貼上回覆這兩步，一餐匯入與營養標示匯入共用 */
 export function PromptAndPaste(props: { prompt: string; text: string; onText: (t: string) => void; what: string; step1?: string }) {
@@ -81,7 +81,7 @@ interface Row {
 export interface ImportedEntry {
   name: string
   detail?: string
-  m: Macros
+  m: PartialMacros
 }
 
 /** 一餐匯入：解析後可調整每一項的重量，名稱和食材庫相同的項目改用食材庫的數值 */
@@ -108,11 +108,11 @@ export function MealImport(props: { foods: Food[]; mealLabel: string; onAdd: (en
   const computed = rows.map((r) => {
     const local = byName.get(r.name.trim())
     // 食材庫有同名食材就用自己的數值；否則依 AI 給的數字按重量等比例換算
-    const m: Macros = local
+    const k = r.base.grams > 0 ? r.grams / r.base.grams : 1
+    const scale = (n: number | undefined) => (n == null ? undefined : n * k)
+    const m: PartialMacros = local
       ? foodMacros(local, r.grams)
-      : r.base.grams > 0
-        ? { kcal: (r.base.kcal * r.grams) / r.base.grams, protein: (r.base.protein * r.grams) / r.base.grams, carbs: (r.base.carbs * r.grams) / r.base.grams, fat: (r.base.fat * r.grams) / r.base.grams }
-        : r.base
+      : { kcal: r.base.kcal * k, protein: scale(r.base.protein), carbs: scale(r.base.carbs), fat: scale(r.base.fat) }
     return { ...r, local: !!local, m }
   })
   const total = sumMacros(computed.map((c) => c.m))
@@ -132,7 +132,7 @@ export function MealImport(props: { foods: Food[]; mealLabel: string; onAdd: (en
                 <div className="grow">
                   <input value={c.name} aria-label="品項名稱" onChange={(e) => update(i, { name: e.target.value })} />
                   <div className="sub">
-                    {r0(c.m.kcal)} kcal · 蛋白質 {r1(c.m.protein)} · 碳水 {r1(c.m.carbs)} · 脂肪 {r1(c.m.fat)}
+                    {r0(c.m.kcal)} kcal · {macroText(c.m)}
                     {c.local && ' · 使用食材庫的數值'}
                   </div>
                   {c.base.note && <div className="sub">AI 的假設：{c.base.note}</div>}
@@ -153,6 +153,7 @@ export function MealImport(props: { foods: Food[]; mealLabel: string; onAdd: (en
             ))}
           </ul>
           <MacroStats m={total} />
+          {computed.some((c) => hasMacroGap(c.m)) && <p className="note">有品項缺少營養素，合計只算已知的部分。加入後可以在日誌點那一筆補填。</p>}
           <p className="note">重量可以直接修改，營養值會等比例換算。這些都是照片估算值，油和醬料的誤差通常最大。</p>
           <button
             className="btn primary block"

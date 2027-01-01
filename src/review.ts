@@ -1,7 +1,7 @@
 import { isCardio } from './cardio'
 import type { BodyLog, CardioLog, DayMark, Exercise, GoalRecord, MealLog, Settings, WorkoutSession } from './db'
 import { goalsOn } from './goals'
-import { addDays, daysBetween, isCompleteDay, KCAL_PER_KG, movingAverage } from './nutrition'
+import { addDays, daysBetween, KCAL_PER_KG, movingAverage } from './nutrition'
 import { e1rm } from './workout'
 
 /**
@@ -109,7 +109,7 @@ export function weeklyReview(input: {
   const from = addDays(to, -(DIET_DAYS - 1))
   const maintain = settings.phase === 'maintain'
 
-  // ── 飲食：到昨天為止的 7 天，只算記完整的日子 ──
+  // ── 飲食：到昨天為止的 7 天，只算使用者確認已記完的日子 ──
   const done = new Map(input.marks.map((m) => [m.date, m.dietDone]))
   const byDay = new Map<string, number>()
   for (const m of input.mealLogs) {
@@ -118,7 +118,7 @@ export function weeklyReview(input: {
   let completeDays = 0, partialDays = 0, intakeSum = 0, goalSum = 0
   for (const [date, kcal] of byDay) {
     const goal = goalsOn(date, history, settings).kcalGoal
-    if (isCompleteDay(kcal, done.get(date), goal)) {
+    if (done.get(date) === true) {
       completeDays += 1
       intakeSum += kcal
       goalSum += goal
@@ -197,9 +197,9 @@ export function weeklyReview(input: {
     goTo = 'diet'
   } else if (completeDays < MIN_DIET_DAYS) {
     verdict = 'need-diet'
-    headline = `過去 7 天只有 ${completeDays} 天的飲食記完整，還不足以判斷計畫是否合適。`
+    headline = `過去 7 天只有 ${completeDays} 天的飲食確認記完，還不足以判斷計畫是否合適。`
     detail = partialDays
-      ? `另有 ${partialDays} 天有紀錄但沒記完。先把紀錄補齊，記完的日子按「已記完」，再來看進度。`
+      ? `另有 ${partialDays} 天有紀錄，但還沒確認或沒記完，所以沒有計入。把紀錄補齊並確認記完，再來看進度。`
       : '先維持目前的計畫，把這週的飲食記完整，再來看進度。'
     goTo = 'diet'
   } else if (justSwitched && perWeek == null) {

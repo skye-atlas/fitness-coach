@@ -1,20 +1,23 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Icon, MacroStats, NumInput, PageTitle, Seg } from '../components'
-import { BREAKFAST_GROUPS, db, type Food, type MealType, type Recipe } from '../db'
+import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Recipe } from '../db'
 import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
 import { useFoods, useSettings } from '../hooks'
 import {
-  addDays, foodMacros, formatDate, r0, r1, recipeDetail, recipeMacros, sumMacros, ymd, type Macros, isCompleteDay, unitOf } from '../nutrition'
+  addDays, foodMacros, formatDate, r0, recipeDetail, recipeMacros, sumMacros, ymd, type PartialMacros, hasMacroGap, macroText, PARTIAL_RATIO, unitOf } from '../nutrition'
 import { MEAL_LABEL, MEAL_ORDER } from './Home'
 import { MealImport, type ImportedEntry } from './AiImport'
+import EditMeal, { fmtNum, MacroInputs, parseMacros, type MacroText } from './EditMeal'
 import FoodTab from './Foods'
 import RecipeTab, { PlanCalendar } from './Recipes'
 
 type Tab = 'log' | 'recipes' | 'foods' | 'plan'
 
-export default function Diet() {
+const NO_MACROS: MacroText = { kcal: '', protein: '', carbs: '', fat: '' }
+
+export default function Diet({ initialDate }: { initialDate?: string }) {
   const [tab, setTab] = useState<Tab>('log')
   // 從飲食計畫按「編輯這份配方」時，切到食譜分頁並直接打開那一份
   const [editRecipeId, setEditRecipeId] = useState<number | null>(null)
@@ -33,7 +36,7 @@ export default function Diet() {
           { value: 'plan', label: '飲食計畫' },
         ]}
       />
-      {tab === 'log' && <LogTab foods={foods} fmap={fmap} recipes={recipes} />}
+      {tab === 'log' && <LogTab foods={foods} fmap={fmap} recipes={recipes} initialDate={initialDate} />}
       {tab === 'recipes' && <RecipeTab key={editRecipeId ?? 'list'} foods={foods} fmap={fmap} recipes={recipes} initialOpenId={editRecipeId} />}
       {tab === 'foods' && <FoodTab foods={foods} recipes={recipes} />}
       {tab === 'plan' && (
@@ -54,13 +57,15 @@ interface Shared {
 
 // ── 飲食紀錄 ──────────────────────────────────────────────
 
-function LogTab({ foods, fmap, recipes }: Shared) {
+function LogTab({ foods, fmap, recipes, initialDate }: Shared & { initialDate?: string }) {
   const settings = useSettings()
   const goalHistory = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
   const [adding, setAdding] = useState(false)
   useBackClose(adding, () => setAdding(false))
+  const [editing, setEditing] = useState<MealLog | null>(null)
+  useBackClose(editing != null, () => setEditing(null))
   const [feedback, setFeedback] = useState('')
-  const [date, setDate] = useState(ymd(new Date()))
+  const [date, setDate] = useState(initialDate ?? ymd(new Date()))
   const logs = useLiveQuery(() => db.mealLogs.where('date').equals(date).toArray(), [date]) ?? []
   // 過去的日子和當時生效的目標比，不是和今天的目標比
   const goals = goalsOn(date, goalHistory, settings)
@@ -75,7 +80,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const [portion, setPortion] = useState(1)
   const [name, setName] = useState('')
   // 手動輸入的數字用字串存：空白代表沒填，和 0 不一樣
-  const [manual, setManual] = useState({ kcal: '', protein: '', carbs: '', fat: '' })
+  const [manual, setManual] = useState<MacroText>(NO_MACROS)
   // 以前記過的項目：打名稱時列出來，點一下帶入當時的數值，不用重打。
   // 來源就是飲食日誌本身（不含從食譜記的和首頁的固定早餐），同名只留最近一次。
   const pastItems = useLiveQuery(async () => {
@@ -94,12 +99,11 @@ function LogTab({ foods, fmap, recipes }: Shared) {
     : []
   // 名稱完全相同、但數值還沒填：也提示可以帶入
   const exact = nameQuery && manual.kcal === '' ? pastItems.find((l) => l.name.trim().toLowerCase() === nameQuery) : undefined
-  const fmtNum = (n: number) => String(Math.round(n * 10) / 10)
-  function fillFromPast(l: { name: string; kcal: number; protein: number; carbs: number; fat: number }) {
+  function fillFromPast(l: MealLog) {
     setName(l.name)
     setManual({ kcal: fmtNum(l.kcal), protein: fmtNum(l.protein), carbs: fmtNum(l.carbs), fat: fmtNum(l.fat) })
   }
-  const toNum = (t: string) => (t.trim() !== '' && Number.isFinite(Number(t)) && Number(t) >= 0 ? Number(t) : null)
+  const manualMacros = parseMacros(manual)
 
   // 排在每月早餐計畫裡的飲品配方只在早餐列出；午餐、晚餐、點心都不列
   const plannedIds = new Set((useLiveQuery(() => db.mealPlans.toArray(), []) ?? []).map((p) => p.recipeId))
@@ -108,7 +112,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   const recipe = recipeOptions.find((r) => r.id === recipeId) ?? recipeOptions[0]
   const food = fmap.get(foodId) ?? foods[0]
 
-  let preview: { name: string; detail?: string; recipeId?: number; m: Macros } | null = null
+  let preview: { name: string; detail?: string; recipeId?: number; m: PartialMacros } | null = null
   if (mode === 'recipe' && recipe) {
     preview = {
       name: portion === 1 ? recipe.name : `${recipe.name}（${portion} 份）`,
@@ -116,11 +120,8 @@ function LogTab({ foods, fmap, recipes }: Shared) {
     }
   } else if (mode === 'food' && food) {
     preview = { name: `${food.name} ${grams}${unitOf(food)}`, m: foodMacros(food, grams) }
-  } else if (mode === 'manual' && name.trim() && toNum(manual.kcal) != null) {
-    preview = {
-      name: name.trim(),
-      m: { kcal: toNum(manual.kcal)!, protein: toNum(manual.protein) ?? 0, carbs: toNum(manual.carbs) ?? 0, fat: toNum(manual.fat) ?? 0 },
-    }
+  } else if (mode === 'manual' && name.trim() && manualMacros) {
+    preview = { name: name.trim(), m: manualMacros }
   }
 
   async function add() {
@@ -136,7 +137,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
     }
     if (mode === 'manual') {
       setName('')
-      setManual({ kcal: '', protein: '', carbs: '', fat: '' })
+      setManual(NO_MACROS)
     }
   }
 
@@ -152,31 +153,47 @@ function LogTab({ foods, fmap, recipes }: Shared) {
   }
 
   const total = sumMacros(logs)
+  const gaps = logs.filter(hasMacroGap).length
+
+  async function remove(l: MealLog) {
+    await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
+      await db.mealLogs.delete(l.id)
+      // 整天都刪光了：「已記完」也一併取消，免得之後重新記的第一筆就被當成完整的一天
+      if (!(await db.mealLogs.where('date').equals(l.date).count())) await db.dayMarks.delete(l.date)
+    })
+  }
+
+  // 取消「已記完」是回到還沒回答，不是回答「沒記完」，隔天才會再詢問
+  const toggleDone = () => (done ? db.dayMarks.delete(date) : db.dayMarks.put({ date, dietDone: true }))
 
   return (
     <>
-      {!adding && <section className="card">
+      {editing && <EditMeal key={editing.id} log={editing} onClose={(msg) => { setEditing(null); setFeedback(msg ?? '') }} />}
+      {!adding && !editing && <section className="card">
         <div className="row between" style={{ marginBottom: 10 }}>
           <button className="btn small date-nav" onClick={() => setDate(addDays(date, -1))} aria-label="前一天"><Icon name="previous" size={22} /></button>
           <strong>{formatDate(date)}</strong>
           <button className="btn small date-nav" onClick={() => setDate(addDays(date, 1))} aria-label="後一天"><Icon name="next" size={22} /></button>
         </div>
         <div className="goal-summary"><strong>{r0(total.kcal)} <small>/ {goals.kcalGoal} kcal</small></strong><p>蛋白質 {r0(total.protein)} / {goals.proteinGoal} g　碳水 {r0(total.carbs)} / {goals.carbGoal} g　脂肪 {r0(total.fat)} / {goals.fatGoal} g</p></div>
+        {gaps > 0 && <p className="note" style={{ marginTop: 0 }}>有 {gaps} 筆餐點的營養素沒填，合計只算已知的部分。點那一筆就能補填。</p>}
         {pastGoal && <p className="note" style={{ marginTop: 0 }}>這是當時生效的目標，和現在的 {settings.kcalGoal} kcal 不同。</p>}
         {logs.length > 0 && (
           <div className="day-done">
             <button
               type="button" className={`btn small${done ? ' on' : ''}`} aria-pressed={!!done}
-              onClick={() => db.dayMarks.put({ date, dietDone: !done })}
+              onClick={toggleDone}
             >
               {done ? `✓ ${isToday ? '今天' : '這天'}已記完` : `標記${isToday ? '今天' : '這天'}已記完`}
             </button>
             <span className="sub">
               {done
-                ? '這天會計入每日消耗的推算。'
-                : isCompleteDay(total.kcal, undefined, goals.kcalGoal)
-                  ? '三餐都記了就按一下，推算每日消耗時會更準。'
-                  : '目前不到目標的六成，沒標記的話這天不會計入推算。'}
+                ? '這天會計入每週回顧和每日消耗的推算。'
+                : done === false
+                  ? '你標過這天沒記完，不會計入推算。補齊後再按一下即可。'
+                  : total.kcal < goals.kcalGoal * PARTIAL_RATIO
+                    ? '目前不到目標的六成，確定沒有漏記再按。沒確認的日子不會計入推算。'
+                    : '都記完了就按一下；沒確認的日子不會計入推算。'}
             </span>
           </div>
         )}
@@ -189,15 +206,18 @@ function LogTab({ foods, fmap, recipes }: Shared) {
               <ul className="list">
                 {items.map((l) => (
                   <li key={l.id}>
-                    <div className="grow">
-                      {l.name}
-                      <div className="sub">
-                        {l.source === 'ai' && <span className="ai-tag">AI 估算</span>}
-                        {l.detail ? `${l.detail} · ` : ''}蛋白質 {r1(l.protein)}g · 碳水 {r1(l.carbs)}g · 脂肪 {r1(l.fat)}g
-                      </div>
-                    </div>
-                    <span className="num">{r0(l.kcal)} kcal</span>
-                    <button className="icon-btn" aria-label={`刪除 ${l.name}`} onClick={() => db.mealLogs.delete(l.id)}><Icon name="trash" size={20} /></button>
+                    <button type="button" className="log-edit" aria-label={`編輯 ${l.name}`} onClick={() => { setEditing(l); setFeedback('') }}>
+                      <span className="grow">
+                        {l.name}
+                        <span className="sub">
+                          {l.source === 'ai' && <span className="ai-tag">AI 估算</span>}
+                          {hasMacroGap(l) && <span className="gap-tag">待補填</span>}
+                          {l.detail ? `${l.detail} · ` : ''}{macroText(l)}
+                        </span>
+                      </span>
+                      <span className="num">{r0(l.kcal)} kcal</span>
+                    </button>
+                    <button className="icon-btn" aria-label={`刪除 ${l.name}`} onClick={() => remove(l)}><Icon name="trash" size={20} /></button>
                   </li>
                 ))}
               </ul>
@@ -242,27 +262,13 @@ function LogTab({ foods, fmap, recipes }: Shared) {
                 {(exact ? [exact, ...suggestions] : suggestions).map((l) => (
                   <button key={l.id} type="button" className="past-item" onClick={() => fillFromPast(l)}>
                     <strong>{l.name}</strong>
-                    <span className="sub">{r0(l.kcal)} kcal · 蛋白質 {r1(l.protein)} · 碳水 {r1(l.carbs)} · 脂肪 {r1(l.fat)} · {l.date.slice(5)}</span>
+                    <span className="sub">{r0(l.kcal)} kcal · {macroText(l)} · {l.date.slice(5)}</span>
                   </button>
                 ))}
               </div>
             )}
-            <div className="grid2">
-              {(
-                [['kcal', '熱量 kcal（必填）'], ['protein', '蛋白質 g'], ['carbs', '碳水 g'], ['fat', '脂肪 g']] as const
-              ).map(([k, label]) => (
-                <label className="field" key={k}>
-                  {label}
-                  <input
-                    type="number" inputMode="decimal" min="0" step="any"
-                    placeholder={k === 'kcal' ? '例：450' : '不知道可留空'}
-                    value={manual[k]}
-                    onChange={(e) => setManual({ ...manual, [k]: e.target.value })}
-                  />
-                </label>
-              ))}
-            </div>
-            {name.trim() !== '' && toNum(manual.kcal) == null && (
+            <MacroInputs value={manual} onChange={setManual} />
+            {name.trim() !== '' && manual.kcal.trim() === '' && (
               <p className="note">請填熱量才能加入。真的是 0 kcal（例如黑咖啡、無糖茶）就填 0；不確定的話，可以改用「AI 匯入」估算。</p>
             )}
           </>
@@ -308,7 +314,7 @@ function LogTab({ foods, fmap, recipes }: Shared) {
         {mode === 'ai' && <MealImport foods={foods} mealLabel={MEAL_LABEL[meal]} onAdd={addImported} />}
         {preview && mode !== 'manual' && (
           <div style={{ marginTop: 10 }}>
-            <MacroStats m={preview.m} />
+            <MacroStats m={sumMacros([preview.m])} />
             {preview.detail && <p className="sub" style={{ marginTop: 6 }}>{preview.detail}</p>}
           </div>
         )}
