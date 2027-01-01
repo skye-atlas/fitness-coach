@@ -53,12 +53,16 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
 
   const feedback = copied && <p className="note" role="status">{copied}</p>
   const promptBox = <textarea readOnly value={prompt} rows={8} aria-label="提示詞內容" onFocus={(e) => e.target.select()} />
-  const reply = <textarea className="ai-paste" rows={props.compact ? 2 : 4} placeholder="在這裡貼上 AI 的回覆"
+  const replyHint = '在這裡貼上 AI 的回覆'
+  const reply = <textarea className="ai-paste" rows={props.compact ? 2 : 4} placeholder={replyHint}
     aria-label="AI 的回覆" value={text} onChange={(e) => { setCopied(''); onText(e.target.value) }} />
 
   if (props.compact) return <>
     <button type="button" className="btn primary block" onClick={paste}>從剪貼簿貼上 AI 回覆</button>
-    {reply}
+    <div className="ai-reply-field">
+      {reply}
+      <span aria-hidden="true"><Icon name="diet" size={64} />{replyHint}</span>
+    </div>
     {feedback}
     <div className="ai-help">
       <button type="button" className="btn small" onClick={copy}>複製 AI 提示詞</button>

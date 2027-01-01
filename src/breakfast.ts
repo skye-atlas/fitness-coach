@@ -1,12 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { BREAKFAST_GROUPS, db, type MealLog } from './db'
+import { db, type MealLog } from './db'
+import type { NewMeal } from './meals'
 import { useFoods } from './hooks'
-import { foodMacros, parseYmd, recipeDetail, recipeMacros, sumMacros, unitOf, ZERO } from './nutrition'
+import { parseYmd, recipeDetail, recipeMacros } from './nutrition'
 
-/** 記住上次選的蛋製品／優格／水果，隔天預設沿用 */
-const CHOICE_KEY = 'breakfast-choice'
-/** 今天取消勾選（沒吃）的項目；只在當天有效，換頁再回來仍然記得 */
 const SKIP_KEY = 'breakfast-skip'
 
 function readJson<T>(key: string, fallback: T): T {
@@ -17,11 +15,11 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-/**
- * 今天的固定早餐：飲品依日期帶入，蛋製品／優格／水果每類當天擇一。
- * 首頁與日誌共用，pending 只代表尚未寫入的預定項目。
- * @param logs 今天的飲食紀錄；還在讀取時是 undefined
- */
+// 舊版未填 slot 的早餐以當日配方比對。舊配菜仍屬於實際紀錄，不會再被排入早餐。
+export function isBreakfastDrink(row: MealLog, recipeId?: number) {
+  return row.meal === 'breakfast' && (row.slot === 'drink' || (!row.slot && recipeId != null && row.recipeId === recipeId))
+}
+
 export function useBreakfast(today: string, logs: MealLog[] | undefined) {
   const dayOfMonth = parseYmd(today).getDate()
   const { fmap } = useFoods()
@@ -34,64 +32,26 @@ export function useBreakfast(today: string, logs: MealLog[] | undefined) {
   const recipe = schedule?.dayOfMonth === dayOfMonth ? schedule.recipe : undefined
   const current = logs?.every((l) => l.date === today) ? logs : undefined
   const logged = current?.filter((l) => l.meal === 'breakfast') ?? []
-  const options = useLiveQuery(() => db.breakfastOptions.toArray(), [])
-  const [choice, setChoice] = useState(() => readJson<Record<string, number>>(CHOICE_KEY, {}))
   const [skipped, setSkipped] = useState(() => readJson<{ date: string; keys: Record<string, boolean> }>(SKIP_KEY, { date: today, keys: {} }))
   const skip = skipped.date === today ? skipped.keys : {}
 
-  // 優先用記錄當時的欄位。舊版沒有 slot 的早餐才以當日配方比對。
-  const loggedDrink = current?.find((l) => l.slot === 'drink')
-    ?? logged.find((l) => recipe && !l.slot && l.recipeId === recipe.id)
-  const drinkLogged = !!loggedDrink
+  const loggedDrink = logged.find(row => isBreakfastDrink(row, recipe?.id))
   const drinkMacros = recipe ? recipeMacros(recipe, fmap) : null
+  const pendingDrink = recipe && drinkMacros && !loggedDrink && !skip.drink ? {
+    date: today, meal: 'breakfast', slot: 'drink', name: recipe.name,
+    detail: recipeDetail(recipe, fmap), recipeId: recipe.id, ...drinkMacros,
+  } satisfies NewMeal : null
 
-  const extras = BREAKFAST_GROUPS.map((g) => {
-    const opts = (options ?? []).filter((o) => o.group === g.key)
-    const opt = opts.find((o) => o.id === choice[g.key]) ?? opts[0]
-    return {
-      ...g,
-      opts,
-      opt,
-      logged: current?.find((l) => l.slot === g.key),
-      m: opt ? foodMacros(fmap.get(opt.foodId), opt.grams) : ZERO,
-    }
-  }).filter((r) => r.opts.length > 0 || r.logged)
-
-  const pending: Omit<MealLog, 'id'>[] = []
-  if (recipe && drinkMacros && !drinkLogged && !skip.drink) {
-    pending.push({
-      date: today, meal: 'breakfast', slot: 'drink', name: recipe.name,
-      detail: recipeDetail(recipe, fmap), recipeId: recipe.id, ...drinkMacros,
-    })
-  }
-  for (const r of extras) {
-    if (r.logged || !r.opt || skip[r.key]) continue
-    pending.push({
-      date: today, meal: 'breakfast', slot: r.key, name: r.opt.name,
-      detail: `${fmap.get(r.opt.foodId)?.name ?? '？'}${r.opt.grams}${unitOf(fmap.get(r.opt.foodId))}`, ...r.m,
-    })
-  }
-
-  function choose(group: string, id: number) {
-    const next = { ...choice, [group]: id }
-    setChoice(next)
-    localStorage.setItem(CHOICE_KEY, JSON.stringify(next))
-  }
-
-  function setEaten(key: string, eaten: boolean) {
-    const next = { date: today, keys: { ...skip, [key]: !eaten } }
+  function setDrinkIncluded(included: boolean) {
+    const next = { date: today, keys: { ...skip, drink: !included } }
     setSkipped(next)
     localStorage.setItem(SKIP_KEY, JSON.stringify(next))
   }
 
   return {
-    /** 資料載入時 pending 會偏少，完成後才能顯示。 */
-    ready: current !== undefined && recipe !== undefined && options !== undefined && (fmap.size > 0 || (!recipe && !options.length)),
-    recipe, loggedDrink, drinkLogged, drinkMacros, extras, skip, pending, logged, fmap,
-    pendingTotal: sumMacros(pending),
+    ready: current !== undefined && recipe !== undefined && (fmap.size > 0 || !recipe),
+    recipe, loggedDrink, drinkMacros, pendingDrink, logged, fmap, setDrinkIncluded,
     hasMeals: !!current?.length,
-    anyLogged: drinkLogged || extras.some((r) => r.logged),
-    choose, setEaten,
   }
 }
 

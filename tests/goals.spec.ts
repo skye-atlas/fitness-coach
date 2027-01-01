@@ -9,7 +9,7 @@ async function setDailyGoal(page: Page, from: number, to: number) {
   await goal.fill(String(to))
   await page.getByRole('button', { name: '用碳水補齊差距' }).click()
   await page.getByRole('button', { name: '儲存', exact: true }).click()
-  await expect(page.getByText('已儲存，並記入目標歷史。')).toBeVisible()
+  await expect(page.getByText('已儲存。', { exact: true })).toBeVisible()
 }
 
 test('修改每日熱量後，日誌保留當天生效的目標與最初設定', async ({ page }) => {
@@ -156,7 +156,20 @@ test('自由試算不改減脂計畫，確認轉為維持後才更新熱量與�
   await expect(page.getByRole('progressbar', { name: '今日已攝取 0，目標 1800 大卡' })).toBeVisible()
   await navigate(page, '設定')
   await expect(page.getByText('目標 56.0 kg', { exact: true })).toBeVisible()
-  await expect(page.getByText('目標歷史（2 筆）')).toBeVisible()
+  await expect(page.getByText(/目標歷史/)).toHaveCount(0)
+  // 試算不會增加紀錄，原先的基準與正式計畫仍保留。
+  const historyCount = await page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open('fitness-coach')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const count = db.transaction('goalHistory').objectStore('goalHistory').count()
+      count.onsuccess = () => resolve(count.result)
+      count.onerror = () => reject(count.error)
+      db.close()
+    }
+  }))
+  expect(historyCount).toBe(2)
   await page.getByRole('button', { name: '重新規劃目標' }).click()
   await page.getByRole('tab', { name: '維持體重' }).click()
   await page.getByRole('button', { name: '開始新階段' }).click()

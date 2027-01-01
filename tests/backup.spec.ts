@@ -428,35 +428,93 @@ test('取消匯入或早餐偏好寫入失敗時，保留全部資料與草稿�
   expect((await exportFile(page)).data).toEqual(initial.data)
 })
 
-test('換機還原同日早餐只扣已吃的優格，隔天保留偏好並重設排除項目', async ({ page, browser }) => {
-  await page.getByLabel('水果選項').selectOption({ label: '香蕉 1 根' })
-  await page.getByRole('checkbox', { name: /五穀飲品/ }).uncheck()
-  await page.getByRole('checkbox', { name: '今天有吃蛋製品' }).uncheck()
-  await page.getByRole('checkbox', { name: '今天有吃水果' }).uncheck()
-  await page.getByRole('button', { name: /我吃了，記錄早餐（1 項）/ }).tap()
-  await expect(page.getByRole('button', { name: /今日早餐已記錄/ })).toHaveAttribute('aria-expanded', 'false')
+test('換機還原舊早餐仍保留已吃的優格與偏好，隔天只預排飲品', async ({ page, browser }) => {
   await navigate(page, '設定')
   const original = await exportFile(page)
+  expect(original.data.breakfastOptions).toEqual([])
+  expect(original.data.foods).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: '水煮蛋' }),
+    expect.objectContaining({ name: '無糖希臘優格（脫脂）' }),
+    expect.objectContaining({ name: '香蕉' }),
+  ]))
+  const legacy = JSON.parse(original.buffer.toString())
+  const banana = legacy.data.foods.find((food: { name: string }) => food.name === '香蕉')
+  legacy.data.breakfastOptions = [{ id: 43, group: 'fruit', foodId: banana.id, grams: 100, name: '香蕉 1 根' }]
+  legacy.breakfast = { choice: { fruit: 43 }, skipped: { date: today, keys: { drink: true, egg: true, fruit: true } } }
+  legacy.data.mealLogs = [{
+    id: 44, date: today, meal: 'breakfast', name: '無糖希臘優格 100g', slot: 'yogurt',
+    kcal: 59, protein: 10.3, carbs: 3.6, fat: 0.4,
+  }]
   const other = await browser.newContext({ timezoneId: 'Asia/Taipei', viewport: page.viewportSize() })
   try {
     const dest = await other.newPage()
     await dest.clock.setFixedTime(new Date('2026-03-02T12:00:00+08:00'))
     await dest.goto(page.url())
     await navigate(dest, '設定')
-    await importFile(dest, original.buffer)
+    await importFile(dest, Buffer.from(JSON.stringify(legacy)))
+    const saved = await exportFile(dest)
+    expect(saved.data).toEqual(legacy.data)
+    expect(JSON.parse(saved.buffer.toString()).breakfast).toEqual(legacy.breakfast)
     await dest.reload()
     await expect(dest.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1441 kcal')
-    await expect(dest.getByRole('button', { name: /今日早餐已記錄/ })).toHaveAttribute('aria-expanded', 'false')
+    const recorded = dest.getByRole('button', { name: /今日早餐已記錄/ })
+    await expect(recorded).toHaveAttribute('aria-expanded', 'false')
+    await recorded.click()
+    await expect(dest.getByRole('checkbox', { name: /五穀飲品/ })).not.toBeChecked()
+    await expect(dest.getByRole('button', { name: '記錄早餐飲品' })).toHaveCount(0)
     await navigate(dest, '飲食')
     await expect(dest.getByRole('region', { name: '今日剩餘' })).toContainText('1441 kcal')
     await expect(dest.locator('.goal-summary')).toContainText('59 / 1500 kcal')
     await dest.clock.setFixedTime(new Date('2026-03-03T12:00:00+08:00'))
     await dest.reload()
-    await expect(dest.getByRole('checkbox', { name: '今天有吃水果' })).toBeChecked()
-    await expect(dest.getByLabel('水果選項').locator('option:checked')).toHaveText('香蕉 1 根')
+    await expect(dest.getByRole('checkbox', { name: /五穀飲品/ })).toBeChecked()
+    await expect(dest.locator('#breakfast-card').getByRole('checkbox')).toHaveCount(1)
+    await expect(dest.getByLabel('水果選項')).toHaveCount(0)
+    await expect(dest.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1500 kcal')
   } finally {
     await other.close()
   }
+})
+
+test('舊搭配食材可刪除，食譜用料仍受保護，重新匯出還原不改寫早餐歷史', async ({ page }) => {
+  const fruit = { id: 60, name: '測試水果', kcal: 65, protein: 1, carbs: 14, fat: 1 }
+  const history = { id: 61, date: yesterday, meal: 'breakfast', name: fruit.name, slot: 'fruit', kcal: 65 }
+  const legacy = {
+    ...data,
+    foods: [...data.foods, fruit],
+    breakfastOptions: [...data.breakfastOptions, { id: 62, group: 'fruit', foodId: fruit.id, grams: 100, name: '測試水果一份' }],
+    mealLogs: [...data.mealLogs, history],
+  }
+  await navigate(page, '設定')
+  await importFile(page, Buffer.from(JSON.stringify({
+    ...backup, version: 4, data: legacy, breakfast: { ...breakfast, choice: { yogurt: 43, fruit: 62 } },
+  })))
+  await navigate(page, '飲食')
+  await page.getByRole('tab', { name: '我的食譜' }).tap()
+  await page.getByRole('button', { name: '管理食材' }).tap()
+  const remove = page.getByRole('button', { name: '刪除這筆食材' })
+  await page.getByRole('button', { name: '編輯測試優格' }).tap()
+  const blocked = page.waitForEvent('dialog').then(async dialog => {
+    await dialog.dismiss()
+    expect(dialog.type()).toBe('alert')
+    expect(dialog.message()).toContain('1 份食譜')
+  })
+  await Promise.all([blocked, remove.tap()])
+  const row = page.getByRole('button', { name: '編輯測試水果' })
+  await expect(row).not.toContainText('早餐選項')
+  await row.tap()
+  const confirmed = page.waitForEvent('dialog').then(async dialog => {
+    await dialog.accept()
+    expect(dialog.type()).toBe('confirm')
+  })
+  await Promise.all([confirmed, remove.tap()])
+  await expect(page.getByText('已刪除「測試水果」。')).toBeVisible()
+  await navigate(page, '設定')
+  const saved = await exportFile(page)
+  expect(saved.data).toEqual({ ...data, mealLogs: legacy.mealLogs })
+  expect(JSON.parse(saved.buffer.toString()).breakfast).toEqual(breakfast)
+  await importFile(page, saved.buffer)
+  expect((await exportFile(page)).data.mealLogs).toEqual(legacy.mealLogs)
 })
 
 test('進階設定不接受不合理天數、熱量、負營養素或體脂比例，無效數值不寫歷史', async ({ page }) => {

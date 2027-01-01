@@ -20,7 +20,7 @@ export const test = base.extend({
     page.on('pageerror', error => errors.push(error))
     await page.clock.setFixedTime(new Date('2026-03-02T12:00:00+08:00'))
     await page.goto('/')
-    await expect(page.getByRole('button', { name: /我吃了，記錄早餐/ })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '記錄早餐飲品' })).toBeEnabled()
     await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('我看一下今天的紀錄')
     await use(page)
     expect(errors, '網頁有未處理的錯誤').toEqual([])

@@ -890,11 +890,6 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
 .home-sticker-daily .grow,
 .past-item, .home-sticker-message, .ai-items .sub, .card .note { min-width: 0; overflow-wrap: anywhere; }
 .home-sticker-daily .num { flex: none; white-space: nowrap; }
-.bf-extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-top: 4px; }
-.bf-extra .bf-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
-.bf-extra .num { grid-column: 2; grid-row: 1; }
-.bf-extra .grow { grid-column: 1 / -1; margin-left: 30px; }
-.bf-extra select { width: 100%; min-width: 0; }
 .draft-notice { gap: 6px; margin-top: 8px; }
 .draft-notice .btn, .undo-meal .btn { flex: none; min-height: 44px; }
 .undo-meal {

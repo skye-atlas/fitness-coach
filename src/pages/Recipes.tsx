@@ -148,7 +148,7 @@ export function PlanCalendar({ recipes, fmap, onEdit }: { recipes: Recipe[]; fma
   return (
     <section className="card">
       <h2>每月早餐飲品計畫</h2>
-      <p className="muted">依日曆日期固定對應，沒喝不會順延；當月沒有的日期自動略過。這裡是預定，實際喝了請在首頁記錄。</p>
+      <p className="muted">只預排早餐飲品，沒喝不會順延。喝了再到首頁或飲食日誌記錄。</p>
       <div className="day-grid" role="group" aria-label="選擇日期">
         {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
           <button

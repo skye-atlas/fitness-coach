@@ -43,7 +43,20 @@ test('首頁貼紙快捷卡在各手機寬度可點選，新增餐點可直接�
     expect(targets.every(t => t.left >= 0 && t.right <= width && t.width >= 44 && t.height >= 44)).toBe(true)
     await actions.first().tap()
     await expect(page.getByRole('button', { name: '從剪貼簿貼上 AI 回覆' })).toBeInViewport({ ratio: 1 })
-    await page.getByLabel('AI 的回覆').fill(JSON.stringify({ dishes: [{ name: '測試餐點'.repeat(10), items: [
+    const reply = page.getByLabel('AI 的回覆')
+    const layout = await page.evaluate(() => {
+      const bounds = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      return {
+        field: bounds('.ai-paste').height,
+        space: bounds('.tabs').top - bounds('.add-meal-card').bottom,
+      }
+    })
+    expect(layout.field).toBeGreaterThan(120)
+    expect(layout.space).toBeGreaterThanOrEqual(0)
+    expect(layout.space).toBeLessThan(80)
+    await reply.tap()
+    await expect(reply).toBeFocused()
+    await reply.fill(JSON.stringify({ dishes: [{ name: '測試餐點'.repeat(10), items: [
       { name: '測試原料', kcal: 190, protein: 8, carbs: 26, fat: 6 },
     ] }] }))
     const summary = page.getByText('查看完整營養比較')
@@ -53,6 +66,21 @@ test('首頁貼紙快捷卡在各手機寬度可點選，新增餐點可直接�
     await page.getByRole('button', { name: '捨棄草稿' }).tap()
     await page.getByRole('navigation').getByRole('button', { name: '首頁' }).tap()
   }
+})
+
+test('新增餐點在短視窗可直接輸入，展開使用說明後仍能切換記錄方式', async ({ page }) => {
+  await page.getByRole('button', { name: /飲食.*新增一餐/ }).tap()
+  const reply = page.getByLabel('AI 的回覆')
+  await reply.tap()
+  await page.setViewportSize({ width: 360, height: 360 })
+  await expect(reply).toBeFocused()
+  expect(await reply.evaluate(el => el.getBoundingClientRect().bottom <=
+    document.querySelector('.tabs')!.getBoundingClientRect().top)).toBe(true)
+  await page.getByText('使用說明與提示詞', { exact: true }).tap()
+  await expect(page.getByLabel('提示詞內容')).toBeVisible()
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+  await page.getByRole('button', { name: '手動輸入' }).tap()
+  await expect(page.getByLabel('名稱', { exact: true })).toBeEditable()
 })
 
 test('早餐提示顯示動態頁碼，點頁碼及小芽都能切換對應的操作', async ({ page }) => {
@@ -65,7 +93,7 @@ test('早餐提示顯示動態頁碼，點頁碼及小芽都能切換對應的�
   await expect(next).toHaveText('1 / 4 ›')
   await next.tap()
   await expect(next).toHaveText('2 / 4 ›')
-  await expect(hero).toContainText('吃了哪些就勾哪些')
+  await expect(hero).toContainText('固定早餐只包含飲品')
   await hero.getByRole('button', { name: '點小芽，聽下一個提示' }).tap()
   await expect(next).toHaveText('3 / 4 ›')
   await expect(hero.getByRole('button', { name: /排今天的課表/ })).toBeVisible()
@@ -73,5 +101,5 @@ test('早餐提示顯示動態頁碼，點頁碼及小芽都能切換對應的�
   await next.tap()
   await expect(next).toHaveText('1 / 4 ›')
   await hero.getByRole('button', { name: /記錄早餐/ }).tap()
-  await expect(page.getByRole('button', { name: /我吃了，記錄早餐/ })).toBeInViewport()
+  await expect(page.getByRole('button', { name: '記錄早餐飲品' })).toBeInViewport()
 })

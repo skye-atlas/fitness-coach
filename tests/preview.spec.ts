@@ -109,7 +109,7 @@ test('補登昨天的預覽使用當時的目標，不帶入今天更新的熱�
   await page.getByLabel('每日熱量目標 kcal').fill('1600')
   await button(page, '用碳水補齊差距').click()
   await button(page, '儲存').click()
-  await expect(page.getByText('已儲存，並記入目標歷史。')).toBeVisible()
+  await expect(page.getByText('已儲存。', { exact: true })).toBeVisible()
   await navigate(page, '飲食')
   await button(page, '前一天').tap()
   await expect(page.locator('.goal-summary')).toContainText('0 / 1500')

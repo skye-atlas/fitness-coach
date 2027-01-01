@@ -7,7 +7,7 @@ test('週日跨到週一後，運動進度含今天，每週回顧只取已結�
   }
 
   await reopenAt('2026-03-01T23:59:00')
-  await page.getByRole('button', { name: /我吃了，記錄早餐/ }).click()
+  await page.getByRole('button', { name: '記錄早餐飲品' }).click()
   await expect(page.getByRole('button', { name: /今日早餐已記錄/ })).toBeVisible()
   await navigate(page, '訓練')
   await page.getByRole('tab', { name: '有氧' }).click()

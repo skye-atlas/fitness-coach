@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon, NumInput, PageTitle, Seg } from '../components'
-import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Recipe } from '../db'
+import { db, type Food, type MealLog, type MealType, type Recipe } from '../db'
 import { useBreakfast } from '../breakfast'
 import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
@@ -9,7 +9,6 @@ import { addMeals, MealConflict, writeDayMark, RECONFIRM, type NewMeal } from '.
 import { groupDishes, newDishId, removeItems, undoRemoval, type Dish, type Removal } from '../dishes'
 import DishList from './DishList'
 import { mealDrafts, useMealDraft, type DraftIntent, type MealIntent } from '../mealDrafts'
-import IngredientField from './IngredientField'
 import DraftNotice from './DraftNotice'
 import { useFoods, useLocalDay, useSettings } from '../hooks'
 import {
@@ -48,12 +47,7 @@ export default function Diet({ initialDate, intent: first }: { initialDate?: str
       />
       {tab === 'log' && <LogTab intent={intent} foods={foods} fmap={fmap} recipes={recipes} initialDate={initialDate} />}
       {tab === 'recipes' && <RecipeTab key={editRecipeId ?? 'list'} foods={foods} fmap={fmap} recipes={recipes} initialOpenId={editRecipeId} />}
-      {tab === 'plan' && (
-        <>
-          <PlanCalendar recipes={recipes} fmap={fmap} onEdit={(id) => { setEditRecipeId(id); setTab('recipes') }} />
-          <BreakfastOptions foods={foods} />
-        </>
-      )}
+      {tab === 'plan' && <PlanCalendar recipes={recipes} fmap={fmap} onEdit={(id) => { setEditRecipeId(id); setTab('recipes') }} />}
     </>
   )
 }
@@ -292,6 +286,7 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, f
   const { recipeId, foodId, grams, portion, name, manual, manualPortion = 1 } = draft
   // 舊分頁可能暫存了已移除的「最近吃過」入口。
   const mode = replacement || draft.mode === 'history' ? 'ai' : draft.mode
+  const emptyImport = mode === 'ai' && !replacement && !state.dirty
   const context = { date, meal, logs, goals, replacing: replacement?.items }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -405,7 +400,7 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, f
   }
 
   return (
-    <section className="card add-meal-card">
+    <section className={`card add-meal-card${emptyImport ? ' meal-start' : ''}`}>
       <div className="entry-nav">
         <button type="button" onClick={() => onClose()} aria-label="返回日誌"><Icon name="previous" size={21} />返回日誌</button>
         <span>{formatDate(date)}</span>
@@ -517,52 +512,6 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, replacement, f
         <button type="button" onClick={() => update({ mode: 'recipe' })}>從食譜<span aria-hidden="true">›</span></button>
         <button type="button" onClick={() => update({ mode: 'manual' })}>手動輸入<span aria-hidden="true">›</span></button>
       </div>}
-    </section>
-  )
-}
-
-// ── 固定早餐的搭配選項 ────────────────────────────────────
-
-function BreakfastOptions({ foods }: { foods: Food[] }) {
-  const options = useLiveQuery(() => db.breakfastOptions.toArray(), []) ?? []
-  return (
-    <section className="card">
-      <h2>固定早餐搭配選項</h2>
-      <p className="muted">首頁的早餐卡片會列出這些選項，每一類當天擇一。某一類清空後就不會出現在早餐裡。</p>
-      <p className="note invalid-ingredient" role="alert">早餐選項需有名稱，用量須大於 0。無效欄位不會儲存。</p>
-      {BREAKFAST_GROUPS.map((g) => (
-        <div key={g.key}>
-          <h3>{g.label}</h3>
-          <ul className="list">
-            {options.filter((o) => o.group === g.key).map((o) => (
-              <li key={o.id} style={{ flexWrap: 'wrap' }}>
-                <IngredientField label="選項名稱" name={o.name} onSave={(name: string) => db.breakfastOptions.update(o.id, { name })} />
-                <select
-                  className="grow"
-                  aria-label="對應食材"
-                  value={o.foodId}
-                  onChange={(e) => db.breakfastOptions.update(o.id, { foodId: Number(e.target.value) })}
-                >
-                  {foods.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-                <IngredientField label="用量" grams={o.grams} onSave={(grams: number) => db.breakfastOptions.update(o.id, { grams })} />
-                <span className="muted">{unitOf(foods.find((f) => f.id === o.foodId))}</span>
-                <button className="icon-btn" aria-label={`刪除 ${o.name}`} onClick={() => db.breakfastOptions.delete(o.id)}>
-                  <Icon name="trash" size={20} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            className="btn small"
-            disabled={!foods.length}
-            onClick={() => db.breakfastOptions.add({ group: g.key, name: '新選項', foodId: foods[0].id, grams: 100 })}
-          >
-            ＋ 新增{g.label}選項
-          </button>
-        </div>
-      ))}
-      <p className="note">找不到想要的食材時，先到「食材」分頁新增，再回來這裡選。</p>
     </section>
   )
 }

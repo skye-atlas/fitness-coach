@@ -57,7 +57,7 @@ export interface MealLog {
   portion?: number
   /** 營養數值被手動覆寫過，和 detail 的食材克數不再對得起來 */
   edited?: boolean
-  /** 由固定早餐一鍵記錄寫入時標記是哪一項（drink / egg / yogurt / fruit） */
+  /** 新固定早餐只寫入 drink，舊紀錄仍保留 egg / yogurt / fruit。 */
   slot?: string
   /** 同一次 AI 貼上的料理共用；舊資料不推定批次。 */
   importId?: string
@@ -255,7 +255,7 @@ db.version(1).stores({
 })
 
 // v2：固定早餐的搭配選項（蛋製品、希臘優格、水果）
-db.version(2).stores({ breakfastOptions: '++id' }).upgrade((tx) => seedBreakfast(tx))
+db.version(2).stores({ breakfastOptions: '++id' }).upgrade((tx) => seedBreakfastFoods(tx))
 
 // v4：有氧紀錄
 db.version(4).stores({ cardioLogs: '++id, date' })
@@ -270,7 +270,7 @@ export const TABLES = [
   'foods', 'recipes', 'mealPlans', 'mealLogs', 'bodyLogs', 'exercises', 'sessions', 'settings', 'breakfastOptions', 'cardioLogs', 'goalHistory', 'dayMarks',
 ] as const
 
-/** 固定早餐除了飲品之外的搭配項目，每一類當天擇一 */
+/** 保留舊版搭配選項的資料格式，供備份與還原使用。 */
 export type BreakfastGroup = 'egg' | 'yogurt' | 'fruit'
 
 export interface BreakfastOption {
@@ -287,28 +287,21 @@ export const BREAKFAST_GROUPS: { key: BreakfastGroup; label: string }[] = [
   { key: 'fruit', label: '水果' },
 ]
 
-// 每 100g 的估算參考值；優格請改成實際產品標示
-const BREAKFAST_SEED: { group: BreakfastGroup; name: string; grams: number; food: Omit<Food, 'id'> }[] = [
-  { group: 'egg', name: '水煮蛋 1 顆', grams: 50, food: { name: '水煮蛋', kcal: 155, protein: 12.6, carbs: 1.1, fat: 10.6 } },
-  { group: 'egg', name: '茶葉蛋 1 顆', grams: 50, food: { name: '茶葉蛋', kcal: 150, protein: 13.0, carbs: 1.5, fat: 10.0 } },
-  { group: 'yogurt', name: '無糖希臘優格 100g', grams: 100, food: { name: '無糖希臘優格（脫脂）', kcal: 59, protein: 10.3, carbs: 3.6, fat: 0.4 } },
-  { group: 'fruit', name: '奇異果 1 顆', grams: 100, food: { name: '奇異果', kcal: 61, protein: 1.1, carbs: 14.7, fat: 0.5 } },
-  { group: 'fruit', name: '芭樂 半顆', grams: 150, food: { name: '芭樂', kcal: 38, protein: 0.7, carbs: 9.8, fat: 0.1 } },
-  { group: 'fruit', name: '蘋果 小型 1 顆', grams: 150, food: { name: '蘋果', kcal: 52, protein: 0.3, carbs: 13.8, fat: 0.2 } },
-  { group: 'fruit', name: '藍莓 100g', grams: 100, food: { name: '藍莓', kcal: 57, protein: 0.7, carbs: 14.5, fat: 0.3 } },
-  { group: 'fruit', name: '香蕉 1 根', grams: 100, food: { name: '香蕉', kcal: 89, protein: 1.1, carbs: 22.8, fat: 0.3 } },
+// 這些食物仍可從食材庫選用，每 100 g 的數值為估算參考值。
+const BREAKFAST_FOODS: Omit<Food, 'id'>[] = [
+  { name: '水煮蛋', kcal: 155, protein: 12.6, carbs: 1.1, fat: 10.6 },
+  { name: '茶葉蛋', kcal: 150, protein: 13.0, carbs: 1.5, fat: 10.0 },
+  { name: '無糖希臘優格（脫脂）', kcal: 59, protein: 10.3, carbs: 3.6, fat: 0.4 },
+  { name: '奇異果', kcal: 61, protein: 1.1, carbs: 14.7, fat: 0.5 },
+  { name: '芭樂', kcal: 38, protein: 0.7, carbs: 9.8, fat: 0.1 },
+  { name: '蘋果', kcal: 52, protein: 0.3, carbs: 13.8, fat: 0.2 },
+  { name: '藍莓', kcal: 57, protein: 0.7, carbs: 14.5, fat: 0.3 },
+  { name: '香蕉', kcal: 89, protein: 1.1, carbs: 22.8, fat: 0.3 },
 ]
 
 /** 新資料庫（populate）與既有資料庫升級（v2 upgrade）共用 */
-function seedBreakfast(tx: Transaction) {
-  return tx
-    .table('foods')
-    .bulkAdd(BREAKFAST_SEED.map((s) => s.food), { allKeys: true })
-    .then((ids) =>
-      tx.table('breakfastOptions').bulkAdd(
-        BREAKFAST_SEED.map((s, i) => ({ group: s.group, name: s.name, grams: s.grams, foodId: ids[i] as number })),
-      ),
-    )
+function seedBreakfastFoods(tx: Transaction) {
+  return tx.table('foods').bulkAdd(BREAKFAST_FOODS)
 }
 
 // ── 初始資料 ──────────────────────────────────────────────
@@ -458,7 +451,7 @@ db.version(3).stores({}).upgrade(async (tx) => {
 
 db.on('populate', (tx) => {
   tx.table('foods').bulkAdd(SEED_FOODS)
-  seedBreakfast(tx)
+  seedBreakfastFoods(tx)
   tx.table('recipes').bulkAdd(
     THIRTY_DAYS.map((row, i) => ({
       id: i + 1,

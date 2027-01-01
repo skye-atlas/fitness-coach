@@ -80,7 +80,7 @@ function ManualGoals({ settings }: { settings: Settings }) {
       }
       await db.settings.put({ ...settings, ...draft, ...(draft.tdee !== settings.tdee ? { tdeeSource: 'manual' as const } : {}) })
     })
-    setMsg(nutritionChanged || workoutChanged ? '已儲存，並記入目標歷史。' : '已儲存。')
+    setMsg('已儲存。')
   }
 
   return (

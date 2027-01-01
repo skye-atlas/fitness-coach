@@ -31,7 +31,7 @@ test('食材庫四欄初始留空，必須補齊才能儲存，明確的零可�
 })
 
 test('食材未填完整可只記今天的一餐，保留未知、撤銷原確認且連按不重複', async ({ page }) => {
-  await page.getByRole('button', { name: /我吃了，記錄早餐/ }).click()
+  await page.getByRole('button', { name: /記錄早餐飲品/ }).click()
   await expect(page.getByRole('button', { name: /今日早餐已記錄/ })).toBeVisible()
   await navigate(page, '飲食')
   await page.getByRole('button', { name: '標記今天已記完' }).click()

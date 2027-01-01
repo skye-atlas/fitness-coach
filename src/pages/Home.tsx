@@ -79,7 +79,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
     ? coachTips({
         draft, settings, logs, strengthDays: trainedDays.size,
         workout,
-        breakfastPending: breakfast.pending.length, dayDone,
+        breakfastDrink: breakfast.pendingDrink?.name, dayDone,
         weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
         waistDue: settings.phase === 'recomp' && !bodyLogs.some((l) => l.waist != null && l.date > addDays(today, -7) && l.date <= today),
         verdict: review.verdict,

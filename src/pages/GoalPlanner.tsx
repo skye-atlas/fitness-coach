@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { Seg, Stat } from '../components'
 import { db, type Settings } from '../db'
-import { addGoalRecord, goalRecordLabel, goalSource, tdeeSourceLabel } from '../goals'
+import { addGoalRecord, goalSource, tdeeSourceLabel } from '../goals'
 import { KCAL_PER_KG, planBasis, r0, r1, recentWeight, ymd } from '../nutrition'
 import {
   ACTIVITY, bmi, bmr, buildPlan, estimateTdee, exerciseNotes, FAT_KCAL_SHARE, FAT_PER_KG, MAX_DEFICIT, MIN_BODY_FAT, PACE, phasePreview, PROTEIN_PER_KG,
@@ -475,29 +475,6 @@ export default function GoalPlanner({ settings }: { settings: Settings }) {
       </section>
 
       {hasPlan && profile}
-      {history.length > 0 && (
-        <details className="card">
-          <summary>目標歷史（{history.length} 筆）</summary>
-          <ul className="list">
-            {history.map((h) => (
-              <li key={h.id}>
-                <div className="grow">
-                  <strong>{h.source === 'baseline' ? '最初的設定' : `${h.date} 起 · ${goalRecordLabel(h)}`}</strong>
-                  <div className="sub">
-                    {h.targetWeight > 0 && h.startWeight > 0 ? `${r1(h.startWeight)} → ${r1(h.targetWeight)} kg${h.targetBodyFat != null ? `（體脂 ${h.targetBodyFat}%）` : ''} · ` : ''}每日消耗 {h.tdee}
-                    {h.weeklyWorkoutGoal != null && <><br />每週肌力 {h.weeklyWorkoutGoal} 天{h.weeklyCardioMinutes != null && ` · 有氧 ${h.weeklyCardioMinutes} 分鐘`}</>}
-                    {h.note && <><br />{h.note}</>}
-                  </div>
-                </div>
-                <span className="num" style={{ textAlign: 'right' }}>
-                  {h.kcalGoal} kcal
-                  <div className="sub">蛋白 {h.proteinGoal} · 碳水 {h.carbGoal} · 脂肪 {h.fatGoal}</div>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </>
   )
 }

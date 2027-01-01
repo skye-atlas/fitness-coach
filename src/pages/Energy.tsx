@@ -121,7 +121,7 @@ export default function Energy({ today, logs, settings }: { today: string; logs:
       })
     })
     setPreviewing(false)
-    setMsg(`已調整：每日消耗 ${newTdee} kcal、每日熱量目標 ${next.kcal} kcal，並記入目標歷史。`)
+    setMsg(`已調整：每日消耗 ${newTdee} kcal、每日熱量目標 ${next.kcal} kcal。`)
   }
 
   return (
@@ -228,7 +228,7 @@ export default function Energy({ today, logs, settings }: { today: string; logs:
                     ))}
                   </ul>
                   {next.notes.length > 0 && <ul className="planner-notes">{next.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-                  <p className="note">{hold ? '起始日不變' : '目標體重、起始日與里程碑都不變'}，只是把熱量算得更貼近你實際的消耗。調整會記入目標歷史，過去的飲食日誌仍然對照當時的目標。</p>
+                  <p className="note">{hold ? '起始日不變' : '目標體重、起始日與里程碑都不變'}，只是把熱量算得更貼近你實際的消耗。過去的飲食日誌仍會對照當時的目標。</p>
                   <div className="row" style={{ marginTop: 10 }}>
                     <button className="btn grow" onClick={() => setPreviewing(false)}>維持目前計畫</button>
                     <button className="btn primary grow" onClick={applyAdjust}>確認調整</button>

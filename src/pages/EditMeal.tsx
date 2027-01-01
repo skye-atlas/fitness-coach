@@ -137,7 +137,7 @@ export default function EditMeal({ log, onClose, fill, gapCount, onRemove }: {
       <MacroInputs value={values} focus={fill ? MACRO_FIELDS.find(([k]) => values[k] === '')?.[0] : undefined}
         onChange={(v) => setDraft({ ...draft, typed: Object.fromEntries(Object.entries(v).filter(([k, n]) => n !== initial[k as keyof MacroText])) })} />
       {log.detail && <p className="note">{logDetail({ ...log, portion })}</p>}
-      {(log.recipeId != null || log.slot != null) && <p className="note">只會改這一筆紀錄，不會動到食譜或早餐選項。</p>}
+      {(log.recipeId != null || log.slot != null) && <p className="note">只會改這一筆紀錄，不會更動原食譜或飲品計畫。</p>}
       {error && <p className="planner-error" role="alert">{error}</p>}
       <button className="btn primary block" style={{ marginTop: 12 }} disabled={!parsed || !name.trim()} onClick={save}>儲存</button>
       {onRemove && <button type="button" className="dish-remove-item" onClick={async () => {

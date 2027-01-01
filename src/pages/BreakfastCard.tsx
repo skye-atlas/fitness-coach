@@ -1,5 +1,5 @@
 import { useImperativeHandle, useRef, useState, type Ref } from 'react'
-import type { Breakfast } from '../breakfast'
+import { isBreakfastDrink, type Breakfast } from '../breakfast'
 import { Icon, MacroStats } from '../components'
 import { db } from '../db'
 import { groupDishes } from '../dishes'
@@ -19,7 +19,7 @@ interface Props {
 
 /** 首頁與飲食日誌用同一份勾選、配方與寫入規則。 */
 export default function BreakfastCard({ today, breakfast, refresh, compact, dayDone, ref }: Props) {
-  const { recipe, loggedDrink, drinkMacros, extras, skip, pending, pendingTotal, logged, fmap, choose, setEaten } = breakfast
+  const { recipe, loggedDrink, drinkMacros, pendingDrink, logged, fmap, setDrinkIncluded } = breakfast
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const [expanded, setExpanded] = useState<boolean>()
@@ -27,17 +27,15 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
   useImperativeHandle(ref, () => ({ expand: () => setExpanded(true) }))
 
   if (!breakfast.ready) return null
-  // 日誌已有早餐明細，不再重複一列完成摘要。全部取消勾選時仍可重新挑選。
-  if (compact && (dayDone || (!recipe && !extras.length) || (breakfast.anyLogged && !pending.length))) return null
   const hasLog = logged.length > 0
-  if (dayDone && !hasLog) return null
-  const open = expanded ?? (!compact && !breakfast.hasMeals && pending.length > 0)
-  const heading = compact ? '使用固定早餐'
-    : hasLog ? '今日早餐已記錄'
-    : !recipe && !extras.length ? '未設定固定早餐'
-    : !pending.length ? '選擇固定早餐'
-    : breakfast.hasMeals ? '固定早餐' : '預定早餐'
-  const amount = hasLog && !compact ? sumMacros(logged).kcal : (compact || !breakfast.hasMeals) && pending.length ? pendingTotal.kcal : null
+  // 日誌另有早餐明細，飲品已記錄或沒有排定時不顯示額外入口。
+  if (compact && (dayDone || !recipe || loggedDrink)) return null
+  if (!hasLog && (dayDone || !recipe)) return null
+  const open = expanded ?? (!compact && !breakfast.hasMeals && !!pendingDrink)
+  const heading = compact ? '使用固定早餐飲品'
+    : !pendingDrink ? '選擇固定早餐飲品'
+    : breakfast.hasMeals ? '固定早餐飲品' : '預定早餐飲品'
+  const amount = hasLog && !compact ? sumMacros(logged).kcal : (compact || !breakfast.hasMeals) ? pendingDrink?.kcal : null
 
   function collapse() {
     setExpanded(false)
@@ -47,23 +45,21 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
     }
   }
 
-  function toggleItem(key: string, checked: boolean) {
+  function toggleDrink(checked: boolean) {
     if (today !== ymd(new Date())) return refresh()
-    setEaten(key, checked)
-    if (!checked && pending.length === 1) collapse()
+    setDrinkIncluded(checked)
+    if (!checked) collapse()
   }
 
   async function logBreakfast() {
     if (today !== ymd(new Date())) return refresh()
-    if (!breakfast.ready || !pending.length || saving) return
+    if (!breakfast.ready || !pendingDrink || saving) return
     setSaving(true)
     try {
       const reset = await db.transaction('rw', db.mealLogs, db.dayMarks, async () => {
         const existing = await db.mealLogs.where('date').equals(today).toArray()
-        const items = pending.filter((item) => !existing.some((l) => l.slot === item.slot ||
-          (item.recipeId != null && !l.slot && l.meal === 'breakfast' && l.recipeId === item.recipeId)))
-        if (today !== ymd(new Date()) || !items.length) return false
-        return addMeals(items)
+        if (today !== ymd(new Date()) || existing.some(row => isBreakfastDrink(row, pendingDrink.recipeId))) return false
+        return addMeals([pendingDrink])
       })
       if (today !== ymd(new Date())) return refresh()
       setFeedback(reset ? '已加入早餐，請重新確認今天的飲食。' : '')
@@ -90,7 +86,7 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
       </h2>
       {feedback && <p className="note" role="status">{feedback}</p>}
       <div hidden={!open} id="breakfast-detail">
-        {hasLog && !breakfast.anyLogged && <p className="note">早餐已在日誌記錄，以下只勾選尚未記錄的項目。</p>}
+        {hasLog && !loggedDrink && recipe && <p className="note">已記錄其他早餐，這裡只會加入飲品。</p>}
         {loggedDrink ? (
           <>
             <label className="bf-row">
@@ -105,8 +101,8 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
             <label className="bf-row">
               <input
                 type="checkbox"
-                checked={!skip.drink}
-                onChange={(e) => toggleItem('drink', e.target.checked)}
+                checked={!!pendingDrink}
+                onChange={(e) => toggleDrink(e.target.checked)}
               />
               <span className="grow">
                 <strong>五穀飲品</strong>
@@ -123,45 +119,16 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
               ))}
             </ul></details>
           </>
-        ) : (
-          <p className="muted">今天沒有排定飲品配方（自由選擇日）。可到「飲食 → 飲食計畫」設定。</p>
-        )}
+        ) : null}
 
-        {extras.map((r) => (
-          <div className="bf-row bf-extra" key={r.key}>
-            <label className="bf-toggle">
-              <input
-                type="checkbox"
-                aria-label={`今天有吃${r.label}`}
-                checked={!!r.logged || !skip[r.key]}
-                disabled={!!r.logged}
-                onChange={(e) => toggleItem(r.key, e.target.checked)}
-              />
-              <strong>{r.label}</strong>
-            </label>
-            <span className="grow">
-              {r.logged ? (
-                <span className="sub">{logName(r.logged)} · 已記錄</span>
-              ) : (
-                <select aria-label={`${r.label}選項`} value={r.opt?.id ?? 0} onChange={(e) => choose(r.key, Number(e.target.value))}>
-                  {r.opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              )}
-            </span>
-            <span className="num">{r0(r.logged ? r.logged.kcal : r.m.kcal)} kcal</span>
-          </div>
-        ))}
-
-        {pending.length > 0 && (
+        {pendingDrink && <>
           <div style={{ marginTop: 12 }}>
-            <MacroStats m={pendingTotal} />
+            <MacroStats m={pendingDrink} />
           </div>
-        )}
-        {pending.length > 0 && (
           <button className="btn primary block" style={{ marginTop: 12 }} disabled={saving} onClick={logBreakfast}>
-            {saving ? '記錄中…' : `我吃了，記錄早餐（${pending.length} 項）`}
+            {saving ? '記錄中…' : '記錄早餐飲品'}
           </button>
-        )}
+        </>}
         {hasLog && !compact && <p className="note">已記錄的餐點可在飲食日誌調整。</p>}
       </div>
     </section>

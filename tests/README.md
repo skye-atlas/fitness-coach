@@ -8,8 +8,8 @@
 | 2 | P0 | 校正消耗、取整結果或扣除赤字後的熱量無效時，阻擋套用並保留歷史。 | [energy](./energy.spec.ts) |
 | 3 | P1 | 以今天為基準計算本階段近七日平均。只有舊體重時，回顧引導補量測。 | [energy](./energy.spec.ts) |
 | 4 | P1 | 設定與回顧切換階段時，預覽並重設起點。同階段微調才沿用舊起點。 | [energy](./energy.spec.ts)、[goals](./goals.spec.ts) |
-| 5 | P1 | 正式進度只依實際攝取。預定早餐需記錄後才會計入。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
-| 6 | P1 | 更換排程後保留已記錄的早餐。換機還原同日選項和排除狀態，隔日重設排除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
+| 5 | P1 | 正式進度只依實際攝取。固定早餐只預排飲品，其他食材另記。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
+| 6 | P1 | 更換排程後保留已記錄的早餐。換機還原同日飲品勾選狀態，隔日依當天配方重新預排。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
 | 7 | P1 | 跨夜和回到前景時更新首頁。禁止新增、確認或匯入未來的飲食紀錄。 | [meal-flows](./meal-flows.spec.ts)、[dates](./dates.spec.ts)、[backup](./backup.spec.ts) |
 | 8 | P1 | 相同動作追加組數，舊課表不重複計數。六組只做三組時仍在訓練中。 | [player](./player.spec.ts) |
 | 9 | P1 | 棒式依秒數輸入與回看，保留先前以次數記錄的組數。 | [player](./player.spec.ts) |
@@ -25,7 +25,7 @@
 | 19 | P2 | 返回先關閉動作搜尋，保留輸入。復原組數會取消休息，有氧切頁可接續。 | [player](./player.spec.ts)、[cardio](./cardio.spec.ts) |
 | 20 | P2 | 新增餐點草稿依日期與餐別隔離，編輯依紀錄隔離。可繼續或捨棄，還原備份後清除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
 | 21 | P2 | 連續英文餐名換行，保留熱量、刪除鍵、插畫與五個導覽鍵。 | [meal-flows](./meal-flows.spec.ts)、[mobile](./mobile.spec.ts) |
-| 22 | P2 | 早餐核取方塊與標題合併為至少 44 像素高的點按區，選單獨立操作。 | [meal-flows](./meal-flows.spec.ts) |
+| 22 | P2 | 早餐飲品的核取方塊與標題共用至少 44 像素高的點按區。 | [meal-flows](./meal-flows.spec.ts) |
 | 23 | P2 | 有實際紀錄的日期跨日後自動統計，保留舊版明確排除的日期，空白日不計入。 | [confirmation](./confirmation.spec.ts)、[dates](./dates.spec.ts) |
 | 24 | P2 | 有氧計入連續紀錄，同日只算一次。伸展預覽與週統計都不計有氧負荷。 | [meal-flows](./meal-flows.spec.ts)、[cardio](./cardio.spec.ts) |
 | 25 | P2 | 手動調整後分開顯示數值來源與階段狀態，歷史仍採當時目標。 | [goals](./goals.spec.ts) |

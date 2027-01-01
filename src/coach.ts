@@ -28,8 +28,7 @@ export interface CoachInput {
   workout: TodayWorkout
   /** 含今天在內近 7 天的重訓天數 */
   strengthDays: number
-  /** 固定早餐還沒記錄、也沒取消勾選的項目數 */
-  breakfastPending: number
+  breakfastDrink?: string
   dayDone: boolean
   weighedToday: boolean
   /** 體態重組期間，超過一週沒有量腰圍 */
@@ -95,10 +94,10 @@ export function coachTips(i: CoachInput): CoachTip[] {
   }
 
   if (!i.draft && !i.dayDone && !i.logs.length) {
-    if (i.breakfastPending > 0 && currentMeal() === 'breakfast') {
+    if (i.breakfastDrink && currentMeal() === 'breakfast') {
       tips.push({
-        key: 'breakfast', title: '早餐吃了嗎？', message: `今天的固定早餐有 ${i.breakfastPending} 項，吃了就按一下記錄。`,
-        more: '吃了哪些就勾哪些，按下記錄才會計入今天的營養。', action: '記錄早餐', go: { scroll: 'breakfast-card' },
+        key: 'breakfast', title: '早餐吃了嗎？', message: `今天的飲品是「${i.breakfastDrink}」，喝了再記錄。`,
+        more: '固定早餐只包含飲品，其他餐點可以在飲食日誌新增。', action: '記錄早餐', go: { scroll: 'breakfast-card' },
       })
     } else {
       tips.push({

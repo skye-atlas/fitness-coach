@@ -48,7 +48,7 @@ test('首頁直達調整，切換自訂與補登不遺失已選課表，開始�
 
 test('組間中斷後從小芽接續訓練，完成後首頁與訓練紀錄一致', async ({ page }) => {
   // 先記早餐，讓小芽在訓練結束後能直接回報實際組數。
-  await page.getByRole('button', { name: /我吃了，記錄早餐/ }).click()
+  await page.getByRole('button', { name: '記錄早餐飲品' }).click()
   await expect(page.getByRole('button', { name: /今日早餐已記錄/ })).toBeVisible()
   await navigate(page, '訓練')
   await page.getByRole('tab', { name: '自訂訓練' }).tap()

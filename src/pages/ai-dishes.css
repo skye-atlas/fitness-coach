@@ -3,7 +3,9 @@
 .ai-meal summary { cursor: pointer; padding: 12px 0; color: var(--accent); font-weight: 700; font-size: 13px; }
 .ai-meal .ai-prompt { margin: 0; }
 .ai-meal .ai-prompt textarea { margin: 0 0 8px; }
-.ai-meal .ai-paste { display: block; margin-top: 8px; }
+.ai-reply-field { margin-top: 8px; }
+.ai-reply-field .ai-paste { display: block; }
+.ai-reply-field > span { display: none; }
 .ai-meal .ai-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-top: 8px; }
 .ai-help .ai-prompt[open] { flex-basis: 100%; }
 .ai-help .ai-prompt .note { margin: 0 0 8px; }

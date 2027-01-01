@@ -1,4 +1,3 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { NumInput } from '../components'
 import { db, type Food, type MealType, type Recipe } from '../db'
@@ -27,7 +26,7 @@ export function FoodForm(props: {
   /** 新增時預填的名稱 */
   initialName?: string
   foods: Food[]
-  /** 修改會影響到的地方，例如「3 份食譜、1 個早餐選項」 */
+  /** 修改會影響到的食譜數量 */
   impact?: string
   onSaved: (id: number) => void
   /** 只在食材庫新增時提供，食譜編輯裡不會誤寫日誌。 */
@@ -242,27 +241,36 @@ export function FoodPicker(props: { foods: Food[]; onPick: (foodId: number, amou
 
 /** 食材庫：平常只看不改，點開才編輯 */
 export default function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Recipe[] }) {
-  const options = useLiveQuery(() => db.breakfastOptions.toArray(), []) ?? []
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<number | 'new' | null>(null)
   const [msg, setMsg] = useState('')
 
+  const uses = (f: Food) => (recipe: Recipe) => recipe.items.some(item => item.foodId === f.id)
   const usage = (f: Food) => {
-    const r = recipes.filter((x) => x.items.some((it) => it.foodId === f.id)).length
-    const o = options.filter((x) => x.foodId === f.id).length
-    return { r, o, text: [r && `${r} 份食譜`, o && `${o} 個早餐選項`].filter(Boolean).join('、') }
+    const count = recipes.filter(uses(f)).length
+    return count ? `${count} 份食譜` : ''
   }
 
   async function remove(f: Food) {
-    const u = usage(f)
-    if (u.r || u.o) {
-      alert(`「${f.name}」還用在 ${u.text}，請先從那些地方移除。`)
+    const impact = usage(f)
+    if (impact) {
+      alert(`「${f.name}」還用在 ${impact}，請先從食譜移除。`)
       return
     }
-    if (confirm(`確定刪除「${f.name}」？已經寫入的飲食紀錄不受影響。`)) {
-      await db.foods.delete(f.id)
+    if (!confirm(`確定刪除「${f.name}」？已經寫入的飲食紀錄不受影響。`)) return
+    try {
+      const removed = await db.transaction('rw', db.foods, db.recipes, db.breakfastOptions, async () => {
+        if (await db.recipes.filter(uses(f)).first()) return false
+        // 同步清理指向此食材的舊早餐搭配，保留其他選項和已記錄的營養快照。
+        await db.breakfastOptions.filter(option => option.foodId === f.id).delete()
+        await db.foods.delete(f.id)
+        return true
+      })
+      if (!removed) return setMsg(`「${f.name}」已被食譜使用，請先從食譜移除。`)
       setOpenId(null)
       setMsg(`已刪除「${f.name}」。`)
+    } catch {
+      setMsg('刪除失敗，請再試一次。')
     }
   }
 
@@ -287,7 +295,7 @@ export default function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Re
 
       <ul className="list" style={{ marginTop: 10 }}>
         {list.map((f) => {
-          const u = usage(f)
+          const impact = usage(f)
           return (
             <li key={f.id} style={{ display: 'block' }}>
               {openId === f.id ? (
@@ -295,7 +303,7 @@ export default function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Re
                   <FoodForm
                     food={f}
                     foods={foods}
-                    impact={u.text}
+                    impact={impact}
                     onCancel={() => setOpenId(null)}
                     onSaved={() => { setOpenId(null); setMsg(`已儲存「${f.name}」。`) }}
                     onDelete={() => remove(f)}
@@ -309,7 +317,7 @@ export default function FoodTab({ foods, recipes }: { foods: Food[]; recipes: Re
                   </span>
                   <span className="sub">
                     每 100 {unitOf(f)} · 蛋白質 {r1(f.protein)} · 碳水 {r1(f.carbs)} · 脂肪 {r1(f.fat)}
-                    {u.text && ` · 用在 ${u.text}`}
+                    {impact && ` · 用在 ${impact}`}
                   </span>
                 </button>
               )}

@@ -39,7 +39,7 @@ test('只記午餐後，空白餐次不產生紀錄，也不會收到早餐或�
   await expect(daily.getByRole('listitem')).toHaveCount(1)
   await expect(daily).toContainText('午間餐盒')
   await expect(daily).not.toContainText(/早餐|晚餐|點心|未食用|待補/)
-  await expect(button(page, '固定早餐')).toHaveAttribute('aria-expanded', 'false')
+  await expect(button(page, '固定早餐飲品')).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('#coach-title')).toHaveText('今天想動一動嗎？')
   await expect(page.locator('.home-sticker-hero')).not.toContainText(/早餐|平均各|接下來是|記錄晚餐|kcal/)
   // 首頁只留一則主要提示，不再列出其他建議。
