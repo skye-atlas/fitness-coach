@@ -1,5 +1,5 @@
 import { db, type MealLog, type MealType } from './db'
-import { hasMacroGap, logName, macroText, sumMacros } from './nutrition'
+import { hasMacroGap, logName, macroText, sumMacros, ymd } from './nutrition'
 import { syncDayMark, writeDayMark, type NewMeal } from './meals'
 
 // 手機從區域網路開啟 HTTP 預覽時也可產生餐點識別碼。
@@ -76,7 +76,7 @@ export function removeItems(items: MealLog[]): Promise<Removal> {
     if (rows.some((row, i) => !row || row.date !== date || row.dishId !== items[i].dishId)) throw new Error('餐點內容已變更')
     await db.mealLogs.bulkDelete(ids)
     const empty = !await db.mealLogs.where('date').equals(date).count()
-    if (mark && (mark.dietDone || empty)) {
+    if (mark && (empty || (mark.dietDone && date === ymd(new Date())))) {
       delete mark.dietDone
       await writeDayMark(mark)
     }

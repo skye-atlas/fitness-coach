@@ -59,7 +59,7 @@ export default function App() {
         {tab === 'home' && <Home onNavigate={navigate} />}
         {tab === 'diet' && <Diet initialDate={param} intent={meal} />}
         {tab === 'training' && <Training intent={param} />}
-        {tab === 'body' && <Body intent={param} onOpenDay={(date) => navigate('diet', date)} />}
+        {tab === 'body' && <Body intent={param} />}
         {tab === 'settings' && <SettingsPage />}
       </main>
       <nav className="tabs" aria-label="主要導覽">

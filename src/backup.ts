@@ -5,7 +5,7 @@ import { clearMealDrafts } from './mealDrafts'
 import { parseYmd, ymd } from './nutrition'
 import { ACTIVITY } from './plan'
 
-// 第四版可單獨標記某餐未食用，當日不一定已有實吃紀錄或整天確認。
+// 相容第四版舊備份中僅含未食用標記的日期。
 const VERSION = 4
 const CHOICE = 'breakfast-choice'
 const SKIP = 'breakfast-skip'

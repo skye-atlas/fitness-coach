@@ -55,16 +55,3 @@
 .bf-compact #breakfast-detail { padding: 0 0 8px; }
 .bf-compact .bf-row .grow { min-width: 0; overflow-wrap: anywhere; }
 .bf-compact .bf-row .num { white-space: nowrap; }
-.bf-skip {
-  display: block;
-  margin: 3px auto 0;
-  padding: 0 10px;
-  min-height: 44px;
-  background: none;
-  border: 0;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}

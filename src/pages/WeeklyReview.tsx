@@ -84,8 +84,8 @@ export default function WeeklyReview({ weekly, open, onToggle, onNavigate }: {
       '飲食',
       r.diet.avgIntake != null ? `平均 ${r0(r.diet.avgIntake)} kcal` : '紀錄不足',
       r.diet.avgIntake != null
-        ? `目標 ${r0(r.diet.goal)}（${signed(r.diet.diff!, 0)}）· 確認記完 ${r.diet.completeDays} / 7 天`
-        : `確認記完 ${r.diet.completeDays} / 7 天${r.diet.partialDays ? `，${r.diet.partialDays} 天未計入` : ''}`,
+        ? `目標 ${r0(r.diet.goal)}（${signed(r.diet.diff!, 0)}）· 計入 ${r.diet.completeDays} / 7 天`
+        : `計入 ${r.diet.completeDays} / 7 天${r.diet.partialDays ? `，${r.diet.partialDays} 天未計入` : ''}`,
     ],
     [
       '訓練',

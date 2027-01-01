@@ -12,8 +12,7 @@ test('最近吃過只帶入指定餐點，不繼承確認或複製整天，重�
     await btn('加入' + meal).tap()
     await expect(page.locator('.dish-summary').filter({ hasText: name })).toBeVisible()
   }
-  await btn('標記這天已記完').tap()
-  await expect(btn('✓ 這天已記完')).toBeVisible()
+  await expect(page.getByRole('button', { name: /已記完/ })).toHaveCount(0)
   await btn('後一天').tap()
   await btn('新增午餐').tap()
   await page.getByText('最近吃過', { exact: true }).tap()

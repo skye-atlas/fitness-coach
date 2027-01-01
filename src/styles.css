@@ -607,9 +607,20 @@ main details.card>.card{padding:10px 0 0;margin:0;border:0;box-shadow:none}
 .goal-summary strong{font-size:34px;font-variant-numeric:tabular-nums}
 .goal-summary small{font-size:15px}
 .goal-summary p{margin:4px 0;font-size:13px}
+.meal-review {
+  margin: 12px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.meal-review h3 { margin: 0 0 4px; color: var(--accent); font-size: 14px; }
+.meal-review p { display: flex; flex-wrap: wrap; gap: 0 6px; margin: 0; }
+.meal-review p:only-child { font-weight: 700; }
 .meal-heading{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:10px 0}
 .meal-heading h3{margin:0;color:var(--ink)}
-.meal-heading span{margin-right:auto;font-size:12px;color:var(--muted)}
+.meal-heading span{font-size:12px;color:var(--muted)}
 .sim-results .stat{background:#493467;color:#fff8e8}
 .sim-results .stat :is(.stat-label,.stat-unit){color:#eee3ff}
 .tabs{background:#fffdf6;border-color:var(--ink)}
@@ -918,14 +929,10 @@ input[type='month']::-webkit-date-and-time-value { text-align: left; margin: 0; 
   background: var(--card); color: var(--ink); box-shadow: 3px 3px var(--ink); font-size: 14px;
 }
 .gap-tag { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 99px; background: var(--sun); color: var(--text); font-size: 11px; font-weight: 700; }
-.day-confirm label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.day-confirm label .sub { display: block; }
-.day-confirm input[type='checkbox'] { flex: none; width: 22px; height: 22px; }
-.day-confirm-older { margin-top: 12px; }
 .home-sticker-hint { margin: 10px 0 0; font-size: 12px; line-height: 1.5; }
 .home-sticker-hint button { min-height: 32px; margin-left: 4px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; }
 
 /* ── 今天的訓練狀態 ── */
 .workout-today { border-color: var(--accent); }
 .workout-today p { margin-bottom: 8px; }
-#breakfast-card, #day-confirm, #weekly-review { scroll-margin-top: 12px; }
+#breakfast-card, #weekly-review { scroll-margin-top: 12px; }

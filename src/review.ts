@@ -1,7 +1,7 @@
 import { isCardio } from './cardio'
 import type { BodyLog, CardioLog, DayMark, Exercise, GoalRecord, MealLog, Settings, WorkoutSession } from './db'
 import { goalsOn, workoutGoalsOn } from './goals'
-import { addDays, daysBetween, isPositiveFinite, KCAL_PER_KG, recentWeight } from './nutrition'
+import { addDays, daysBetween, intakeByDay, isPositiveFinite, KCAL_PER_KG, recentWeight } from './nutrition'
 import { e1rm } from './workout'
 
 /**
@@ -18,7 +18,7 @@ import { e1rm } from './workout'
 
 /** 回顧飲食用的天數：到昨天為止的 7 天（今天還沒吃完，不算） */
 const DIET_DAYS = 7
-/** 飲食至少要有幾天完整紀錄才評論攝取 */
+/** 至少要計入幾天飲食紀錄才評論攝取 */
 const MIN_DIET_DAYS = 4
 /** 體重趨勢看最近幾天；至少要幾筆、橫跨幾天 */
 const TREND_DAYS = 21
@@ -115,22 +115,13 @@ export function weeklyReview(input: {
   const from = addDays(to, -(DIET_DAYS - 1))
   const maintain = settings.phase === 'maintain'
 
-  // ── 飲食：到昨天為止的 7 天，只算使用者確認已記完的日子 ──
-  const done = new Map(input.marks.map((m) => [m.date, m.dietDone]))
-  const byDay = new Map<string, number>()
-  for (const m of input.mealLogs) {
-    if (m.date >= from && m.date <= to) byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.kcal)
-  }
-  let completeDays = 0, partialDays = 0, intakeSum = 0, goalSum = 0
+  // ── 飲食：到昨天為止的 7 天，逐日對照當時的目標 ──
+  const { byDay, partialDays } = intakeByDay(input.mealLogs, input.marks, today, from, to)
+  const completeDays = byDay.size
+  let intakeSum = 0, goalSum = 0
   for (const [date, kcal] of byDay) {
-    const goal = goalsOn(date, history, settings).kcalGoal
-    if (done.get(date) === true) {
-      completeDays += 1
-      intakeSum += kcal
-      goalSum += goal
-    } else {
-      partialDays += 1
-    }
+    intakeSum += kcal
+    goalSum += goalsOn(date, history, settings).kcalGoal
   }
   const avgIntake = completeDays ? intakeSum / completeDays : null
   const goal = completeDays ? goalSum / completeDays : goalsOn(to, history, settings).kcalGoal
@@ -213,16 +204,16 @@ export function weeklyReview(input: {
     headline = `${maintain ? '維持' : '減脂'}階段的體重紀錄累積中。`
     detail = `從 ${settings.planStartDate} 開始，至少需要 ${MIN_WEIGHS} 筆體重，第一筆和最後一筆須相隔 ${MIN_SPAN} 天以上。`
     goTo = 'body'
-  } else if (!byDay.size && !ws.length && !strengthDays) {
+  } else if (!completeDays && !partialDays && !ws.length && !strengthDays) {
     verdict = 'no-data'
     headline = '這週還沒有足夠的紀錄可以回顧。'
     detail = '先記下每天的飲食和幾次體重，下週這裡就會有內容。'
     goTo = 'diet'
   } else if (completeDays < MIN_DIET_DAYS) {
     verdict = 'need-diet'
-    headline = `過去 7 天只有 ${completeDays} 天的飲食確認記完，還不足以判斷計畫是否合適。`
+    headline = `過去 7 天只計入 ${completeDays} 天的飲食紀錄，還不足以判斷計畫是否合適。`
     detail = partialDays
-      ? `另有 ${partialDays} 天有紀錄，但還沒確認或沒記完，所以沒有計入。把紀錄補齊並確認記完，再來看進度。`
+      ? `另有 ${partialDays} 天曾標為沒記完，未計入平均。`
       : '先維持目前的計畫，把這週的飲食記完整，再來看進度。'
     goTo = 'diet'
   } else if (perWeek == null || weight == null) {
@@ -256,8 +247,8 @@ export function weeklyReview(input: {
     detail = '照目前的計畫繼續，不需要調整。'
   } else if (diff != null && diff < -NEAR_KCAL) {
     verdict = 'below-target'
-    headline = `進度比預期慢，已確認的平均攝取比目標少 ${Math.round(-diff)} kcal。`
-    detail = `過去 7 天有 ${completeDays} 天確認記完。請先核對這些日期的餐點與份量，僅憑目前紀錄還無法判斷原因。`
+    headline = `進度比預期慢，平均攝取比目標少 ${Math.round(-diff)} kcal。`
+    detail = `過去 7 天計入 ${completeDays} 天的飲食紀錄。請先核對這些日期的餐點與份量，僅憑目前紀錄還無法判斷原因。`
     goTo = 'body'
   } else if (waist && waist.change <= -WAIST_DROP && !dropped.length && perWeek <= weight * STABLE) {
     // 體重沒照預期降，但腰圍在縮小、肌力沒退步、體重也沒有明顯上升：有在重訓時常見，不該當成落後

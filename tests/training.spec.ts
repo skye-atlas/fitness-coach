@@ -1,7 +1,7 @@
 import { expect, navigate, test } from './fixtures'
 
 test('組間中斷後從小芽接續訓練，完成後首頁與訓練紀錄一致', async ({ page }) => {
-  // 先記早餐，讓小芽在訓練結束後能直接回報實際組數與下一餐。
+  // 先記早餐，讓小芽在訓練結束後能直接回報實際組數。
   await page.getByRole('button', { name: /我吃了，記錄早餐/ }).click()
   await expect(page.getByRole('button', { name: /今日早餐已記錄/ })).toBeVisible()
   await navigate(page, '訓練')
@@ -41,6 +41,7 @@ test('組間中斷後從小芽接續訓練，完成後首頁與訓練紀錄一�
   await navigate(page, '首頁')
   const coach = page.getByRole('region', { name: /練完了/ })
   await expect(coach).toContainText('今天做了 2 組')
-  await expect(coach.getByRole('button', { name: /記錄午餐/ })).toBeVisible()
+  await expect(coach).not.toContainText(/午餐|晚餐|kcal/)
+  await expect(coach.getByRole('button', { name: /查看飲食/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /繼續訓練/ })).toHaveCount(0)
 })

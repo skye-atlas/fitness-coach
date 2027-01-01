@@ -5,7 +5,7 @@ import { BREAKFAST_GROUPS, db, type Food, type MealLog, type MealType, type Reci
 import { useBreakfast } from '../breakfast'
 import { goalsOn } from '../goals'
 import { useBackClose } from '../back'
-import { addMeals, setMealSkipped, writeDayMark, RECONFIRM, type NewMeal } from '../meals'
+import { addMeals, writeDayMark, RECONFIRM, type NewMeal } from '../meals'
 import { groupDishes, removeItems, undoRemoval, type Removal } from '../dishes'
 import DishList from './DishList'
 import { useMealDraft, type MealIntent } from '../mealDrafts'
@@ -20,7 +20,7 @@ import EditMeal, { MacroInputs, parseMacros, type MacroText } from './EditMeal'
 import FoodTab from './Foods'
 import BreakfastCard from './BreakfastCard'
 import { MealShortcuts } from './MealShortcuts'
-import MealBudget from './MealBudget'
+import DailyBalance from './DailyBalance'
 import RecipeTab, { PlanCalendar } from './Recipes'
 import MealPreview, { type PreviewContext } from './MealPreview'
 
@@ -93,9 +93,8 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
   const pastGoal = goals.kcalGoal !== settings.kcalGoal
   const mark = useLiveQuery(() => db.dayMarks.get(date), [date])
   const done = mark?.date === date ? mark.dietDone : undefined
-  const skippedMeals = mark?.date === date ? mark.skippedMeals ?? [] : []
   const isToday = date === today
-  const breakfast = useBreakfast(today, isToday ? dayLogs : undefined, skippedMeals)
+  const breakfast = useBreakfast(today, isToday ? dayLogs : undefined)
   const total = sumMacros(logs)
   const gaps = logs.filter(hasMacroGap).length
 
@@ -140,8 +139,8 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
     try {
       const undo = await removeItems(items)
       setUndo(undo)
-      if (editing) closeEditor(undo.marked ? RECONFIRM : '')
-      else setFeedback(undo.marked ? RECONFIRM : '')
+      if (editing) closeEditor(undo.marked && isToday ? RECONFIRM : '')
+      else setFeedback(undo.marked && isToday ? RECONFIRM : '')
       return true
     } catch {
       if (!editing) setFeedback('刪除失敗，請再試一次。')
@@ -154,14 +153,14 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
     try {
       await undoRemoval(undo)
       setUndo(undefined)
-      setFeedback(undo.marked ? '已復原餐點與當日確認。' : '已復原餐點。')
+      setFeedback(undo.marked && isToday ? '已復原餐點與當日確認。' : '已復原餐點。')
     } catch {
       setFeedback('復原失敗，請確認日誌內容。')
     }
   }
 
   async function toggleDone() {
-    if (date > ymd(new Date())) return
+    if (date !== ymd(new Date())) return refresh()
     resetFeedback()
     try {
       await db.transaction('rw', db.dayMarks, db.mealLogs, async () => {
@@ -173,15 +172,6 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
       })
     } catch {
       setFeedback('無法更新飲食確認，請再試一次。')
-    }
-  }
-
-  async function skipMeal(meal: MealType, skipped: boolean) {
-    resetFeedback()
-    try {
-      await setMealSkipped(date, meal, skipped)
-    } catch {
-      setFeedback('無法更新餐次，請再試一次。')
     }
   }
 
@@ -200,7 +190,7 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
       {!adding && !editing && <section className="card diet-journal">
         <div className="row between" style={{ marginBottom: 10 }}>
           <button className="btn small date-nav" onClick={() => move(-1)} aria-label="前一天"><Icon name="previous" size={22} /></button>
-          <div className="diary-date"><strong>{formatDate(date)}</strong>{done && <span>已確認</span>}</div>
+          <div className="diary-date"><strong>{formatDate(date)}</strong>{isToday && done && <span>已確認</span>}</div>
           <button className="btn small date-nav" disabled={date >= today} onClick={() => move(1)} aria-label="後一天"><Icon name="next" size={22} /></button>
         </div>
         <div className="goal-summary">
@@ -214,53 +204,47 @@ function LogTab({ initialDate, intent, ...shared }: LogProps) {
           </div>
         </div>
         {gaps > 0 && <p className="note" style={{ marginTop: 0 }}>有 {gaps} 筆營養資料待補填，合計只算已知的部分。</p>}
-        {isToday && dayLogs && <MealBudget today={today} goals={goals} logs={logs} breakfast={breakfast} onAdd={openMeal} />}
+        {isToday && dayLogs && <DailyBalance goals={goals} logs={logs} done={!!done && logs.length > 0} />}
         {pastGoal && <p className="note">這是當時生效的目標，和現在的 {settings.kcalGoal} kcal 不同。</p>}
         {MEAL_ORDER.map(mt => {
           const items = logs.filter(l => l.meal === mt)
           const label = MEAL_LABEL[mt]
-          const skipped = !items.length && skippedMeals.includes(mt)
           return <section key={date + mt} className="meal-section" aria-label={label}>
             <div className="meal-heading">
               <h3>{label}</h3>
-              <span>{items.length ? r0(sumMacros(items).kcal) + ' kcal' : skipped ? '本餐未食用' : '尚未記錄'}</span>
-              {!items.length && <button type="button" className="skip-meal" aria-pressed={skipped}
-                aria-label={(skipped ? '取消' : '標記') + label + '未食用'} onClick={() => skipMeal(mt, !skipped)}>
-                {skipped ? '取消' : '沒吃'}
-              </button>}
+              {items.length > 0 && <span>{r0(sumMacros(items).kcal)} kcal</span>}
               <button className="btn small" aria-label={'新增' + label} onClick={() => openMeal(mt)}>＋ 新增</button>
             </div>
-            {mt === 'breakfast' && isToday && dayLogs && !skipped && <BreakfastCard compact today={today} breakfast={breakfast} refresh={refresh} dayDone={!!done} />}
+            {mt === 'breakfast' && isToday && dayLogs && <BreakfastCard compact today={today} breakfast={breakfast} refresh={refresh} dayDone={!!done} />}
             <DishList dishes={groupDishes(items)} onRemove={remove}
               onEdit={id => { setFormDate(date); setEditId(id); resetFeedback() }}
               onChange={message => { resetFeedback(); setFeedback(message) }} />
           </section>
         })}
-        {!logs.length && !skippedMeals.length && <p className="muted" style={{ marginTop: 10 }}>這天還沒有紀錄。</p>}
-        {logs.length > 0 && (
+        {!logs.length && <p className="muted" style={{ marginTop: 10 }}>這天還沒有紀錄。</p>}
+        {!isToday && done === false && <p className="note">這天曾標為沒記完，未納入統計。</p>}
+        {isToday && logs.length > 0 && (
           <div className="day-done">
             <button
               type="button" className={`btn block${done ? ' on' : ' primary'}`} aria-pressed={!!done}
               onClick={toggleDone}
             >
-              {done ? `✓ ${isToday ? '今天' : '這天'}已記完` : `標記${isToday ? '今天' : '這天'}已記完`}
+              {done ? '✓ 今天已記完' : '標記今天已記完'}
             </button>
             <span className="sub">
               {done
-                ? '已納入每週回顧與每日消耗推算。再按一次可取消確認。'
-                : done === false
-                  ? '你標過這天沒記完，不會計入推算。補齊後再按一下即可。'
-                  : total.kcal < goals.kcalGoal * PARTIAL_RATIO
-                    ? '目前不到目標的六成，確定沒有漏記再按。沒確認的日子不會計入推算。'
-                    : '確認後將納入每週回顧與每日消耗推算。'}
+                ? '已完成今天的飲食紀錄。再按一次可取消。'
+                : total.kcal < goals.kcalGoal * PARTIAL_RATIO
+                  ? '目前不到目標的六成，可以再核對餐點與份量。'
+                  : '隔天會自動統計今天記下的餐點。'}
             </span>
           </div>
         )}
       </section>}
-      {adding && <AddMeal skippedMeals={skippedMeals} key={date + adding} date={date} meal={adding} logs={logs} goals={goals} {...shared} onMeal={setAdding} onClose={closeEditor} />}
+      {adding && <AddMeal key={date + adding} date={date} meal={adding} logs={logs} goals={goals} {...shared} onMeal={setAdding} onClose={closeEditor} />}
       {undo && undo.items[0].date === date && (
         <div className="undo-meal" role="status">
-          <span>已刪除{MEAL_LABEL[undo.items[0].meal]}的 {undo.items.length} 項紀錄。{undo.marked && '當日需重新確認。'}</span>
+          <span>已刪除{MEAL_LABEL[undo.items[0].meal]}的 {undo.items.length} 項紀錄。{undo.marked && isToday && '已取消今天的確認。'}</span>
           <button className="btn small" onClick={restore}>復原刪除</button>
         </div>
       )}
@@ -274,7 +258,7 @@ interface AddProps extends Shared, PreviewContext {
   onClose: (message?: string) => void
 }
 
-function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, skippedMeals, onMeal, onClose }: AddProps) {
+function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, onMeal, onClose }: AddProps) {
   const state = useMealDraft('add:' + date + ':' + meal, {
     mode: 'ai' as 'ai' | 'history' | 'manual' | 'recipe' | 'food',
     name: '', estimated: false, manual: NO_MACROS, manualPortion: 1, recipeId: 0, foodId: 0, grams: 100, portion: 1,
@@ -282,7 +266,7 @@ function AddMeal({ foods, fmap, recipes, date, meal, logs, goals, skippedMeals, 
   }, 'mode')
   const { draft, setDraft } = state
   const { mode, recipeId, foodId, grams, portion, name, manual, manualPortion = 1 } = draft
-  const context = { date, meal, logs, goals, skippedMeals }
+  const context = { date, meal, logs, goals }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const busy = useRef(false)

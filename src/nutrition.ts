@@ -157,9 +157,9 @@ export interface Calibration {
   weighDays: number
   /** 視窗內第一筆與最後一筆體重相隔幾天 */
   spanDays: number
-  /** 記錄完整、計入推算的天數 */
+  /** 有餐點紀錄且計入推算的天數 */
   loggedDays: number
-  /** 有紀錄但沒有確認記完、沒計入的天數 */
+  /** 有餐點紀錄但未計入推算的天數 */
   partialDays: number
   windowDays: number
   avgIntake?: number
@@ -173,64 +173,44 @@ export const CAL_MIN = { weighDays: 6, spanDays: 14, loggedDays: 14 }
 /** 反推每日消耗時往回看的天數（含今天） */
 export const CAL_WINDOW = 28
 
-/** 一天的攝取低於當天目標的這個比例時，提醒可能有漏記。只用來提醒與預先勾選，不決定是否計入 */
+/** 攝取低於當天目標的這個比例時，提醒可能有漏記，不決定是否計入統計 */
 export const PARTIAL_RATIO = 0.6
 
-export interface UnconfirmedDay {
-  date: string
-  kcal: number
-  meals: Set<MealLog['meal']>
-}
-
 /**
- * 有飲食紀錄、但使用者還沒回答「記完了嗎」的日子，新到舊；不含今天（今天還沒過完）。
- * 完整與否一律由使用者確認：只記了早餐和午餐的日子如果也算進去，平均攝取會被拉低，
- * 反推出的每日消耗跟著偏低，接著就會建議吃更少。
+ * 只從實際餐點建立每日攝取，整天空白不算 0 kcal。
+ * 過去的紀錄自動計入，保留舊版明確排除的日期。今天尚未結束，須標記記完才計入。
  */
-export function unconfirmedDays(mealLogs: MealLog[], marks: DayMark[], today: string): UnconfirmedDay[] {
-  const from = addDays(today, -(CAL_WINDOW - 1))
-  const answered = new Set(marks.filter((m) => m.dietDone != null).map((m) => m.date))
-  const days = new Map<string, UnconfirmedDay>()
-  for (const l of mealLogs) {
-    if (l.date < from || l.date >= today || answered.has(l.date)) continue
-    const d = days.get(l.date) ?? { date: l.date, kcal: 0, meals: new Set() }
-    d.kcal += l.kcal
-    d.meals.add(l.meal)
-    days.set(l.date, d)
+export function intakeByDay(mealLogs: MealLog[], marks: DayMark[], today: string, from: string, to: string) {
+  const done = new Map(marks.map((mark) => [mark.date, mark.dietDone]))
+  const byDay = new Map<string, number>()
+  const excluded = new Set<string>()
+  for (const { date, kcal } of mealLogs) {
+    if (date < from || date > to || date > today) continue
+    if (date === today ? done.get(date) !== true : done.get(date) === false) {
+      excluded.add(date)
+      continue
+    }
+    byDay.set(date, (byDay.get(date) ?? 0) + kcal)
   }
-  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date))
+  return { byDay, partialDays: excluded.size }
 }
 
 /**
  * 用最近 28 天的體重趨勢（線性迴歸斜率）與平均攝取熱量反推 TDEE。
  * 資料不足時不給數字，避免被水分波動誤導。
  */
-export function calibrateTdee(
-  bodyLogs: BodyLog[], mealLogs: MealLog[], today: string,
-  /** 某一天是否由使用者確認已記完；沒確認的不計入 */
-  complete: (date: string) => boolean,
-): Calibration {
+export function calibrateTdee(bodyLogs: BodyLog[], mealLogs: MealLog[], today: string, marks: DayMark[]): Calibration {
   const windowDays = CAL_WINDOW
   const from = addDays(today, -(windowDays - 1))
   const ws = bodyLogs.filter((l) => l.weight != null && l.date >= from && l.date <= today)
-  const byDay = new Map<string, number>()
-  for (const m of mealLogs) {
-    if (m.date >= from && m.date <= today) byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.kcal)
-  }
-  let partialDays = 0
-  for (const date of [...byDay.keys()]) {
-    if (!complete(date)) {
-      byDay.delete(date)
-      partialDays += 1
-    }
-  }
+  const { byDay, partialDays } = intakeByDay(mealLogs, marks, today, from, today)
   const spanDays = ws.length ? daysBetween(ws[0].date, ws[ws.length - 1].date) : 0
   const base = { weighDays: ws.length, spanDays, loggedDays: byDay.size, partialDays, windowDays }
   if (ws.length < CAL_MIN.weighDays || spanDays < CAL_MIN.spanDays) {
     return { ok: false, reason: `需要至少 ${CAL_MIN.weighDays} 次體重紀錄，且橫跨 ${CAL_MIN.spanDays} 天以上。`, ...base }
   }
   if (byDay.size < CAL_MIN.loggedDays) {
-    return { ok: false, reason: `需要至少 ${CAL_MIN.loggedDays} 天確認記完的飲食紀錄。`, ...base }
+    return { ok: false, reason: `需要至少 ${CAL_MIN.loggedDays} 天的飲食紀錄才能推算。`, ...base }
   }
   const xs = ws.map((l) => daysBetween(from, l.date))
   const ys = ws.map((l) => l.weight!)

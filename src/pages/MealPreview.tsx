@@ -1,4 +1,4 @@
-import { gramsLeft, mealBudget, MIN_MEAL_KCAL } from '../budget'
+import { gramsLeft } from '../balance'
 import type { MealLog, MealType } from '../db'
 import type { DayGoals } from '../goals'
 import { r0, sumMacros, ymd, type PartialMacros } from '../nutrition'
@@ -9,7 +9,6 @@ export interface PreviewContext {
   meal: MealType
   logs: MealLog[]
   goals: DayGoals
-  skippedMeals?: MealType[]
 }
 
 const FIELDS = [
@@ -34,16 +33,16 @@ function display(value: number | undefined, unit: string) {
 }
 
 /** 只讀取所選日期的實際紀錄。試算項目就是將要送出的餐點，未確認的固定早餐不會自動算進來。 */
-export default function MealPreview({ date, meal, logs, goals, items, skippedMeals }: PreviewContext & { items: PartialMacros[] }) {
+export default function MealPreview({ date, logs, goals, items }: PreviewContext & { items: PartialMacros[] }) {
   const before = totals(logs)
   const addition = totals(items)
   const after = totals([...logs, ...items])
-  const { kcal, protein, meals } = mealBudget(goals, logs, items, skippedMeals)
+  const kcal = goals.kcalGoal - after.kcal
+  const protein = after.protein == null ? null : goals.proteinGoal - after.protein
   const today = date === ymd(new Date())
-  const dinner = today && meal === 'lunch' && meals.includes('dinner') && kcal >= MIN_MEAL_KCAL
   const energy = Math.abs(kcal) < 0.5 ? '熱量接近目標'
     : kcal < 0 ? `超出目標 ${r0(-kcal)} kcal`
-    : `${dinner ? '晚餐參考' : today ? '今日剩餘' : '當日剩餘'} ${r0(kcal)} kcal`
+    : `${today ? '今日剩餘' : '當日剩餘'} ${r0(kcal)} kcal`
   const proteinTip = protein == null ? '蛋白質待補填' : protein <= 0 ? '蛋白質達標' : '蛋白質還差 ' + gramsLeft(protein)
   return (
     <section className="meal-preview" aria-label="加入這份餐點後">

@@ -176,11 +176,11 @@ export interface GoalRecord {
   note?: string
 }
 
-/** 每天的標記：飲食是否記完。true 已記完（才計入每日消耗的推算）、false 使用者表示沒記完、沒有標記則是還沒回答 */
+/** true 代表主動結束今天的紀錄。過去有飲食紀錄的日子自動計入，舊版明確標為 false 的日子除外。 */
 export interface DayMark {
   date: string // YYYY-MM-DD
   dietDone?: boolean
-  /** 明確沒吃的餐次，只作為日誌與提醒狀態，不產生熱量紀錄。 */
+  /** 相容舊備份。未記錄的餐次不需額外標記。 */
   skippedMeals?: MealType[]
 }
 

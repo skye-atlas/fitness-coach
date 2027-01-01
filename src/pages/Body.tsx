@@ -1,17 +1,15 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { Bar, Icon, LineChart, NumInput, PageTitle, Seg, Stat, type Series } from '../components'
-import { db, type BodyLog, type MealLog, type Settings } from '../db'
-import { useSettings } from '../hooks'
+import { db, type BodyLog, type Settings } from '../db'
+import { useLocalDay, useSettings } from '../hooks'
 import { addGoalRecord, goalSource, tdeeSourceLabel } from '../goals'
-import DayConfirm from './DayConfirm'
-import { addDays, CAL_MIN, calibrateTdee, daysBetween, isPositiveFinite, KCAL_PER_KG, movingAverage, r0, r1, recentWeight, ymd } from '../nutrition'
+import { addDays, CAL_MIN, CAL_WINDOW, calibrateTdee, daysBetween, isPositiveFinite, KCAL_PER_KG, movingAverage, r0, r1, recentWeight, ymd } from '../nutrition'
 import { buildPlan, milestones } from '../plan'
 
-export default function Body({ onOpenDay, intent }: { onOpenDay: (date: string) => void; intent?: string }) {
-  const today = ymd(new Date())
+export default function Body({ intent }: { intent?: string }) {
+  const { day: today } = useLocalDay()
   const logs = useLiveQuery(() => db.bodyLogs.where('date').belowOrEqual(today).toArray(), [today]) ?? []
-  const mealLogs = useLiveQuery(() => db.mealLogs.toArray(), []) ?? []
   const settings = useSettings()
   const [tab, setTab] = useState<'overview' | 'energy'>(intent === 'energy' ? 'energy' : 'overview')
 
@@ -27,8 +25,7 @@ export default function Body({ onOpenDay, intent }: { onOpenDay: (date: string) 
         <Overview today={today} logs={logs} settings={settings} measure={intent === 'measure'} />
       ) : (
         <>
-          <DayConfirm onOpenDay={onOpenDay} />
-          <Energy today={today} logs={logs} mealLogs={mealLogs} settings={settings} />
+          <Energy today={today} logs={logs} settings={settings} />
           <Simulator latest={[...logs].reverse()} settings={settings} />
         </>
       )}
@@ -243,20 +240,28 @@ function Overview({ today, logs, settings, measure }: { today: string; logs: Bod
 
 // ── 能量分析 ─────────────────────────────────────────────
 
-function Energy({ today, logs, mealLogs, settings }: { today: string; logs: BodyLog[]; mealLogs: MealLog[]; settings: Settings }) {
-  const marks = useLiveQuery(() => db.dayMarks.toArray(), []) ?? []
+function Energy({ today, logs, settings }: { today: string; logs: BodyLog[]; settings: Settings }) {
+  // 舊紀錄可能明確排除某天，餐點與標記都載入後才推算。
+  const diet = useLiveQuery(async () => {
+    const from = addDays(today, -(CAL_WINDOW - 1))
+    const [mealLogs, marks] = await Promise.all([
+      db.mealLogs.where('date').between(from, today, true, true).toArray(),
+      db.dayMarks.where('date').between(from, today, true, true).toArray(),
+    ])
+    return { mealLogs, marks }
+  }, [today])
   const history = useLiveQuery(() => db.goalHistory.toArray(), []) ?? []
   const [previewing, setPreviewing] = useState(false)
   const [msg, setMsg] = useState('')
 
-  const doneMap = new Map(marks.map((m) => [m.date, m.dietDone]))
-  const cal = calibrateTdee(logs, mealLogs, today, (date) => doneMap.get(date) === true)
+  if (!diet) return null
+  const cal = calibrateTdee(logs, diet.mealLogs, today, diet.marks)
   const newTdee = cal.ok ? Math.round(cal.tdee! / 10) * 10 : settings.tdee
   const tdeeGap = newTdee - settings.tdee
   const ready: [label: string, have: number, need: number, unit: string][] = [
     ['體重紀錄', cal.weighDays, CAL_MIN.weighDays, '筆'],
     ['體重紀錄的時間跨度', cal.spanDays, CAL_MIN.spanDays, '天'],
-    ['確認記完飲食的天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
+    ['計入的飲食天數', cal.loggedDays, CAL_MIN.loggedDays, '天'],
   ]
 
   // 採用推算值後的熱量與營養素：目標和速度不變，只換每日消耗重算
@@ -294,7 +299,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
 
   async function applyAdjust() {
     if (!canAdjust || !previewing || tdeeGap === 0) return
-    const note = `近 ${cal.windowDays} 天：${cal.loggedDays} 天完整飲食紀錄，平均攝取 ${r0(cal.avgIntake!)} kcal，體重每週 ${signed(cal.kgPerWeek!, 2)} kg`
+    const note = `近 ${cal.windowDays} 天計入 ${cal.loggedDays} 天飲食紀錄，平均攝取 ${r0(cal.avgIntake!)} kcal，體重每週 ${signed(cal.kgPerWeek!, 2)} kg`
     await db.transaction('rw', db.settings, db.goalHistory, async () => {
       await addGoalRecord({
         date: today, kcalGoal: next.kcal, proteinGoal: next.protein, carbGoal: next.carbs, fatGoal: next.fat, tdee: newTdee,
@@ -319,7 +324,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
       </div>
       <p className="note">
         「目前採用」是計畫用來算熱量目標的每日消耗，來源是{tdeeSourceLabel(settings)}；每日攝取目標的來源是{goalSource(settings, history).label}。
-        「依紀錄推算」是用近 {cal.windowDays} 天的實際飲食和體重變化反推的，比公式更貼近你自己。
+        「依紀錄推算」根據近 {cal.windowDays} 天的飲食紀錄與體重變化估算。跨日後有記錄的日子會自動計入，漏記可能讓推算偏低。
         攝取目標低於每日消耗的部分就是計畫的赤字（目前 {r0(Math.max(0, settings.tdee - settings.kcalGoal))} kcal）。
       </p>
 
@@ -335,8 +340,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
       ))}
       {cal.partialDays > 0 && (
         <p className="note">
-          另有 {cal.partialDays} 天有紀錄，但還沒確認記完或標成沒記完，所以沒有計入。
-          確認沒有漏記的話，到飲食日誌把那天標記為「已記完」即可。
+          另有 {cal.partialDays} 天未計入，包括今天尚未記完或過去曾標為沒記完的日期。
         </p>
       )}
 
@@ -390,7 +394,7 @@ function Energy({ today, logs, mealLogs, settings }: { today: string; logs: Body
         </>
       ) : cal.invalidEnergy || cal.ok ? (
         <p className="planner-error" role="alert">
-          {cal.reason ?? plan?.error ?? '調整後的熱量或營養數值無效。'}已保留原計畫。請核對近 {cal.windowDays} 天的體重、飲食熱量及已確認的日期。
+          {cal.reason ?? plan?.error ?? '調整後的熱量或營養數值無效。'}已保留原計畫。請核對近 {cal.windowDays} 天的體重、飲食熱量及紀錄日期。
         </p>
       ) : (
         <p className="muted" style={{ marginTop: 10 }}>資料還不夠，暫時維持目前採用的數值。{cal.reason}沒記錄飲食的日子不會被當成 0 kcal，只是不計入。</p>

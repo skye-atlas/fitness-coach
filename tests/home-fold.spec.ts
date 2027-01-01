@@ -1,6 +1,8 @@
 import { expect, navigate, test } from './fixtures'
 
 test('首頁只顯示實吃，從小芽可打開收合的早餐，儲存後變回摘要', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-02T08:00:00+08:00'))
+  await page.reload()
   const nutrition = page.getByRole('region', { name: '今日營養' })
   const card = page.locator('#breakfast-card')
   const scheduled = card.getByRole('button', { name: /預定早餐/ })
@@ -27,9 +29,12 @@ test('首頁只顯示實吃，從小芽可打開收合的早餐，儲存後變�
   await expect(save).toHaveCount(0)
 })
 
-test('首頁略過早餐後，日誌可直接修改選擇並確認，歷史不顯示今日早餐', async ({ page }) => {
+test('逐項取消勾選後，日誌可直接修改選擇並確認，歷史不顯示今日早餐', async ({ page }) => {
   const card = page.locator('#breakfast-card')
-  await card.getByRole('button', { name: '今天略過固定早餐' }).tap()
+  await expect(card.getByRole('button', { name: /略過/ })).toHaveCount(0)
+  for (const name of [/五穀飲品/, '今天有吃蛋製品', '今天有吃水果', '今天有吃希臘優格']) {
+    await card.getByRole('checkbox', { name }).uncheck()
+  }
   await expect(card.getByRole('button', { name: '選擇固定早餐' })).toHaveAttribute('aria-expanded', 'false')
   await navigate(page, '飲食')
   const useBreakfast = card.getByRole('button', { name: /使用固定早餐/ })
@@ -94,6 +99,7 @@ test('首頁分別呈現營養素未知、明確的零與已知小計', async ({
   await expect(protein).toContainText('待補填')
   await expect(protein).not.toContainText('0 / 110')
   await expect(fat).toContainText('0 / 50 g')
+  await page.getByRole('button', { name: '固定早餐', exact: true }).tap()
   await page.getByRole('button', { name: /我吃了，記錄早餐/ }).tap()
   await expect(protein).toContainText('已知 50 / 110 g')
   await expect(fat).toContainText('14 / 50 g')

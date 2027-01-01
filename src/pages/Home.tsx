@@ -7,12 +7,10 @@ import { useBreakfast } from '../breakfast'
 import { db, type MealLog, type MealType } from '../db'
 import { currentMeal, type MealIntent } from '../mealDrafts'
 import { useLocalDay } from '../hooks'
-import { mealBudget } from '../budget'
 import { groupDishes } from '../dishes'
-import { nextRecordMeal, coachTips, type CoachTip } from '../coach'
+import { coachTips, type CoachTip } from '../coach'
 import { goalSource } from '../goals'
 import { todayWorkout } from '../workout'
-import DayConfirm from './DayConfirm'
 import BreakfastCard, { type BreakfastHandle } from './BreakfastCard'
 import WeeklyReview, { useWeeklyReview } from './WeeklyReview'
 import {
@@ -43,8 +41,7 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   const { review, data: reviewData, settings } = weekly
   const todayLogs = useLiveQuery(() => db.mealLogs.where('date').equals(today).toArray(), [today])
   const logs = todayLogs ?? []
-  const skippedMeals = reviewData?.marks.find(m => m.date === today)?.skippedMeals ?? []
-  const breakfast = useBreakfast(today, todayLogs, skippedMeals)
+  const breakfast = useBreakfast(today, todayLogs)
   const dishes = groupDishes(logs)
   // 「這一週」一律指含今天在內的最近 7 天，和每週回顧一致；用週一歸零的話，週一早上會顯示本週什麼都沒做
   const monday = addDays(today, -6)
@@ -74,18 +71,15 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
   }
   // 小芽的提示：資料都讀到才判斷，避免先閃過一個不對的提示
   const ready = reviewData != null && review != null && breakfast.ready
-  const marks = new Map(reviewData?.marks.map((m) => [m.date, m.dietDone]))
-  const dayDone = logs.length > 0 && marks.get(today) === true
+  const dayDone = logs.length > 0 && reviewData?.marks.find(m => m.date === today)?.dietDone === true
   const mealsOpen = showMeals ?? !dayDone
   const reviewOpen = showReview ?? (review?.verdict === 'reached' || review?.verdict === 'too-fast')
   const workout = todayWorkout(reviewData?.sessions ?? [], today)
-  const yesterday = addDays(today, -1)
   const tips: CoachTip[] = ready
     ? coachTips({
         settings, logs, strengthDays: trainedDays.size,
-        workout, budget: mealBudget(settings, logs, [], skippedMeals),
+        workout,
         breakfastPending: breakfast.pending.length, dayDone,
-        yesterdayPending: marks.get(yesterday) == null && reviewData.mealLogs.some((l) => l.date === yesterday),
         weighedToday: bodyLogs.some((l) => l.date === today && l.weight != null),
         verdict: review.verdict,
       })
@@ -125,15 +119,13 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
       </section>
 
       <section className="home-sticker-actions" aria-label="快速記錄">
-        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: nextRecordMeal(skippedMeals) ?? currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
+        <button className="home-sticker-action food" onClick={() => onNavigate('diet', today, { add: currentMeal() })}><Icon name="diet" size={48} /><strong>飲食</strong><small>新增一餐</small></button>
         <button className="home-sticker-action training" onClick={() => onNavigate('training', workout.status === 'active' ? 'continue' : undefined)}>
           <Icon name="training" size={48} /><strong>訓練</strong>
           <small>{workout.status === 'done' ? `已完成 ${workout.sets} 組` : workout.status === 'active' ? '繼續訓練' : '記錄組數'}</small>
         </button>
         <button className="home-sticker-action body" onClick={() => onNavigate('body')}><Icon name="body" size={48} /><strong>體態</strong><small>觀察趨勢</small></button>
       </section>
-
-      <DayConfirm onOpenDay={(date) => onNavigate('diet', date)} />
 
       <section className="home-sticker-nutrition" aria-label="今日營養">
         <div className="home-sticker-nutrition-head"><h2>{dayDone ? '今日營養總結' : '今天吃得如何？'}</h2><StickerRing value={total.kcal} max={settings.kcalGoal} /></div>
@@ -188,8 +180,9 @@ function Today({ onNavigate, today, refresh }: HomeProps & { today: string; refr
           </button>
         </h2>
         <ul className="list" id="daily-meal-list" hidden={!mealsOpen}>
+          {!logs.length && <li className="muted">今天還沒有飲食紀錄。</li>}
           {MEAL_ORDER.map((meal) => (
-            <MealRow key={meal} skipped={skippedMeals.includes(meal)} label={MEAL_LABEL[meal]} logs={logs.filter((l) => l.meal === meal)} />
+            <MealRow key={meal} label={MEAL_LABEL[meal]} logs={logs.filter((l) => l.meal === meal)} />
           ))}
         </ul>
       </section>
@@ -260,14 +253,15 @@ function StickerRing({ value, max }: { value: number; max: number }) {
   )
 }
 
-function MealRow({ label, logs, skipped }: { label: string; logs: MealLog[]; skipped: boolean }) {
+function MealRow({ label, logs }: { label: string; logs: MealLog[] }) {
+  if (!logs.length) return null
   return (
     <li>
       <div className="grow">
         <strong>{label}</strong>
-        <div className="sub">{logs.length ? groupDishes(logs).map(d => d.name).join('、') : skipped ? '本餐未食用' : '尚未記錄'}</div>
+        <div className="sub">{groupDishes(logs).map(d => d.name).join('、')}</div>
       </div>
-      <span className="num">{logs.length ? `${r0(sumMacros(logs).kcal)} kcal` : '—'}</span>
+      <span className="num">{r0(sumMacros(logs).kcal)} kcal</span>
     </li>
   )
 }

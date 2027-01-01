@@ -1,52 +1,62 @@
 import { expect, navigate, test } from './fixtures'
 
-test('批次確認清楚區分未回答、略過與計入，可復原後改選', async ({ page }) => {
-  // 三餐都記了，目標 1500。600 不預勾，1200 預勾。
+test('昨日和更早的飲食自動計入，保留舊版明確排除的日期，不再逐日詢問', async ({ page }) => {
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('fitness-coach')
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const db = request.result
-      const tx = db.transaction('mealLogs', 'readwrite')
-      for (const [date, kcal] of [['2026-02-28', 200], ['2026-02-27', 400]]) {
-        for (const meal of ['breakfast', 'lunch', 'dinner']) {
-          tx.objectStore('mealLogs').add({ date, meal, name: '合成餐點', kcal })
-        }
+      const tx = db.transaction(['mealLogs', 'dayMarks'], 'readwrite')
+      for (const [date, kcal] of [['2026-03-01', 400], ['2026-02-28', 600], ['2026-02-27', 800]]) {
+        tx.objectStore('mealLogs').add({ date, meal: 'lunch', name: '飯盒', kcal })
       }
+      tx.objectStore('dayMarks').put({ date: '2026-02-28', dietDone: true })
+      tx.objectStore('dayMarks').put({ date: '2026-02-27', dietDone: false })
       tx.oncomplete = () => { db.close(); resolve() }
       tx.onabort = () => { db.close(); reject(tx.error) }
     }
   }))
   await page.reload()
-  const card = page.locator('#day-confirm')
-  const lower = card.getByRole('checkbox', { name: /2月28日/ })
-  const higher = card.getByRole('checkbox', { name: /2月27日/ })
-  await expect(card).toContainText(/三餐.*60%/)
-  await expect(lower).not.toBeChecked()
-  await expect(higher).toBeChecked()
-  const submit = card.getByRole('button', { name: '計入 1 天、略過 1 天' })
-  await expect(submit).toBeVisible()
-  await card.getByRole('button', { name: '稍後回答' }).click()
-  await expect(submit).not.toBeVisible()
-  await page.reload()
-  await expect(submit).toBeVisible()
-  await submit.click()
-  const undo = card.getByRole('button', { name: /復原並重新勾選/ })
-  await expect(undo).toBeVisible()
-  await undo.click()
-  await expect(higher).toBeChecked()
-  await lower.check()
-  await higher.uncheck()
-  await submit.click()
-  await expect(undo).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('button', { name: /我吃了，記錄早餐/ })).toBeEnabled()
-  await expect(card).toHaveCount(0)
+  const review = page.getByRole('region', { name: '每週回顧' })
+  await expect(review).toContainText('計入 2 / 7 天')
+  await expect(review).toContainText('平均 500 kcal')
+  await expect(page.getByText(/昨天.*記完|這幾天的飲食記完/)).toHaveCount(0)
+  await expect(page.locator('#day-confirm')).toHaveCount(0)
+  await navigate(page, '體態')
+  await page.getByRole('tab', { name: '能量分析' }).tap()
+  await expect(page.locator('#day-confirm')).toHaveCount(0)
+  await navigate(page, '飲食')
+  for (const kcal of [400, 600, 800]) {
+    await page.getByRole('button', { name: '前一天' }).tap()
+    await expect(page.locator('.goal-summary')).toContainText(kcal + ' / 1500')
+    await expect(page.getByRole('button', { name: /已記完|取消確認/ })).toHaveCount(0)
+    await expect(page.locator('.diary-date')).not.toContainText('已確認')
+  }
+  await expect(page.getByText('這天曾標為沒記完，未納入統計。')).toBeVisible()
+})
+
+test('補記昨日直接更新週平均，移除最後一餐不再把該日當成零熱量', async ({ page }) => {
   await navigate(page, '飲食')
   const prev = page.getByRole('button', { name: '前一天' })
-  await prev.click()
-  await prev.click()
-  await expect(page.getByRole('button', { name: /這天已記完/, pressed: true })).toBeVisible()
-  await prev.click()
-  await expect(page.getByText(/你標過這天沒記完/)).toBeVisible()
+  await prev.tap()
+  await page.getByRole('button', { name: '新增晚餐' }).tap()
+  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByLabel('名稱', { exact: true }).fill('湯麵')
+  await page.getByLabel(/熱量 kcal/).fill('510')
+  await page.getByRole('button', { name: '加入晚餐', exact: true }).tap()
+  await expect(page.locator('.goal-summary')).toContainText('510 / 1500')
+  await expect(page.locator('.day-done')).toHaveCount(0)
+  await navigate(page, '首頁')
+  const review = page.getByRole('region', { name: '每週回顧' })
+  await expect(review).toContainText('計入 1 / 7 天')
+  await expect(review).toContainText('平均 510 kcal')
+  await navigate(page, '飲食')
+  await prev.tap()
+  await page.locator('.dish-summary', { hasText: '湯麵' }).tap()
+  await page.getByRole('button', { name: '更多操作 湯麵' }).tap()
+  await page.getByRole('button', { name: '刪除 湯麵' }).tap()
+  await expect(page.getByText('這天還沒有紀錄。')).toBeVisible()
+  await navigate(page, '首頁')
+  await expect(review).toContainText('計入 0 / 7 天')
+  await expect(review).not.toContainText('平均 0 kcal')
 })

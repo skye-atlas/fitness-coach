@@ -16,7 +16,7 @@ interface Props {
   ref?: Ref<BreakfastHandle>
 }
 
-/** 首頁與飲食日誌用同一份勾選、配方與寫入規則。試算不會觸發這裡的儲存。 */
+/** 首頁與飲食日誌用同一份勾選、配方與寫入規則。 */
 export default function BreakfastCard({ today, breakfast, refresh, compact, dayDone, ref }: Props) {
   const { recipe, loggedDrink, drinkMacros, extras, skip, pending, pendingTotal, logged, fmap, choose, setEaten } = breakfast
   const [feedback, setFeedback] = useState('')
@@ -25,17 +25,18 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
   const toggle = useRef<HTMLButtonElement>(null)
   useImperativeHandle(ref, () => ({ expand: () => setExpanded(true) }))
 
-  if (!breakfast.ready || breakfast.notEaten) return null
+  if (!breakfast.ready) return null
   // 日誌已有早餐明細，不再重複一列完成摘要。全部取消勾選時仍可重新挑選。
   if (compact && (dayDone || (!recipe && !extras.length) || (breakfast.anyLogged && !pending.length))) return null
   const hasLog = logged.length > 0
-  const open = expanded ?? (!compact && !dayDone && !hasLog && pending.length > 0)
+  if (dayDone && !hasLog) return null
+  const open = expanded ?? (!compact && !breakfast.hasMeals && pending.length > 0)
   const heading = compact ? '使用固定早餐'
     : hasLog ? '今日早餐已記錄'
     : !recipe && !extras.length ? '未設定固定早餐'
     : !pending.length ? '選擇固定早餐'
-    : dayDone ? '固定早餐' : '預定早餐'
-  const amount = hasLog && !compact ? sumMacros(logged).kcal : !dayDone && pending.length ? pendingTotal.kcal : null
+    : breakfast.hasMeals ? '固定早餐' : '預定早餐'
+  const amount = hasLog && !compact ? sumMacros(logged).kcal : (compact || !breakfast.hasMeals) && pending.length ? pendingTotal.kcal : null
 
   function collapse() {
     setExpanded(false)
@@ -158,13 +159,6 @@ export default function BreakfastCard({ today, breakfast, refresh, compact, dayD
           </button>
         )}
         {hasLog && !compact && <p className="note">已記錄的餐點可在飲食日誌調整。</p>}
-        {!hasLog && pending.length > 0 && (
-          <button type="button" className="bf-skip" onClick={() => {
-            if (today !== ymd(new Date())) return refresh()
-            breakfast.releasePending()
-            collapse()
-          }}>今天略過固定早餐</button>
-        )}
       </div>
     </section>
   )

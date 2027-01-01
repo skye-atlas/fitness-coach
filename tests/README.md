@@ -8,7 +8,7 @@
 | 2 | P0 | 校正消耗、取整結果或扣除赤字後的熱量無效時，阻擋套用並保留歷史。 | [energy](./energy.spec.ts) |
 | 3 | P1 | 以今天為基準計算本階段近七日平均。只有舊體重時，回顧引導補量測。 | [energy](./energy.spec.ts) |
 | 4 | P1 | 設定與回顧切換階段時，預覽並重設起點。同階段微調才沿用舊起點。 | [energy](./energy.spec.ts)、[goals](./goals.spec.ts) |
-| 5 | P1 | 正式進度只依實際攝取。勾選預定早餐只改變分配試算，不會改變達標狀態。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
+| 5 | P1 | 正式進度只依實際攝取。預定早餐需記錄後才會計入。 | [meal-flows](./meal-flows.spec.ts)、[diet](./diet.spec.ts) |
 | 6 | P1 | 更換排程後保留已記錄的早餐。換機還原同日選項和排除狀態，隔日重設排除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
 | 7 | P1 | 跨夜和回到前景時更新首頁。禁止新增、確認或匯入未來的飲食紀錄。 | [meal-flows](./meal-flows.spec.ts)、[dates](./dates.spec.ts)、[backup](./backup.spec.ts) |
 | 8 | P1 | 相同動作追加組數，舊課表不重複計數。六組只做三組時仍在訓練中。 | [player](./player.spec.ts) |
@@ -26,12 +26,12 @@
 | 20 | P2 | 新增餐點草稿依日期與餐別隔離，編輯依紀錄隔離。可繼續或捨棄，還原備份後清除。 | [meal-flows](./meal-flows.spec.ts)、[backup](./backup.spec.ts) |
 | 21 | P2 | 連續英文餐名換行，保留熱量、刪除鍵、插畫與五個導覽鍵。 | [meal-flows](./meal-flows.spec.ts)、[mobile](./mobile.spec.ts) |
 | 22 | P2 | 早餐核取方塊與標題合併為至少 44 像素高的點按區，選單獨立操作。 | [meal-flows](./meal-flows.spec.ts) |
-| 23 | P2 | 說明三餐及 60% 預勾條件，顯示計入與略過天數，可稍後回答或復原改選。 | [confirmation](./confirmation.spec.ts)、[dates](./dates.spec.ts) |
+| 23 | P2 | 有實際紀錄的日期跨日後自動統計，保留舊版明確排除的日期，空白日不計入。 | [confirmation](./confirmation.spec.ts)、[dates](./dates.spec.ts) |
 | 24 | P2 | 有氧計入連續紀錄，同日只算一次。伸展預覽與週統計都不計有氧負荷。 | [meal-flows](./meal-flows.spec.ts)、[cardio](./cardio.spec.ts) |
 | 25 | P2 | 手動調整後分開顯示數值來源與階段狀態，歷史仍採當時目標。 | [goals](./goals.spec.ts) |
 
-備份第 4 版新增餐點分組和各餐未食用狀態，仍可還原第 1 至 3 版。第 3 版起包含早餐偏好。第 1、2 版沒有這些資料，匯入後會清除目的裝置原有的早餐偏好。餐點草稿保存在同一個瀏覽器分頁，有氧草稿只保留當日。餐點及有氧的刪除復原限目前畫面 12 秒，批次確認可在首頁復原最近一次操作。
+備份第 4 版保留餐點分組和舊版未食用標記，仍可還原第 1 至 3 版。第 3 版起包含早餐偏好。第 1、2 版沒有這些資料，匯入後會清除目的裝置原有的早餐偏好。餐點草稿保存在同一個瀏覽器分頁，有氧草稿只保留當日。餐點及有氧的刪除復原限目前畫面 12 秒。
 
-新版另以 [allocation](./allocation.spec.ts) 驗證午晚餐分配、預定早餐試算及記完後的回顧，以 [preview](./preview.spec.ts) 核對四種新增方式的餐前預覽與實際寫入。[home-fold](./home-fold.spec.ts) 涵蓋首頁收合、展開與跨頁早餐確認，[meal-shortcuts](./meal-shortcuts.spec.ts) 驗證最近與常吃餐點。
+新版另以 [daily-balance](./daily-balance.spec.ts) 驗證當日剩餘量及記完後的回顧，以 [preview](./preview.spec.ts) 核對四種新增方式的餐前預覽與實際寫入。[home-fold](./home-fold.spec.ts) 涵蓋首頁收合、展開與跨頁早餐確認，[meal-shortcuts](./meal-shortcuts.spec.ts) 驗證最近與常吃餐點。
 
-[ai-dishes](./ai-dishes.spec.ts) 核對多道料理、舊格式與未送出草稿，驗證共食、湯汁、醬料、疑問提示與營養缺值。[dish-journal](./dish-journal.spec.ts) 涵蓋改名、合併、拆分、重用、同名餐點與整道刪除復原。[skipped-meals](./skipped-meals.spec.ts) 檢查各餐未食用狀態與跨頁提醒、飲食確認的連動。
+[ai-dishes](./ai-dishes.spec.ts) 核對多道料理、舊格式與未送出草稿，驗證共食、湯汁、醬料、疑問提示與營養缺值。[dish-journal](./dish-journal.spec.ts) 涵蓋改名、合併、拆分、重用、同名餐點與整道刪除復原。[empty-meals](./empty-meals.spec.ts) 檢查空白餐次、營養缺值與小芽提醒。

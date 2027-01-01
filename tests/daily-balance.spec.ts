@@ -1,0 +1,73 @@
+import type { Page } from '@playwright/test'
+import { expect, navigate, test } from './fixtures'
+
+async function record(page: Page, meal: '午餐' | '晚餐', kcal: string, protein?: string) {
+  await page.getByRole('button', { name: '新增' + meal, exact: true }).tap()
+  await page.getByRole('tab', { name: '手動輸入' }).tap()
+  await page.getByLabel('名稱', { exact: true }).fill('測試' + meal)
+  await page.getByLabel(/熱量 kcal/).fill(kcal)
+  if (protein != null) await page.getByLabel('蛋白質 g').fill(protein)
+  await page.getByRole('button', { name: '加入' + meal, exact: true }).tap()
+  await expect(page.locator('.dish-summary', { hasText: '測試' + meal })).toBeVisible()
+}
+
+test('當日摘要只顯示剩餘量，調整預定早餐不影響結果', async ({ page }) => {
+  await navigate(page, '飲食')
+  const panel = page.getByRole('region', { name: '今日剩餘' })
+  await expect(panel).toContainText('今日剩餘 1500 kcal')
+  await expect(panel).toContainText('蛋白質 110 g')
+  await expect(panel.getByRole('button')).toHaveCount(0)
+  await expect(page.getByText(/餐次分配|平均分配|預定早餐試算|午餐多一點|晚餐多一點/)).toHaveCount(0)
+  await page.getByRole('button', { name: /使用固定早餐/ }).tap()
+  await page.getByRole('checkbox', { name: /五穀飲品/ }).uncheck()
+  await expect(panel).toContainText('今日剩餘 1500 kcal')
+  await expect(page.locator('.dish-summary')).toHaveCount(0)
+})
+
+test('午晚餐都記下後保留整天合計，達標時不顯示負值', async ({ page }) => {
+  await navigate(page, '飲食')
+  await record(page, '午餐', '780', '55')
+  const panel = page.getByRole('region', { name: '今日剩餘' })
+  await expect(panel).toContainText('今日剩餘 720 kcal')
+  await expect(panel).toContainText('蛋白質 55 g')
+  await record(page, '晚餐', '720', '65')
+  await expect(panel).toContainText('熱量符合目標')
+  await expect(panel).toContainText('蛋白質已達標')
+  await expect(page.getByText(/餐次分配|晚餐參考/)).toHaveCount(0)
+  await page.getByRole('button', { name: '標記今天已記完' }).tap()
+  const review = page.getByRole('region', { name: '今天的飲食回顧' })
+  await expect(review).toContainText('熱量符合目標')
+  await expect(review).toContainText('蛋白質已達標')
+  await expect(review.getByRole('button')).toHaveCount(0)
+})
+
+test('今日完成與取消都只計入實際攝取的蛋白質', async ({ page }) => {
+  await navigate(page, '飲食')
+  await record(page, '午餐', '620', '75')
+  const panel = page.getByRole('region', { name: '今日剩餘' })
+  await expect(panel).toContainText('蛋白質 35 g')
+  await expect(panel).not.toContainText('蛋白質已達標')
+  await page.getByRole('button', { name: '標記今天已記完' }).tap()
+  const review = page.getByRole('region', { name: '今天的飲食回顧' })
+  await expect(review).toContainText('距目標 880 kcal')
+  await expect(review).toContainText('蛋白質還差 35 g')
+  await expect(panel).toHaveCount(0)
+  await page.getByRole('button', { name: /今天已記完/, pressed: true }).tap()
+  await expect(panel).toContainText('蛋白質 35 g')
+  await expect(review).toHaveCount(0)
+})
+
+test('超出熱量目標時不建議負值，確認後保留未知蛋白質，前一天不顯示今日剩餘量', async ({ page }) => {
+  await navigate(page, '飲食')
+  await record(page, '午餐', '1600')
+  const panel = page.getByRole('region', { name: '今日剩餘' })
+  await expect(panel).toContainText('超出目標 100 kcal')
+  await page.getByRole('button', { name: '標記今天已記完' }).tap()
+  const review = page.getByRole('region', { name: '今天的飲食回顧' })
+  await expect(review).toContainText('蛋白質待補填')
+  await expect(review).not.toContainText(/達標|還差|蔬菜/)
+  await page.getByRole('button', { name: '前一天' }).tap()
+  await expect(page.getByText('這天還沒有紀錄。')).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect(review).toHaveCount(0)
+})

@@ -12,7 +12,7 @@ test('五個主頁可觸控切換，頁面不橫向溢出，捲到底時導覽�
       expect(target?.height).toBeGreaterThanOrEqual(44)
       await tab.tap()
       await expect(tab).toHaveAttribute('aria-current', 'page')
-      await expect(main.getByRole('heading', { level: 1 })).toContainText(name === '首頁' ? '早餐' : name)
+      await expect(main.getByRole('heading', { level: 1 })).toContainText(name === '首頁' ? '先記下今天的一餐' : name)
 
       await expect.poll(() => page.evaluate(() => {
         const root = document.documentElement

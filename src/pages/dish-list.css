@@ -1,15 +1,13 @@
 .diary-date { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; }
 .diary-date span { font-size: 12px; font-weight: 700; padding: 3px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
-.diet-journal .meal-allocation .meal-toggle { justify-content: space-between; }
 .diet-journal .meal-heading { padding: 6px 0; gap: 6px; }
 .diet-journal .meal-heading h3 { font-size: 17px; }
 .diet-journal .meal-heading span { font-size: 13px; font-variant-numeric: tabular-nums; }
 .diet-journal .meal-heading button, .dish .btn.small { min-height: 44px; min-width: 44px; }
-.diet-journal .meal-heading .btn { padding: 5px 10px; background: #fff3ec; border-color: #dab3a2; font-weight: 700; }
-.diet-journal .skip-meal, .dish-ingredients button, .dish-more button {
+.diet-journal .meal-heading .btn { margin-left: auto; padding: 5px 10px; background: #fff3ec; border-color: #dab3a2; font-weight: 700; }
+.dish-ingredients button, .dish-more button {
   padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; font-weight: 650;
 }
-.diet-journal .skip-meal { text-decoration: underline; text-underline-offset: 3px; color: var(--muted); }
 .diet-journal .meal-section .bf-compact { border-bottom: 0; padding: 0; }
 .dish { overflow-wrap: anywhere; font-size: 14px; font-variant-numeric: tabular-nums; }
 .dish + .dish, .bf-compact + .dish-list .dish:first-child { border-top: 1px dashed var(--line); }

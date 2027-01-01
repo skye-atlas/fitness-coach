@@ -69,9 +69,8 @@ test('合併、拆分、改名只變動顯示分組，保留每項重量、說�
   await expect(page.locator('.dish-macros')).toContainText('脂肪 4.7g')
 })
 
-test('同餐兩次匯入同名料理各自獨立，刪除復原不影響另一份及未食用狀態', async ({ page }) => {
+test('同餐兩次匯入同名料理各自獨立，刪除復原不影響另一份餐點', async ({ page }) => {
   await navigate(page, '飲食')
-  await btn(page, '標記早餐未食用').tap()
   await dinner(page, [sample[0]])
   await dinner(page, [sample[0]])
   const drinks = dish(page, '拿鐵')
@@ -94,7 +93,7 @@ test('同餐兩次匯入同名料理各自獨立，刪除復原不影響另一�
   await expect(drinks).toHaveCount(2)
   await expect(page.locator('.goal-summary')).toContainText('270 / 1500')
   await expect(btn(page, '✓ 今天已記完')).toBeVisible()
-  await expect(btn(page, '取消早餐未食用')).toBeVisible()
+  await expect(btn(page, '取消早餐未食用')).toHaveCount(0)
   await drinks.last().tap()
   await expect(page.locator('.dish-ingredients button')).toHaveCount(2)
 })
@@ -122,7 +121,6 @@ test('最近吃過重用整道料理，改份量後保持歷史不變與估算�
 
 test('移除單一食材會撤銷當日確認，復原還原份量和整天確認，改餐別不挪動其他食材', async ({ page }) => {
   await navigate(page, '飲食')
-  await btn(page, '標記點心未食用').tap()
   await dinner(page, [sample[0]])
   await btn(page, '標記今天已記完').tap()
   await dish(page, '拿鐵').tap()

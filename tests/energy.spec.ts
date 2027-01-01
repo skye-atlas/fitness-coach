@@ -21,6 +21,14 @@ async function loadTimeline(page: Page, bodyLogs: { date: string; weight: number
       goalHistory: [{ ...goals, date: settings.planStartDate, source: 'plan', kind: 'new', startWeight: 68, targetWeight: 60 }],
     } : {}),
   }
+  await seedTimeline(page, data)
+  const review = page.getByRole('region', { name: '每週回顧' })
+  await expect(review).toContainText('計入 7 / 7 天')
+  const expand = review.getByRole('button', { name: '展開每週回顧' })
+  if (await expand.isVisible()) await expand.click()
+}
+
+async function seedTimeline(page: Page, data: Record<string, object[]>) {
   await page.evaluate(rows => new Promise<void>((resolve, reject) => {
     const db = indexedDB.open('fitness-coach')
     db.onerror = () => reject(db.error)
@@ -35,11 +43,41 @@ async function loadTimeline(page: Page, bodyLogs: { date: string; weight: number
     }
   }), data)
   await page.reload()
-  const review = page.getByRole('region', { name: '每週回顧' })
-  await expect(review).toContainText('確認記完 7 / 7 天')
-  const expand = review.getByRole('button', { name: '展開每週回顧' })
-  if (await expand.isVisible()) await expand.click()
 }
+
+test('過去只記一餐也計入，略過空白日和舊版沒記完的日期，今天記完後只更新能量分析', async ({ page }) => {
+  const meal = (ago: number, kcal: number) => ({ date: day(ago), meal: 'dinner', name: '晚餐', kcal })
+  await seedTimeline(page, {
+    bodyLogs: weights(() => 64),
+    mealLogs: [meal(0, 2000), meal(1, 400), meal(2, 800), ...Array.from({ length: 13 }, (_, i) => meal(i + 4, 1800))],
+    dayMarks: [
+      { date: day(2), dietDone: false },
+      { date: day(3), skippedMeals: ['breakfast'] },
+      { date: day(4), skippedMeals: ['breakfast'] },
+      { date: day(17), dietDone: true },
+    ],
+  })
+
+  async function checkReview() {
+    const review = page.getByRole('region', { name: '每週回顧' })
+    await expect(review).toContainText('計入 5 / 7 天')
+    await expect(review).toContainText('平均 1520 kcal')
+  }
+  async function checkEnergy(days: number, average: number) {
+    await navigate(page, '體態')
+    await page.getByRole('tab', { name: '能量分析' }).click()
+    await expect(page.locator('.macro').filter({ hasText: '計入的飲食天數' })).toContainText(`${days} / 14 天`)
+    await expect(page.locator('.stat').filter({ hasText: '平均每日攝取' })).toContainText(`${average} kcal`)
+  }
+  await checkReview()
+  await checkEnergy(14, 1700)
+  await navigate(page, '飲食')
+  await page.getByRole('button', { name: '標記今天已記完' }).click()
+  await expect(page.getByRole('button', { name: /今天已記完/, pressed: true })).toBeVisible()
+  await checkEnergy(15, 1720)
+  await navigate(page, '首頁')
+  await checkReview()
+})
 
 async function storedPlan(page: Page) {
   return page.evaluate(() => new Promise<{ settings: Record<string, unknown>; history: Record<string, unknown>[] }>((resolve, reject) => {
@@ -173,7 +211,7 @@ for (const diff of [-400, -101, -100, 0, 100, 101]) {
       await expect(review).not.toContainText('接近目標')
     }
     if (diff === -400) {
-      await expect(review).toContainText('7 天確認記完')
+      await expect(review).toContainText('計入 7 天的飲食紀錄')
       await review.getByRole('button', { name: '前往能量分析' }).click()
       await expect(page.getByRole('tab', { name: '能量分析', selected: true })).toBeVisible()
       await expect(page.getByRole('heading', { name: '每日能量消耗' })).toBeVisible()
