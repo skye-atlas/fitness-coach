@@ -4,18 +4,24 @@ import { expect, navigate, test } from './fixtures'
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const coach = (p: Page) => p.locator('.home-sticker-hero')
 const reply = (p: Page) => p.getByLabel('AI 的回覆')
-const tofu = { name: '涼拌豆腐', needsSharingCheck: true, items: [
+const tofu = { name: '涼拌豆腐', items: [
   { name: '測試豆腐', grams: 160, kcal: 200, protein: 14, carbs: 9, fat: 12 },
   { name: '淋醬', grams: 10, kcal: 20, carbs: 3, fat: 1 },
 ] }
 const tea = { name: '紅茶', items: [{ name: '測試茶', grams: 300, kcal: 0, protein: 0, carbs: 0, fat: 0 }] }
 const ai = JSON.stringify({ dishes: [tofu, tea] })
 
-test('午間能接續晚餐兩道料理與共食調整，草稿不計入攝取量，存入後只提示重要待辦', async ({ page }) => {
+async function halfTofu(page: Page) {
+  const dish = page.locator('.ai-dish', { hasText: '涼拌豆腐' })
+  await dish.locator('.ai-dish-toggle').tap()
+  await btn(page, '½ 份').tap()
+}
+
+test('午間能接續晚餐兩道料理與份量調整，草稿不計入攝取量，存入後只提示重要待辦', async ({ page }) => {
   await navigate(page, '飲食')
   await btn(page, '新增晚餐').tap()
   await reply(page).fill(ai)
-  await btn(page, '2 人').tap()
+  await halfTofu(page)
   await btn(page, '返回日誌').tap()
   await expect(btn(page, '繼續編輯晚餐草稿')).toBeVisible()
   await expect(page.locator('.goal-summary')).toContainText('0 / 1500')
@@ -53,7 +59,7 @@ test('同日多份草稿以最近修改為準，檢視不改順序，跨日後�
   await btn(page, '返回日誌').tap()
   await btn(page, '新增晚餐').tap()
   await reply(page).fill(ai)
-  await btn(page, '2 人').tap()
+  await halfTofu(page)
   await btn(page, '返回日誌').tap()
   await btn(page, '繼續編輯午餐草稿').tap()
   await expect(page.getByLabel(/熱量 kcal/)).toHaveValue('450')
@@ -96,7 +102,7 @@ test('修改及取代草稿都能直達原紀錄，未送出不影響確認，�
   await btn(page, '更多操作 紅茶').tap()
   await btn(page, '重新匯入這道').tap()
   await reply(page).fill(JSON.stringify({ dishes: [tofu] }))
-  await btn(page, '2 人').tap()
+  await halfTofu(page)
   await navigate(page, '首頁')
   await expect(coach(page)).toContainText('取代紅茶')
   await expect(page.getByRole('region', { name: '今日飲食' })).toContainText('已確認')

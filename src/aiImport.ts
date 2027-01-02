@@ -12,12 +12,12 @@ export const MEAL_PROMPT = `請先辨識照片中的獨立料理，再估算每�
 1. 每道料理各列為一道 dish，主食、小菜、飲料分開。用簡短自然的繁體中文命名，飲料的配料歸入同一杯。
 2. 每道的 items 列出可食部分的重量（grams，公克），以及該重量的熱量（kcal）、蛋白質、碳水化合物、脂肪（公克）。不要另列合計，App 會自行加總。營養素無法估計時填 null，確定為零才填 0。
 3. 烹調用油、糖與醬料歸入對應料理，只計一次。可分開喝的湯汁、可自行增減的醬料要分項，kind 分別填 "soup"、"sauce"，其他填 "main"。
-4. 按照片中整道料理的份量估算，不要先除以人數或扣掉沒吃完的部分。若可能共食或無法判斷是否共食，將該道 needsSharingCheck 設為 true，留給我選擇人數。
-5. 每項不確定的估算依據用一句話寫在 note。App 會讓我調整人數、份量、湯汁及醬料比例，questions 不必重問這些資訊。只有明顯影響統計的其他疑問才放入該道 questions，例如兩種配料可能重複。沒有疑問時填 []。
+4. 以照片中的整道料理為一份，估算完整份量。實際吃了多少、喝了多少湯汁或用了多少醬料，會由我在 App 裡調整，請勿預先折算或追問。
+5. 每項不確定的估算依據用一句話寫在 note。只有明顯影響統計的其他疑問才放入該道 questions，例如兩種配料可能重複。沒有疑問時填 []。
 6. 最後輸出以下格式的 JSON，放在 \`\`\`json 程式碼區塊裡，數字不加單位。
 
 \`\`\`json
-{"dishes":[{"name":"白飯","needsSharingCheck":false,"questions":[],"items":[{"name":"白飯","kind":"main","grams":150,"kcal":195,"protein":4,"carbs":43,"fat":0.5,"note":"按一碗估算"}]}]}
+{"dishes":[{"name":"白飯","questions":[],"items":[{"name":"白飯","kind":"main","grams":150,"kcal":195,"protein":4,"carbs":43,"fat":0.5,"note":"按一碗估算"}]}]}
 \`\`\`
 
 補充說明（例如份量、是否去皮或醬料多寡，沒有就留空）：
@@ -48,7 +48,6 @@ export interface ImportDish {
   name?: string
   items: ImportItem[]
   questions: string[]
-  needsSharingCheck: boolean
   legacy: boolean
 }
 
@@ -160,7 +159,7 @@ export function parseMeal(text: string): Result<ImportDish[]> {
     if (!items.length) return { ok: false, error: `第 ${dishes.length + 1} 道沒有食材，請補上 items 或移除這道料理。` }
     const questions = Array.isArray(dish.questions)
       ? dish.questions.flatMap(q => typeof q === 'string' && q.trim() ? [q.trim()] : []) : []
-    dishes.push({ name, items, questions, legacy: !nested, needsSharingCheck: dish.needsSharingCheck === true })
+    dishes.push({ name, items, questions, legacy: !nested })
   }
   return { ok: true, value: dishes }
 }

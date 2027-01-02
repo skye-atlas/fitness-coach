@@ -29,9 +29,7 @@
 .ai-dish-toggle .num { flex: none; color: var(--ink); font-size: 14px; }
 .ai-dish-toggle[aria-expanded=true] strong { color: var(--accent); }
 .ai-dish-body { padding: 2px 0 7px; }
-.ai-control-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: baseline; font-size: 13px; }
-.ai-control-title span { color: var(--accent); font-weight: 600; }
-.ai-control-title:not(:first-child) { margin-top: 10px; }
+.ai-control-title { display: block; font-size: 13px; }
 .ai-portions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #f4efe2; padding: 3px; margin-top: 4px; border-radius: 14px; }
 .ai-portions button, .ai-options button { padding: 0; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 11px; font-size: 14px; font-weight: 650; }
 .ai-portions button[aria-pressed=true] { color: var(--ink); border-color: var(--ink); background: #ffdfd3; }

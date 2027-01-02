@@ -111,24 +111,23 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
 
 const PORTIONS = [[100, '整份'], [75, '¾ 份'], [50, '½ 份'], [25, '¼ 份']] as const
 
-const PEOPLE = [[1, '自己吃'], [2, '2 人'], [3, '3 人']] as const
 const EXTRAS = { soup: '湯汁', sauce: '醬料' } as const
+// 舊草稿可能有循環小數，顯示時才縮短，保留計算精度。
+const displayPercent = (n: number) => Number(n.toFixed(2)) || n
 
 function DishEditor({ dish, index, onUpdate, onRemove }: {
   dish: ComputedDish; index: number; onUpdate: (patch: Partial<DishDraft>) => void; onRemove: () => void
 }) {
-  const { draft, name, rows, error, kcal, questions, sharingPending } = dish
+  const { draft, name, rows, error, kcal, questions } = dish
   const bodyId = useId()
-  const [open, setOpen] = useState(!!error || sharingPending || questions.length > 0)
+  const [open, setOpen] = useState(!!error || questions.length > 0)
   const [itemsOpen, setItemsOpen] = useState(!!error && rows.some(r => !r.name.trim() || r.grams <= 0))
   const types = (['soup', 'sauce'] as const).filter(kind => rows.some(r => r.base.kind === kind))
-  const shared = draft.people > 1
-  const customPeople = draft.customPeople ?? !PEOPLE.some(([n]) => n === draft.people)
-  const portion = PORTIONS.find(([percent]) => percent === draft.percent)?.[1] ?? `${draft.percent}%`
+  const portion = PORTIONS.find(([percent]) => percent === draft.percent)?.[1]
+  const custom = draft.custom || !portion
   const summary = [
-    sharingPending && !open ? '請選共食人數' : shared ? `${draft.people} 人均分` : '',
-    shared ? draft.percent !== 100 && `吃了其中 ${portion}` : portion,
-    ...types.map(k => draft[k] == null ? '' : `${EXTRAS[k]} ${draft[k]}%`),
+    portion ?? `${displayPercent(draft.percent)}%`,
+    ...types.map(k => draft[k] == null ? '' : `${EXTRAS[k]} ${displayPercent(draft[k])}%`),
   ].filter(Boolean)
   const updateRow = (i: number, patch: Partial<DishDraft['rows'][number]>) =>
     onUpdate({ rows: draft.rows.map((row, j) => i === j ? { ...row, ...patch } : row) })
@@ -147,34 +146,16 @@ function DishEditor({ dish, index, onUpdate, onRemove }: {
         <strong>請核對</strong>
         {questions.map(question => <p key={question}>{question}</p>)}
       </aside>}
-      <div className="ai-control-title">
-        <strong>共食人數</strong>
-        {sharingPending && <span>請選擇，暫按 1 人試算</span>}
-      </div>
-      <div className="ai-portions" role="group" aria-label="共食人數">
-        {PEOPLE.map(([people, label]) =>
-          <button type="button" key={people} aria-pressed={!sharingPending && !customPeople && draft.people === people}
-            onClick={() => onUpdate({ people, customPeople: false, sharingConfirmed: true })}>{label}</button>)}
-        <button type="button" aria-pressed={customPeople}
-          onClick={() => onUpdate({ customPeople: true })}>自訂人數</button>
-      </div>
-      {customPeople && <label className="ai-setting">自訂共食人數
-        <NumInput min={1} step={1} value={draft.people}
-          onChange={people => onUpdate({ people, sharingConfirmed: true })} />
-      </label>}
-      <div className="ai-control-title">
-        <strong>{shared ? '自己那份吃了多少' : '實際食用份量'}</strong>
-        {!error && shared && rows.some(r => !types.some(kind => r.base.kind === kind && draft[kind] != null)) &&
-          <span>占原量 {+r1(draft.percent / draft.people)}%</span>}
-      </div>
+      <strong className="ai-control-title">實際食用份量</strong>
       <div className="ai-portions" role="group" aria-label="實際食用份量">
         {PORTIONS.map(([percent, label]) =>
-          <button type="button" key={percent} aria-pressed={!draft.custom && draft.percent === percent}
+          <button type="button" key={percent} aria-pressed={!custom && draft.percent === percent}
             onClick={() => onUpdate({ percent, custom: false })}>{label}</button>)}
-        <button type="button" aria-pressed={!!draft.custom} onClick={() => onUpdate({ custom: true })}>自訂</button>
+        <button type="button" aria-pressed={custom} onClick={() => { if (!custom) onUpdate({ custom: true }) }}>自訂</button>
       </div>
-      {draft.custom && <label className="ai-setting">自訂份量（%）
-        <NumInput value={draft.percent} onChange={percent => onUpdate({ percent })} />
+      {custom && <label className="ai-setting">自訂份量（%）
+        <NumInput value={draft.custom ? draft.percent : displayPercent(draft.percent)}
+          onChange={percent => onUpdate({ percent, custom: true })} />
       </label>}
       {types.map(k => <label className="ai-setting" key={k}>
         {EXTRAS[k]}攝取量
@@ -184,9 +165,10 @@ function DishEditor({ dish, index, onUpdate, onRemove }: {
           <option value="25">少量（¼）</option>
           <option value="50">一半</option>
           <option value="100">全部</option>
+          {draft[k] != null && ![0, 25, 50, 100].includes(draft[k]) &&
+            <option value={draft[k]}>{displayPercent(draft[k])}%</option>}
         </select>
       </label>)}
-      {shared && types.length > 0 && <p className="note">另選的比例也按你分到的那份計算。</p>}
       {error && <p className="planner-error" role="alert">{error}</p>}
       <div className="ai-options">
         <button type="button" aria-expanded={itemsOpen} onClick={() => setItemsOpen(!itemsOpen)}>
@@ -243,7 +225,6 @@ export function MealImport(props: {
   const update = (index: number, patch: Partial<DishDraft>) => onChange({
     ...value, rows: [], dishes: drafts.map((d, i) => i === index ? { ...d, ...patch } : d),
   })
-  const pending = dishes.filter(d => d.sharingPending).length
   const total = sumMacros(items)
   const count = drafts[0]?.legacy ? `${items.length} 項` : `${dishes.length} 道`
   const invalid = !valid || !Object.values(total).every(Number.isFinite)
@@ -265,8 +246,7 @@ export function MealImport(props: {
           onRemove={() => onChange({ ...value, rows: [], dishes: drafts.filter((_, j) => i !== j) })} />)}
         {valid && invalid && <p className="planner-error" role="alert">合計數值過大，請檢查餐點份量。</p>}
         {!invalid && <MealPreview {...props.context} items={items} batchLabel={'本次' + mealLabel} />}
-        {pending > 0 && <p className="note" role="status">還有 {pending} 道餐點需要選擇共食人數。</p>}
-        <button className="btn primary block" disabled={props.saving || invalid || pending > 0}
+        <button className="btn primary block" disabled={props.saving || invalid}
           onClick={() => props.onAdd(dishes.flatMap(dishEntries))}>
           {props.replaceName ? '確認取代' : `加入${mealLabel}（${count}）`}
         </button>

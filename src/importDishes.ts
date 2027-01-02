@@ -15,9 +15,6 @@ export interface DishDraft extends Omit<ImportDish, 'items'> {
   rows: Row[]
   percent: number
   custom?: boolean
-  people: number
-  customPeople?: boolean
-  sharingConfirmed?: boolean
   soup?: number
   sauce?: number
 }
@@ -44,23 +41,38 @@ export function mealDraft(text: string): ImportDraft {
   const result = parseMeal(text)
   if (!result.ok) return { text, error: result.error, rows: [] }
   const dishes = result.value.map(({ items, ...info }) => ({
-    ...info, key: newDishId(), percent: 100, people: 1,
+    ...info, key: newDishId(), percent: 100,
     rows: items.map(base => ({ name: base.name, grams: base.grams, base })),
   }))
   return { text, error: '', rows: [], dishes }
 }
 
+// 舊草稿的比例是相對於分到的那份。只在讀取時換算，下一次編輯即以整道料理為基準。
+function actualPortion(d: DishDraft): DishDraft {
+  if (!('people' in d)) return d
+  const { people, key, name, legacy, questions, rows } = d
+  const base = { key, name, legacy, questions, rows }
+  if (typeof people !== 'number' || !Number.isSafeInteger(people) || people < 1) {
+    return { ...base, percent: 0, custom: true }
+  }
+  return {
+    ...base, percent: d.percent / people, custom: people === 1 && d.custom,
+    soup: d.soup == null ? undefined : d.soup / people,
+    sauce: d.sauce == null ? undefined : d.sauce / people,
+  }
+}
+
 export function draftDishes({ dishes, rows }: ImportDraft): DishDraft[] {
-  if (dishes) return dishes
-  return rows.length ? [{ rows, legacy: true, questions: [], needsSharingCheck: false, percent: 100, people: 1 }] : []
+  if (dishes) return dishes.map(actualPortion)
+  return rows.length ? [{ rows, legacy: true, questions: [], percent: 100 }] : []
 }
 
 function computeRow(d: DishDraft, row: Row, foods: Map<string, Food>) {
   const { base, grams } = row
   const name = row.name.trim()
-  // 指定了湯汁或醬料比例就取代整份比例，再依共食人數均分，避免同一份量打兩次折。
+  // 湯汁或醬料另指定比例時，直接取代整道料理的比例。
   const override = base.kind === 'soup' || base.kind === 'sauce' ? d[base.kind] : undefined
-  const share = (override ?? d.percent) / 100 / d.people
+  const share = (override ?? d.percent) / 100
   const actual = grams * share
   const food = foods.get(name)
   // 不拿毫升對公克，缺重量就依 AI 給的營養按比例換算。
@@ -79,7 +91,6 @@ export function computeDish(d: DishDraft, foods: Map<string, Food>) {
   const name = d.name ?? (rows[0].name + (rows.length > 1 ? `等 ${rows.length} 項` : ''))
   const kcal = sumMacros(active.map(r => r.m)).kcal
   const error = !name.trim() ? '請填入餐點名稱。'
-    : !Number.isSafeInteger(d.people) || d.people < 1 ? '共食人數請填 1 以上的整數。'
     : d.percent <= 0 || !Number.isFinite(d.percent) ? '自訂份量須大於 0%。'
     : !active.length ? '這道餐點沒有吃到的食材，請調整份量或移除整道。'
     : active.some(r => !r.name.trim()) ? '請填入品項名稱。'
@@ -88,8 +99,6 @@ export function computeDish(d: DishDraft, foods: Map<string, Food>) {
     : ''
 
   const questions = new Set(d.questions)
-  // 舊版草稿已指定人數就沿用。舊的勾選只表示讀過問題，無法推知實際人數。
-  const sharingPending = d.needsSharingCheck && !d.sharingConfirmed && d.people === 1
   if (active.some(r => /珍珠/.test(r.name)) && active.some(r => /波霸/.test(r.name) && !/珍珠/.test(r.name)) &&
       !d.questions.some(q => /珍珠|波霸/.test(q))) {
     questions.add('珍珠和波霸是兩種配料嗎？若重複，請從食材明細移除一項。')
@@ -97,7 +106,7 @@ export function computeDish(d: DishDraft, foods: Map<string, Food>) {
   for (const r of active) {
     if (!r.local && r.base.suspect) questions.add(`${r.name}的熱量和三大營養素對不上，請核對數值。`)
   }
-  return { draft: d, name, rows, active, kcal, error, questions: [...questions], sharingPending }
+  return { draft: d, name, rows, active, kcal, error, questions: [...questions] }
 }
 
 export type ComputedDish = ReturnType<typeof computeDish>
