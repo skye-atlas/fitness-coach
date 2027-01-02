@@ -111,7 +111,6 @@ export function PromptAndPaste(props: { prompt: string; text: string; onText: (t
 
 const PORTIONS = [[100, '整份'], [75, '¾ 份'], [50, '½ 份'], [25, '¼ 份']] as const
 
-const EXTRAS = { soup: '湯汁', sauce: '醬料' } as const
 // 舊草稿可能有循環小數，顯示時才縮短，保留計算精度。
 const displayPercent = (n: number) => Number(n.toFixed(2)) || n
 
@@ -122,13 +121,9 @@ function DishEditor({ dish, index, onUpdate, onRemove }: {
   const bodyId = useId()
   const [open, setOpen] = useState(!!error || questions.length > 0)
   const [itemsOpen, setItemsOpen] = useState(!!error && rows.some(r => !r.name.trim() || r.grams <= 0))
-  const types = (['soup', 'sauce'] as const).filter(kind => rows.some(r => r.base.kind === kind))
   const portion = PORTIONS.find(([percent]) => percent === draft.percent)?.[1]
   const custom = draft.custom || !portion
-  const summary = [
-    portion ?? `${displayPercent(draft.percent)}%`,
-    ...types.map(k => draft[k] == null ? '' : `${EXTRAS[k]} ${displayPercent(draft[k])}%`),
-  ].filter(Boolean)
+  const summary = portion ?? `${displayPercent(draft.percent)}%`
   const updateRow = (i: number, patch: Partial<DishDraft['rows'][number]>) =>
     onUpdate({ rows: draft.rows.map((row, j) => i === j ? { ...row, ...patch } : row) })
 
@@ -137,7 +132,7 @@ function DishEditor({ dish, index, onUpdate, onRemove }: {
       onClick={() => setOpen(!open)}>
       <span className="grow">
         <strong>{name.trim() || '未命名餐點'}</strong>
-        <small>{error ? '請檢查這道餐點' : summary.join(' · ')}</small>
+        <small>{error ? '請檢查這道餐點' : summary}</small>
       </span>
       <span className="num">{error ? '待調整' : `${r0(kcal)} kcal`}</span>
     </button>
@@ -157,18 +152,6 @@ function DishEditor({ dish, index, onUpdate, onRemove }: {
         <NumInput value={draft.custom ? draft.percent : displayPercent(draft.percent)}
           onChange={percent => onUpdate({ percent, custom: true })} />
       </label>}
-      {types.map(k => <label className="ai-setting" key={k}>
-        {EXTRAS[k]}攝取量
-        <select value={draft[k] ?? ''} onChange={e => onUpdate({ [k]: e.target.value === '' ? undefined : Number(e.target.value) })}>
-          <option value="">跟著份量</option>
-          <option value="0">{k === 'soup' ? '沒喝' : '沒吃'}</option>
-          <option value="25">少量（¼）</option>
-          <option value="50">一半</option>
-          <option value="100">全部</option>
-          {draft[k] != null && ![0, 25, 50, 100].includes(draft[k]) &&
-            <option value={draft[k]}>{displayPercent(draft[k])}%</option>}
-        </select>
-      </label>)}
       {error && <p className="planner-error" role="alert">{error}</p>}
       <div className="ai-options">
         <button type="button" aria-expanded={itemsOpen} onClick={() => setItemsOpen(!itemsOpen)}>
@@ -194,7 +177,7 @@ function DishEditor({ dish, index, onUpdate, onRemove }: {
                 <Icon name="trash" size={20} />
               </button>
             </div>
-            <div className="sub">{r.skip ? '本次未食用' : error ? '待調整' : <>
+            <div className="sub">{error ? '待調整' : <>
               {r.actual > 0 && `實吃 ${+r1(r.actual)} g · `}{r0(r.m.kcal)} kcal · {macroText(r.m)}
               {r.local && ' · 使用食材庫的數值'}
             </>}</div>
@@ -221,7 +204,7 @@ export function MealImport(props: {
   const drafts = draftDishes(value)
   const dishes = drafts.map(d => computeDish(d, byName))
   const valid = dishes.every(d => !d.error)
-  const items = dishes.flatMap(d => d.active.map(r => r.m))
+  const items = dishes.flatMap(d => d.rows.map(r => r.m))
   const update = (index: number, patch: Partial<DishDraft>) => onChange({
     ...value, rows: [], dishes: drafts.map((d, i) => i === index ? { ...d, ...patch } : d),
   })

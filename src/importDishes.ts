@@ -15,8 +15,6 @@ export interface DishDraft extends Omit<ImportDish, 'items'> {
   rows: Row[]
   percent: number
   custom?: boolean
-  soup?: number
-  sauce?: number
 }
 
 export interface ImportDraft {
@@ -47,19 +45,16 @@ export function mealDraft(text: string): ImportDraft {
   return { text, error: '', rows: [], dishes }
 }
 
-// 舊草稿的比例是相對於分到的那份。只在讀取時換算，下一次編輯即以整道料理為基準。
+// 舊草稿只沿用整道料理的實吃比例，移除個別湯醬設定與已換算的人數。
 function actualPortion(d: DishDraft): DishDraft {
-  if (!('people' in d)) return d
-  const { people, key, name, legacy, questions, rows } = d
+  if (!('people' in d || 'soup' in d || 'sauce' in d)) return d
+  const people = 'people' in d ? d.people : 1
+  const { key, name, legacy, questions, rows } = d
   const base = { key, name, legacy, questions, rows }
   if (typeof people !== 'number' || !Number.isSafeInteger(people) || people < 1) {
     return { ...base, percent: 0, custom: true }
   }
-  return {
-    ...base, percent: d.percent / people, custom: people === 1 && d.custom,
-    soup: d.soup == null ? undefined : d.soup / people,
-    sauce: d.sauce == null ? undefined : d.sauce / people,
-  }
+  return { ...base, percent: d.percent / people, custom: people === 1 && d.custom }
 }
 
 export function draftDishes({ dishes, rows }: ImportDraft): DishDraft[] {
@@ -67,12 +62,9 @@ export function draftDishes({ dishes, rows }: ImportDraft): DishDraft[] {
   return rows.length ? [{ rows, legacy: true, questions: [], percent: 100 }] : []
 }
 
-function computeRow(d: DishDraft, row: Row, foods: Map<string, Food>) {
+function computeRow(row: Row, share: number, foods: Map<string, Food>) {
   const { base, grams } = row
   const name = row.name.trim()
-  // 湯汁或醬料另指定比例時，直接取代整道料理的比例。
-  const override = base.kind === 'soup' || base.kind === 'sauce' ? d[base.kind] : undefined
-  const share = (override ?? d.percent) / 100
   const actual = grams * share
   const food = foods.get(name)
   // 不拿毫升對公克，缺重量就依 AI 給的營養按比例換算。
@@ -82,39 +74,39 @@ function computeRow(d: DishDraft, row: Row, foods: Map<string, Food>) {
   const m = local ? foodMacros(food, actual) : {
     kcal: base.kcal * factor, protein: scale(base.protein), carbs: scale(base.carbs), fat: scale(base.fat),
   }
-  return { ...row, actual, local, m, skip: override === 0 }
+  return { ...row, actual, local, m }
 }
 
 export function computeDish(d: DishDraft, foods: Map<string, Food>) {
-  const rows = d.rows.map(r => computeRow(d, r, foods))
-  const active = rows.filter(r => !r.skip)
-  const name = d.name ?? (rows[0].name + (rows.length > 1 ? `等 ${rows.length} 項` : ''))
-  const kcal = sumMacros(active.map(r => r.m)).kcal
+  const share = d.percent / 100
+  const rows = d.rows.map(r => computeRow(r, share, foods))
+  const name = d.name ?? ((rows[0]?.name ?? '') + (rows.length > 1 ? `等 ${rows.length} 項` : ''))
+  const kcal = sumMacros(rows.map(r => r.m)).kcal
   const error = !name.trim() ? '請填入餐點名稱。'
     : d.percent <= 0 || !Number.isFinite(d.percent) ? '自訂份量須大於 0%。'
-    : !active.length ? '這道餐點沒有吃到的食材，請調整份量或移除整道。'
-    : active.some(r => !r.name.trim()) ? '請填入品項名稱。'
-    : active.some(r => r.base.grams > 0 && r.grams <= 0) ? '請填入大於 0 的重量，或移除沒吃的品項。'
-    : !Number.isFinite(kcal) || active.some(r => !Number.isFinite(r.actual) || Object.values(r.m).some(n => n != null && !Number.isFinite(n))) ? '份量過大，請核對數值。'
+    : !rows.length ? '這道餐點沒有食材，請移除整道。'
+    : rows.some(r => !r.name.trim()) ? '請填入品項名稱。'
+    : rows.some(r => r.base.grams > 0 && r.grams <= 0) ? '請填入大於 0 的重量，或移除沒吃的品項。'
+    : !Number.isFinite(kcal) || rows.some(r => !Number.isFinite(r.actual) || Object.values(r.m).some(n => n != null && !Number.isFinite(n))) ? '份量過大，請核對數值。'
     : ''
 
   const questions = new Set(d.questions)
-  if (active.some(r => /珍珠/.test(r.name)) && active.some(r => /波霸/.test(r.name) && !/珍珠/.test(r.name)) &&
+  if (rows.some(r => /珍珠/.test(r.name)) && rows.some(r => /波霸/.test(r.name) && !/珍珠/.test(r.name)) &&
       !d.questions.some(q => /珍珠|波霸/.test(q))) {
     questions.add('珍珠和波霸是兩種配料嗎？若重複，請從食材明細移除一項。')
   }
-  for (const r of active) {
+  for (const r of rows) {
     if (!r.local && r.base.suspect) questions.add(`${r.name}的熱量和三大營養素對不上，請核對數值。`)
   }
-  return { draft: d, name, rows, active, kcal, error, questions: [...questions] }
+  return { draft: d, name, rows, kcal, error, questions: [...questions] }
 }
 
 export type ComputedDish = ReturnType<typeof computeDish>
 
 /** 共用預覽的實吃數據，儲存時才產生識別碼，每道獨立。 */
-export function dishEntries({ active, name }: ComputedDish): ImportedEntry[] {
+export function dishEntries({ rows, name }: ComputedDish): ImportedEntry[] {
   const dishId = newDishId()
-  return active.map(r => ({
+  return rows.map(r => ({
     dishId, dishName: name.trim(), name: r.name.trim(),
     grams: r.actual || undefined, kind: r.base.kind, detail: r.base.note, m: r.m,
   }))

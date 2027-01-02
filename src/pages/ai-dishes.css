@@ -39,7 +39,7 @@
 .ai-options button[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
 .ai-options button.danger { color: var(--danger); font-weight: 500; }
 .ai-setting { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 0; font-size: 14px; }
-.ai-setting input, .ai-setting select { width: 52%; }
+.ai-setting input { width: 52%; }
 .ai-dish .note { margin: 4px 0; }
 .ai-dish-items li { flex-direction: column; align-items: stretch; gap: 4px; }
 .ai-dish-items .row { gap: 5px; }

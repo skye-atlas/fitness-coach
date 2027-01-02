@@ -79,11 +79,12 @@ test('剪貼簿被拒時保留手動貼上的入口，重試成功只預覽，�
   await expect(page.locator('.dish-summary')).toHaveCount(0)
 })
 
-test('實際食用份量與湯醬比例各自換算，草稿重開、日誌與首頁相符', async ({ page }) => {
+test('湯汁和醬料隨整道料理換算，草稿重開、日誌與首頁相符', async ({ page }) => {
   await openImport(page)
   await page.getByText('使用說明與提示詞', { exact: true }).tap()
   await expect(page.getByLabel('提示詞內容')).toHaveValue(/主食、小菜、飲料分開[\s\S]*"dishes"[\s\S]*"items"/)
-  await expect(page.getByLabel('提示詞內容')).not.toHaveValue(/needsSharingCheck|共食|人數/)
+  await expect(page.getByLabel('提示詞內容')).toHaveValue(/實際食用份量.*所有食材/)
+  await expect(page.getByLabel('提示詞內容')).not.toHaveValue(/needsSharingCheck|共食|人數|喝了多少湯汁|用了多少醬料/)
   await page.getByText('使用說明與提示詞', { exact: true }).tap()
   await expect(button(page, '從剪貼簿貼上 AI 回覆')).toBeVisible()
   const data = { dishes: [
@@ -106,6 +107,8 @@ test('實際食用份量與湯醬比例各自換算，草稿重開、日誌與�
   await expect(toggle(page, 2)).toHaveAttribute('aria-expanded', 'false')
   await toggle(page).tap()
   await expect(dish.getByRole('checkbox')).toHaveCount(0)
+  await expect(dish.getByRole('combobox')).toHaveCount(0)
+  await expect(dish).not.toContainText(/湯汁攝取量|醬料攝取量|跟著份量/)
   const portion = dish.getByRole('group', { name: '實際食用份量' })
   await expect(portion.getByRole('button', { name: '整份' })).toHaveAttribute('aria-pressed', 'true')
   await portion.getByRole('button', { name: '½ 份' }).tap()
@@ -113,36 +116,37 @@ test('實際食用份量與湯醬比例各自換算，草稿重開、日誌與�
   await expect(button(page, '加入晚餐（2 道）')).toBeEnabled()
   await button(page, '食材明細（3 項）').tap()
   await dish.getByLabel('餐點名稱').fill('小碗麵疙瘩')
-  await dish.getByLabel('湯汁攝取量').selectOption('0')
-  await dish.getByLabel('醬料攝取量').selectOption('25')
-  // 麵疙瘩 400 × ½，醬料 80 × ¼，另一杯奶茶 100。沒喝的湯不造成缺項。
-  await expect(cells(page, '熱量')).toHaveText(['0', '320', '320'])
-  await expect(cells(page, '蛋白質')).toHaveText(['0', '12.5', '12.5'])
-  await expect(cells(page, '碳水')).toHaveText(['0', '58.5', '58.5'])
+  // 麵疙瘩、湯和調味料均吃一半，奶茶維持整杯。湯缺少的營養值不能算成零。
+  await expect(cells(page, '蛋白質')).toHaveText(['0', '已知 13', '已知 13'])
+  await expect(cells(page, '碳水')).toHaveText(['0', '已知 63', '已知 63'])
+  await expect(cells(page, '脂肪')).toHaveText(['0', '已知 4', '已知 4'])
+  await expect(page.locator('.meal-preview')).toContainText('脂肪 1 項待補')
   await page.reload()
   await openImport(page, true)
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(toggle(page)).toContainText('小碗麵疙瘩')
   await expect(toggle(page)).toContainText('½ 份')
-  await expect(toggle(page)).toContainText('醬料 25%')
+  await expect(toggle(page)).not.toContainText(/湯汁|醬料/)
   await compare(page)
-  await expect(cells(page, '熱量')).toHaveText(['0', '320', '320'])
+  await expect(cells(page, '熱量')).toHaveText(['0', '370', '370'])
   await button(page, '加入晚餐（2 道）').tap()
-  await expect(page.locator('.goal-summary')).toContainText('320 / 1500 kcal')
+  await expect(page.locator('.goal-summary')).toContainText('370 / 1500 kcal')
+  await expect(page.locator('.goal-summary')).toContainText('蛋白質 已知 13 / 110 g')
   await expect(page.getByRole('button', { name: /奶茶/ })).toContainText('100 kcal')
   const summary = page.getByRole('button', { name: /小碗麵疙瘩/ })
-  await expect(summary).toContainText('220 kcal')
+  await expect(summary).toContainText('270 kcal')
   await expect(page.getByText('AI 估算')).toHaveCount(0)
   await summary.tap()
   await expect(page.getByText('AI 估算')).toHaveCount(1)
   await expect(button(page, '編輯 手工麵疙瘩')).toContainText('120 g')
-  await expect(button(page, '編輯 調味料')).toContainText('10 g')
-  await expect(button(page, '編輯 濃湯')).toHaveCount(0)
+  await expect(button(page, '編輯 調味料')).toContainText('20 g')
+  await expect(button(page, '編輯 濃湯')).toContainText('150 g')
+  await expect(button(page, '編輯 濃湯')).toContainText('待補填')
   await expect(page.getByText(/依碗的深度估算/)).not.toBeVisible()
   await page.getByText('查看估算依據').tap()
   await expect(page.getByText(/依碗的深度估算/)).toBeVisible()
   await navigate(page, '首頁')
-  await expect(page.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1180 kcal')
+  await expect(page.getByRole('region', { name: '今日營養' })).toContainText('今日剩餘 1130 kcal')
 })
 
 test('只提示可能重複的配料與 AI 標出的疑問，移除後重算並保留同名不同道', async ({ page }) => {
@@ -234,7 +238,7 @@ test('更新前已修改重量的 AI 草稿不從原文重算，保留調整後�
   await expect(page.locator('.dish-summary', { hasText: '自己調整的豆奶' })).toContainText('80 kcal')
 })
 
-test('舊草稿換算實吃比例，保留湯醬設定與調整過的重量，接續時不重複換算', async ({ page }) => {
+test('舊草稿忽略湯醬比例，保留調整過的重量，接續時只換算一次原本的均分人數', async ({ page }) => {
   const key = 'fitness:meal-draft:add:2026-03-02:dinner'
   await page.evaluate(key => {
     const items = [
@@ -251,26 +255,64 @@ test('舊草稿換算實吃比例，保留湯醬設定與調整過的重量，�
     sessionStorage.setItem(key, JSON.stringify({ mode: 'ai', ai }))
   }, key)
   await openImport(page, true)
-  await expect(toggle(page)).toContainText('33.33% · 湯汁 0% · 醬料 16.67%')
-  await expect(toggle(page)).toContainText('130 kcal')
+  // 使用者把麵的重量從 200 g 改為 240 g，整份為 360 + 90 + 60 = 510 kcal。
+  await expect(toggle(page)).toContainText('33.33%')
+  await expect(toggle(page)).not.toContainText(/湯汁|醬料/)
+  await expect(toggle(page)).toContainText('170 kcal')
   await toggle(page).tap()
   await expect(button(page, '自訂')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel('自訂份量（%）')).toHaveValue('33.33')
-  await expect(page.getByLabel('湯汁攝取量')).toHaveValue('0')
-  await expect(page.getByLabel('醬料攝取量').locator('option:checked')).toHaveText('16.67%')
+  await expect(dishAt(page).getByRole('combobox')).toHaveCount(0)
   await button(page, '食材明細（3 項）').tap()
   await expect(dishAt(page)).toContainText('實吃 80 g')
+  await expect(dishAt(page)).toContainText('實吃 100 g')
+  await expect(dishAt(page)).toContainText('實吃 20 g')
   await page.getByLabel('餐點名稱').fill('半碗麵')
-  await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).ai.dishes[0], key))
-    .toMatchObject({ name: '半碗麵', percent: 100 / 3, soup: 0, sauce: 50 / 3 })
+  const saved = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).ai.dishes[0], key)
+  await expect.poll(saved).toMatchObject({ name: '半碗麵', percent: 100 / 3 })
+  const updated = await saved()
+  for (const key of ['people', 'soup', 'sauce']) expect(updated).not.toHaveProperty(key)
   await page.reload()
   await openImport(page, true)
-  await expect(toggle(page)).toContainText('130 kcal')
+  await expect(toggle(page)).toContainText('170 kcal')
   await toggle(page).tap()
   await button(page, '½ 份').tap()
-  await expect(toggle(page)).toContainText('190 kcal')
+  await expect(toggle(page)).toContainText('255 kcal')
   await button(page, '加入晚餐（1 道）').tap()
-  await expect(page.locator('.goal-summary')).toContainText('190 / 1500 kcal')
+  await expect(page.locator('.goal-summary')).toContainText('255 / 1500 kcal')
+})
+
+test('沒有共食欄位的舊草稿也只用整道份量，已存入日誌的湯醬仍保留原數值', async ({ page }) => {
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const items = [
+      { name: '麵湯', kind: 'soup', grams: 300, kcal: 90 },
+      { name: '辣醬', kind: 'sauce', grams: 60, kcal: 60 },
+    ]
+    const rows = items.map(base => ({ name: base.name, grams: base.grams, base }))
+    const dish = { name: '晚餐湯品', legacy: false, questions: [], percent: 50, soup: 0, sauce: 25, rows }
+    const ai = { text: '', rows: [], error: '', dishes: [dish] }
+    sessionStorage.setItem('fitness:meal-draft:add:2026-03-02:dinner', JSON.stringify({ mode: 'ai', ai }))
+    const request = indexedDB.open('fitness-coach')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const tx = db.transaction('mealLogs', 'readwrite')
+      const lunch = { date: '2026-03-02', meal: 'lunch', source: 'ai', dishName: '午餐湯品', dishId: 'old' }
+      tx.objectStore('mealLogs').add({ ...lunch, ...items[0] })
+      tx.objectStore('mealLogs').add({ ...lunch, ...items[1], grams: 15, kcal: 15 })
+      tx.oncomplete = () => { db.close(); resolve() }
+      tx.onabort = () => { db.close(); reject(tx.error) }
+    }
+  }))
+  await page.reload()
+  await openImport(page, true)
+  await compare(page)
+  await expect(cells(page, '熱量')).toHaveText(['105', '75', '180'])
+  await button(page, '加入晚餐（1 道）').tap()
+  await expect(page.locator('.goal-summary')).toContainText('180 / 1500 kcal')
+  await page.locator('.dish-summary', { hasText: '午餐湯品' }).tap()
+  await expect(button(page, '編輯 麵湯')).toContainText('300 g')
+  await expect(button(page, '編輯 辣醬')).toContainText('15 g')
 })
 
 test('舊草稿均分可直接顯示半份，未填完的人數改由份量修正', async ({ page }) => {
@@ -310,10 +352,10 @@ test('舊 AI 回覆的共食標記不再展開或阻擋加入，移除相鄰餐�
   await dishAt(page, 2).getByRole('button', { name: '½ 份' }).tap()
   await expect(page.locator('.ai-batch')).toContainText('460 kcal')
   await toggle(page, 3).tap()
-  await dishAt(page, 3).getByLabel('湯汁攝取量').selectOption('50')
-  await expect(page.locator('.ai-batch')).toContainText('430 kcal')
+  await dishAt(page, 3).getByRole('button', { name: '¾ 份' }).tap()
+  await expect(page.locator('.ai-batch')).toContainText('370 kcal')
   await compare(page)
-  await expect(cells(page, '熱量')).toHaveText(['0', '430', '430'])
+  await expect(cells(page, '熱量')).toHaveText(['0', '370', '370'])
   await toggle(page, 3).tap()
   await toggle(page).tap()
   await dishAt(page).getByRole('button', { name: '移除整道' }).tap()
@@ -321,14 +363,14 @@ test('舊 AI 回覆的共食標記不再展開或阻擋加入，移除相鄰餐�
   await expect(toggle(page)).toContainText('½ 份')
   await expect(toggle(page)).toContainText('100 kcal')
   await expect(toggle(page, 2)).toHaveAttribute('aria-expanded', 'false')
-  await expect(toggle(page, 2)).toContainText('湯汁 50%')
-  await expect(toggle(page, 2)).toContainText('330 kcal')
+  await expect(toggle(page, 2)).toContainText('¾ 份')
+  await expect(toggle(page, 2)).toContainText('270 kcal')
   await button(page, '加入晚餐（2 道）').tap()
-  await expect(page.locator('.goal-summary')).toContainText('430 / 1500')
+  await expect(page.locator('.goal-summary')).toContainText('370 / 1500')
   await expect(page.locator('.dish-summary')).toHaveCount(2)
 })
 
-test('未標 kind 的淋醬與沙拉醬可單獨調整，含醬的主菜與明確標示的食材保留原量', async ({ page }) => {
+test('含醬主菜、明確標示的食材和無重量的醬料都跟著自訂份量換算', async ({ page }) => {
   await openImport(page)
   await reply(page).fill(JSON.stringify({ dishes: [
     { name: '沙拉套餐', items: [
@@ -343,12 +385,14 @@ test('未標 kind 的淋醬與沙拉醬可單獨調整，含醬的主菜與明�
   ] }))
   await expect(page.locator('.ai-batch')).toContainText('480 kcal')
   await toggle(page).tap()
-  await page.getByLabel('醬料攝取量').selectOption('50')
-  await expect(page.locator('.ai-batch')).toContainText('435 kcal')
-  await page.getByLabel('醬料攝取量').selectOption('0')
-  await expect(page.locator('.ai-batch')).toContainText('390 kcal')
+  await expect(page.getByLabel('醬料攝取量')).toHaveCount(0)
+  await button(page, '自訂').tap()
+  await page.getByLabel('自訂份量').fill('40')
+  await expect(page.locator('.ai-batch')).toContainText('192 kcal')
   await button(page, '加入晚餐（1 道）').tap()
   await page.locator('.dish-summary').tap()
-  await expect(page.locator('.dish-ingredients button')).toHaveCount(3)
-  await expect(button(page, '編輯 沾醬')).toBeVisible()
+  await expect(page.locator('.dish-ingredients button')).toHaveCount(7)
+  await expect(button(page, '編輯 沾醬')).toContainText('4 kcal')
+  await expect(button(page, '編輯 淋醬')).toContainText('4 g')
+  await expect(button(page, '編輯 日式胡麻沙拉醬')).toContainText('12 kcal')
 })

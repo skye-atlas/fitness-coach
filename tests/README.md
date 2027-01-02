@@ -42,4 +42,4 @@
 
 [reimport](./reimport.spec.ts) 測試單道或同批取代、跨分頁編輯衝突、交易失敗復原、餐點轉食譜與醬料缺值。[training-analysis](./training-analysis.spec.ts) 核對歷史動作比較、計次與計時、近期推薦與替換。[cardio](./cardio.spec.ts) 驗證同條件表現比較。
 
-[ai-dishes](./ai-dishes.spec.ts) 核對多道料理、舊格式與未送出草稿，驗證實際食用份量、湯汁、醬料、疑問提示與營養缺值。[dish-journal](./dish-journal.spec.ts) 涵蓋改名、合併、拆分、重用、同名餐點與整道刪除復原。[empty-meals](./empty-meals.spec.ts) 檢查空白餐次、營養缺值與小芽提醒。
+[ai-dishes](./ai-dishes.spec.ts) 核對多道料理、舊格式與未送出草稿，確認湯汁和醬料跟著整道料理的實際食用份量換算，並驗證疑問提示與營養缺值。[dish-journal](./dish-journal.spec.ts) 涵蓋改名、合併、拆分、重用、同名餐點與整道刪除復原。[empty-meals](./empty-meals.spec.ts) 檢查空白餐次、營養缺值與小芽提醒。
